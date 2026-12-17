@@ -64,24 +64,23 @@ namespace Py.Vehicles
     public static unsafe class VehicleDigest
     {
         const ulong Offset = 14695981039346656037UL;
-        const ulong Prime = 1099511628211UL;
+        const ulong Prime = 0x9E3779B97F4A7C15UL;
+        const ulong LaneB = 0xC2B2AE3D27D4EB4FUL;
+        const ulong LaneC = 0x165667B19E3779F9UL;
+        const ulong LaneD = 0x27D4EB2F165667C5UL;
 
         public static ulong Start => Offset;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static ulong Mix(ulong hash, uint value)
-        {
-            hash = (hash ^ (value & 0xffu)) * Prime;
-            hash = (hash ^ ((value >> 8) & 0xffu)) * Prime;
-            hash = (hash ^ ((value >> 16) & 0xffu)) * Prime;
-            return (hash ^ (value >> 24)) * Prime;
-        }
+        public static ulong Mix(ulong hash, uint value) => (hash ^ value) * Prime;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static ulong Mix(ulong hash, float value) => Mix(hash, *(uint*)&value);
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static ulong Mix(ulong hash, V3 value) => Mix(Mix(Mix(hash, value.x), value.y), value.z);
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static ulong Mix(ulong hash, Q value) => Mix(Mix(Mix(Mix(hash, value.x), value.y), value.z), value.w);
 
         public static ulong Mix(ulong hash, in VehicleBody body)
@@ -110,29 +109,53 @@ namespace Py.Vehicles
             hash = Mix(hash, wheel.SlipLongitudinal);
             hash = Mix(hash, wheel.SlipLateral);
             hash = Mix(hash, wheel.StaticAnchor);
-            hash = Mix(hash, (uint)wheel.StaticAnchorSet);
-            return Mix(hash, (uint)wheel.Grounded);
+            return Mix(hash, (uint)wheel.StaticAnchorSet | ((uint)wheel.Grounded << 8));
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static ulong Finish(ulong hash)
+        {
+            hash ^= hash >> 33;
+            hash *= 0xFF51AFD7ED558CCDUL;
+            hash ^= hash >> 33;
+            hash *= 0xC4CEB9FE1A85EC53UL;
+            return hash ^ (hash >> 33);
         }
 
         public static ulong Of(ReadOnlySpan<VehicleBody> bodies, ReadOnlySpan<VehicleState> states, ReadOnlySpan<WheelState> wheels)
         {
-            ulong hash = Offset;
+            ulong a = Offset;
+            ulong b = LaneB;
+            ulong c = LaneC;
+            ulong d = LaneD;
             for (int i = 0; i < bodies.Length; i++)
             {
-                hash = Mix(hash, in bodies[i]);
+                ref readonly VehicleBody body = ref bodies[i];
+                a = Mix(Mix(Mix(a, body.Position.x), body.Rotation.x), body.LinearVelocity.x);
+                b = Mix(Mix(Mix(b, body.Position.y), body.Rotation.y), body.LinearVelocity.y);
+                c = Mix(Mix(Mix(c, body.Position.z), body.Rotation.z), body.LinearVelocity.z);
+                d = Mix(Mix(Mix(Mix(d, body.Rotation.w), body.AngularVelocity.x), body.AngularVelocity.y), body.AngularVelocity.z);
             }
 
             for (int i = 0; i < states.Length; i++)
             {
-                hash = Mix(hash, in states[i]);
+                ref readonly VehicleState state = ref states[i];
+                a = Mix(a, state.SteeringPosition);
+                b = Mix(b, state.EngineAngularVelocity);
+                c = Mix(c, state.GearRatio);
+                d = Mix(d, (uint)state.Gear ^ ((uint)state.EngineRunning << 31));
             }
 
             for (int i = 0; i < wheels.Length; i++)
             {
-                hash = Mix(hash, in wheels[i]);
+                ref readonly WheelState wheel = ref wheels[i];
+                a = Mix(Mix(Mix(a, wheel.SteerAngle), wheel.SlipLongitudinal), wheel.StaticAnchor.y);
+                b = Mix(Mix(Mix(b, wheel.AngularVelocity), wheel.SlipLateral), wheel.StaticAnchor.z);
+                c = Mix(Mix(c, wheel.RotationAngle), wheel.StaticAnchor.x);
+                d = Mix(Mix(d, wheel.SuspensionLength), (uint)wheel.StaticAnchorSet | ((uint)wheel.Grounded << 8));
             }
 
-            return hash;
+            return Finish(Finish(a) ^ Finish(b) * Prime ^ Finish(c) * LaneB ^ Finish(d) * LaneC ^ (ulong)(bodies.Length + states.Length + wheels.Length));
         }
     }
 }

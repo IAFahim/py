@@ -82,8 +82,8 @@ namespace Py.Vehicles
         public float SlipLongitudinal;
         public float SlipLateral;
         public V3 StaticAnchor;
-        public int StaticAnchorSet;
-        public int Grounded;
+        public byte StaticAnchorSet;
+        public byte Grounded;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -99,9 +99,9 @@ namespace Py.Vehicles
         public float MotorTorque;
         public float BrakeTorque;
         public int Body;
-        public int Grounded;
         public uint Surface;
         public float Grip;
+        public byte Grounded;
         public WheelEvents Events;
     }
 

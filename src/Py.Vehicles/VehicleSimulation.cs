@@ -915,6 +915,12 @@ namespace Py.Vehicles
                 }
             }
 
+            if (slicesLeft > 0 && closedForm && spin.Grounded && spin.CurveValid
+                && (SpinStiff(in spin, ref angularVelocity, ref frictionX) || SpinTail(in spin, ref angularVelocity, ref frictionX)))
+            {
+                return frictionX;
+            }
+
             for (int slice = 0; slice < slicesLeft; slice++)
             {
                 float sliceStart = angularVelocity;
@@ -961,6 +967,89 @@ namespace Py.Vehicles
                 }
             }
             return frictionX;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static bool SpinStiff(in WheelSpin spin, ref float angularVelocity, ref float frictionX)
+        {
+            if (!(spin.RiseSlope * spin.FrictionToAngular * spin.Radius > 1f))
+            {
+                return false;
+            }
+
+            const float inverseSlices = 1f / LongitudinalSlices;
+            float start = spin.Braking ? angularVelocity : angularVelocity + spin.MotorIncrement;
+            float first = start * spin.Radius - spin.SpeedLongitudinal;
+            if (!(MathF.Abs(first) <= spin.PeakSpeed))
+            {
+                return false;
+            }
+
+            float firstForce = first * spin.StopScale;
+            float settled = start - firstForce * spin.FrictionToAngular;
+            float step;
+            if (spin.Braking)
+            {
+                float side = settled > 0f ? 1f : settled < 0f ? -1f : 0f;
+                if (!(side * settled > spin.BrakeIncrement))
+                {
+                    return false;
+                }
+
+                step = -side * spin.BrakeIncrement * spin.Radius;
+                settled -= side * spin.BrakeIncrement;
+            }
+            else
+            {
+                step = spin.MotorIncrement * spin.Radius;
+            }
+
+            if (!(MathF.Abs(step) <= spin.PeakSpeed))
+            {
+                return false;
+            }
+
+            frictionX = (firstForce + step * spin.StopScale * (LongitudinalSlices - 1)) * inverseSlices;
+            angularVelocity = settled;
+            return true;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static bool SpinTail(in WheelSpin spin, ref float angularVelocity, ref float frictionX)
+        {
+            const float last = LongitudinalSlices - 1;
+            float start = spin.Braking ? angularVelocity : angularVelocity + spin.MotorIncrement;
+            float first = start * spin.Radius - spin.SpeedLongitudinal;
+            float sign = first > 0f ? 1f : first < 0f ? -1f : 0f;
+            float force = sign * spin.TailForce;
+            float slip = force * spin.FrictionToAngular;
+            float perSlice;
+            if (spin.Braking)
+            {
+                float after = start - slip;
+                float side = after > 0f ? 1f : after < 0f ? -1f : 0f;
+                perSlice = slip + side * spin.BrakeIncrement;
+                float afterLast = after - last * perSlice;
+                if (!(side * after > spin.BrakeIncrement && side * afterLast > spin.BrakeIncrement))
+                {
+                    return false;
+                }
+            }
+            else
+            {
+                perSlice = slip - spin.MotorIncrement;
+            }
+
+            float lastDelta = first - last * perSlice * spin.Radius;
+            if (!(sign * first >= spin.TailSpeed && sign * lastDelta >= spin.TailSpeed
+                && sign * first * spin.StopScale >= spin.TailForce && sign * lastDelta * spin.StopScale >= spin.TailForce))
+            {
+                return false;
+            }
+
+            angularVelocity -= LongitudinalSlices * perSlice;
+            frictionX = force;
+            return true;
         }
 
         public static void WheelPose(in VehicleBody body, in WheelSpec spec, in WheelState wheel, out V3 position, out Q rotation)

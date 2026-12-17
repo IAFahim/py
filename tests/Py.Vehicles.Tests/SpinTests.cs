@@ -5,13 +5,13 @@ namespace Py.Vehicles.Tests
 {
     public class SpinTests
     {
-        static WheelSpin Make(Random random, bool braking, out float angularVelocity)
+        static WheelSpin Make(Random random, bool braking, float topSpeed, float spread, out float angularVelocity)
         {
             float radius = 0.3f + (float)random.NextDouble() * 0.1f;
             float inverseInertia = 0.5f + (float)random.NextDouble();
             float substeps = 1 + random.Next(24);
             float sliceTime = 1f / 60f / substeps / VehicleSimulation.LongitudinalSlices;
-            float speed = ((float)random.NextDouble() * 2f - 1f) * 40f;
+            float speed = ((float)random.NextDouble() * 2f - 1f) * topSpeed;
             float slipSpeed = MathF.Max(MathF.Abs(speed), 1f);
             float load = 1000f + (float)random.NextDouble() * 5000f;
             FrictionCurve curve = FrictionCurve.Road;
@@ -31,20 +31,24 @@ namespace Py.Vehicles.Tests
             spin.Grounded = true;
             spin.Braking = braking;
             spin.CurveValid = true;
-            angularVelocity = (speed + ((float)random.NextDouble() * 2f - 1f) * 0.15f * slipSpeed) / radius;
+            angularVelocity = (speed + ((float)random.NextDouble() * 2f - 1f) * spread * slipSpeed) / radius;
             return spin;
         }
 
         [Theory]
-        [InlineData(false)]
-        [InlineData(true)]
-        public void TheClosedFormMatchesTheSlices(bool braking)
+        [InlineData(false, 40f, 0.15f)]
+        [InlineData(true, 40f, 0.15f)]
+        [InlineData(false, 1f, 0.15f)]
+        [InlineData(true, 1f, 0.15f)]
+        [InlineData(false, 40f, 3f)]
+        [InlineData(true, 40f, 3f)]
+        public void TheClosedFormMatchesTheSlices(bool braking, float topSpeed, float spread)
         {
             Random random = new Random(7);
             int closed = 0;
             for (int i = 0; i < 20000; i++)
             {
-                WheelSpin spin = Make(random, braking, out float start);
+                WheelSpin spin = Make(random, braking, topSpeed, spread, out float start);
                 float sliced = start;
                 float solved = start;
                 float slicedForce = VehicleSimulation.Spin(in spin, ref sliced, false);
