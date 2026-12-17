@@ -19,10 +19,11 @@ namespace Py
             float h = dt / subs;
             Events.Clear();
             ApplySpans(Tick);
+            WakeSpanEdges(Tick);
             ApplyExternal(dt);
             UpdateBroadphase();
-            GatherBodies();
             FindPairs(dt);
+            GatherBodies();
             BuildManifolds(dt);
             float hz = M.Min(Solver.ContactHertzOr, 0.25f / h);
             var contactSoft = Soft.Make(hz, Solver.ContactDampingOr, h);
@@ -49,6 +50,7 @@ namespace Py
             WriteBack();
             BuildEvents();
             UpdateBroadphase();
+            UpdateSleep(dt);
             Tick++;
         }
 
@@ -57,6 +59,7 @@ namespace Py
             int n = Bodies.Length;
             var bodies = Bodies.Ptr;
             var motions = Motions.Ptr;
+            WakePushed();
             for (int i = 0; i < Pushes.Length; i++)
             {
                 ref var p = ref Pushes.Ptr[i];
@@ -73,7 +76,7 @@ namespace Py
             for (int i = 0; i < n; i++)
             {
                 ref var b = ref bodies[i];
-                if (!b.IsAlive || !b.IsDynamic || (b.Flags & BodyFlags.Kinematic) != 0 || (b.Mode & Modes.Frozen) != 0) continue;
+                if (!b.IsAlive || !b.IsDynamic || (b.Flags & (BodyFlags.Kinematic | BodyFlags.Sleeping)) != 0 || (b.Mode & Modes.Frozen) != 0) continue;
                 ref var m = ref motions[i];
                 m.Linear *= M.Clamp(1f - m.LinearDamping * dt, 0f, 1f);
                 m.Angular *= M.Clamp(1f - m.AngularDamping * dt, 0f, 1f);
@@ -97,7 +100,7 @@ namespace Py
             {
                 ref var b = ref bodies[i];
                 map[i] = 0;
-                if (!b.IsAlive || !b.IsDynamic) continue;
+                if (!b.IsAlive || !b.IsDynamic || (b.Flags & BodyFlags.Sleeping) != 0) continue;
                 ref var m = ref motions[i];
                 bool kin = (b.Flags & BodyFlags.Kinematic) != 0;
                 bool frozen = (b.Mode & Modes.Frozen) != 0;

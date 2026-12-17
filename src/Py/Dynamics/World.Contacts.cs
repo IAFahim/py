@@ -319,8 +319,37 @@ namespace Py
                     });
                 }
             }
+            if (dyn.Sleeping > 0) KeepSleepingWarm();
             (WarmContacts, dyn.WarmNext) = (dyn.WarmNext, WarmContacts);
         }
+
+        void KeepSleepingWarm()
+        {
+            var bodies = Bodies.Ptr;
+            var old = WarmContacts.Ptr;
+            int oc = WarmContacts.Length;
+            var cur = dyn.WarmNext.Ptr;
+            int cc = dyn.WarmNext.Length;
+            dyn.WarmMerge.Clear();
+            dyn.WarmMerge.Reserve(oc + cc);
+            int o = 0, c = 0;
+            while (o < oc || c < cc)
+            {
+                if (c < cc && (o >= oc || PairLess(cur[c].BodyA, cur[c].BodyB, old[o].BodyA, old[o].BodyB) || (cur[c].BodyA == old[o].BodyA && cur[c].BodyB == old[o].BodyB)))
+                {
+                    int a = cur[c].BodyA, b = cur[c].BodyB;
+                    while (c < cc && cur[c].BodyA == a && cur[c].BodyB == b) dyn.WarmMerge.Add(cur[c++]);
+                    while (o < oc && old[o].BodyA == a && old[o].BodyB == b) o++;
+                    continue;
+                }
+                bool keep = (uint)old[o].BodyA < (uint)Bodies.Length && (uint)old[o].BodyB < (uint)Bodies.Length && ((bodies[old[o].BodyA].Flags | bodies[old[o].BodyB].Flags) & BodyFlags.Sleeping) != 0;
+                if (keep) dyn.WarmMerge.Add(old[o]);
+                o++;
+            }
+            (dyn.WarmNext, dyn.WarmMerge) = (dyn.WarmMerge, dyn.WarmNext);
+        }
+
+        static bool PairLess(int a0, int b0, int a1, int b1) => a0 < a1 || (a0 == a1 && b0 < b1);
 
         readonly float ManifoldImpulse(int manifold)
         {

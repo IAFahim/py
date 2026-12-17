@@ -23,6 +23,14 @@ namespace Py
         public int ColorCount;
         public int PointCount;
         public bool Scalar;
+        public Buf<byte> WakeMarks;
+        public Buf<int> Woken;
+        public Buf<int> Parent;
+        public Buf<int> IslandTicks;
+        public Buf<WarmContact> WarmMerge;
+        public Buf<TouchPair> TouchingMerge;
+        public bool AnyWake;
+        public int Sleeping;
         public Buf<WarmContact> WarmNext;
         public Buf<TouchPair> TouchingNext;
         public Buf<JointPrep> JointPreps;
@@ -45,6 +53,12 @@ namespace Py
             BodyColors.Dispose();
             ColorLanes.Dispose();
             ColorStart.Dispose();
+            WakeMarks.Dispose();
+            Woken.Dispose();
+            Parent.Dispose();
+            IslandTicks.Dispose();
+            WarmMerge.Dispose();
+            TouchingMerge.Dispose();
             WarmNext.Dispose();
             TouchingNext.Dispose();
             JointPreps.Dispose();

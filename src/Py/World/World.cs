@@ -157,6 +157,7 @@ namespace Py
         {
             ref var b = ref Bodies.Ptr[id];
             if (!b.IsAlive) return;
+            WakeAround(id);
             if (b.IsDynamic) dynamicVersion++;
             else staticVersion++;
             b = default;
@@ -168,6 +169,7 @@ namespace Py
 
         public void SetStaticPose(int id, Pose pose)
         {
+            WakeAround(id);
             Bodies.Ptr[id].Pose = pose;
             staticVersion++;
         }

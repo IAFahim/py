@@ -97,6 +97,8 @@ namespace Py
         public float MaxPushoutVelocity;
         public float RestitutionThreshold;
         public float TouchDistance;
+        public float SleepVelocity;
+        public float SleepTime;
 
         public readonly float ContactHertzOr => ContactHertz > 0f ? ContactHertz : 30f;
         public readonly float ContactDampingOr => ContactDampingRatio > 0f ? ContactDampingRatio : 10f;
@@ -105,6 +107,9 @@ namespace Py
         public readonly float PushoutOr => MaxPushoutVelocity > 0f ? MaxPushoutVelocity : 3f;
         public readonly float RestitutionThresholdOr => RestitutionThreshold > 0f ? RestitutionThreshold : 1f;
         public readonly float TouchDistanceOr => TouchDistance > 0f ? TouchDistance : 0.005f;
+        public readonly float SleepVelocityOr => SleepVelocity > 0f ? SleepVelocity : 0.05f;
+        public readonly float SleepTimeOr => SleepTime > 0f ? SleepTime : 0.5f;
+        public readonly bool SleepEnabled => SleepVelocity >= 0f;
     }
 
     public static class ContactKind

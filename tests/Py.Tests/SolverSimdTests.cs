@@ -39,6 +39,7 @@ public class SolverSimdTests
     static World Plank(int balls)
     {
         var w = World.Create(balls + 8);
+        w.Solver.SleepVelocity = -1f;
         int ground = w.Shapes.AddBox(new V3(0f, -0.5f, 0f), new V3(20f, 0.5f, 20f), Q.Identity);
         w.AddStatic(ground, Pose.Identity, Filter.Default);
         int plank = w.Shapes.AddBox(V3.Zero, new V3(6f, 0.2f, 6f), Q.Identity);

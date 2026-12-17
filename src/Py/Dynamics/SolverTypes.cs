@@ -50,6 +50,10 @@ namespace Py
         public int A;
         public int B;
         public byte Trigger;
+        public ushort KeyA;
+        public V3 Point;
+        public V3 Normal;
+        public float Impulse;
     }
 
     struct JointPrep

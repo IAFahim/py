@@ -24,56 +24,139 @@ namespace Py
             var sw = dyn.Swept.Ptr;
             var grow = default(V3);
             float half = CollisionTolerance * 0.5f;
+            bool sleep = Solver.SleepEnabled;
+            if (sleep) grow = new V3(half) + M.Abs(Gravity) * (dt * dt);
+            int sleeping = 0;
             for (int i = 0; i < n; i++)
             {
                 ref var b = ref bodies[i];
                 if (!b.IsAlive) continue;
-                var bb = Bounds.Ptr[i];
-                if (!b.IsDynamic)
+                if (!b.IsDynamic || (b.Flags & BodyFlags.Sleeping) != 0)
                 {
-                    sw[i] = bb;
+                    if (b.IsDynamic) sleeping++;
+                    sw[i] = Bounds.Ptr[i];
                     continue;
                 }
-                ref var m = ref motions[i];
-                var lin = (b.Mode & Modes.Frozen) != 0 || (b.Flags & BodyFlags.Kinematic) != 0 ? m.Linear * dt : (m.Linear + ((b.Mode & Modes.NoGravity) == 0 ? Gravity * (m.GravityFactor * dt) : default)) * dt;
-                float ang = (b.Mode & Modes.Frozen) != 0 ? 0f : M.Length(m.Angular) * dt * m.AngularExpansion;
-                var e = new Aabb(M.Min(bb.min, bb.min + lin), M.Max(bb.max, bb.max + lin)).Expanded(ang + half);
-                sw[i] = e;
-                grow = M.Max(grow, M.Max(bb.min - e.min, e.max - bb.max));
+                Sweep(i, dt, half, sw, ref grow);
             }
+            dyn.Sleeping = sleeping;
             dyn.PairKeys.Clear();
+            dyn.Woken.Clear();
+            float wakeSpeed = Solver.SleepVelocityOr;
+            dyn.WakeMarks.Resize(n);
+            dyn.AnyWake = false;
             for (int i = 0; i < n; i++)
             {
                 ref var b = ref bodies[i];
-                if (!b.IsAlive || !b.IsDynamic) continue;
+                if (!b.IsAlive || !b.IsDynamic || (b.Flags & BodyFlags.Sleeping) != 0) continue;
                 bool kin = (b.Flags & BodyFlags.Kinematic) != 0 || (b.Mode & Modes.Frozen) != 0;
-                if (kin && (b.Flags & BodyFlags.ReportTriggers) == 0) continue;
-                if ((b.Mode & Modes.NoCollide) != 0) continue;
-                var box = sw[i];
-                var c = new CandidateCollector { Ids = dyn.Candidates };
-                c.Ids.Clear();
-                StaticTree.Overlap(box, ref c);
-                int staticCount = c.Ids.Length;
-                DynamicTree.Overlap(new Aabb(box.min - grow, box.max + grow), ref c);
-                dyn.Candidates = c.Ids;
-                for (int k = 0; k < dyn.Candidates.Length; k++)
+                bool wakes = sleep && SleepSpeed(motions[i]) >= wakeSpeed;
+                if (kin && (b.Flags & BodyFlags.ReportTriggers) == 0)
                 {
-                    int j = dyn.Candidates.Ptr[k];
-                    if (j == i) continue;
-                    if (k >= staticCount)
-                    {
-                        if (!sw[j].Overlaps(box)) continue;
-                        ref var bj = ref bodies[j];
-                        bool jMoves = (bj.Flags & BodyFlags.Kinematic) == 0 && (bj.Mode & Modes.Frozen) == 0;
-                        if (jMoves && (kin || j < i)) continue;
-                        if (!jMoves && kin && j < i && (bj.Flags & BodyFlags.ReportTriggers) != 0) continue;
-                    }
-                    if (!Collides(i, j, !kin)) continue;
-                    int lo = i < j ? i : j, hi = i < j ? j : i;
-                    dyn.PairKeys.Add(((ulong)(uint)lo << 32) | (uint)hi);
+                    if (wakes && (b.Mode & (Modes.Frozen | Modes.NoCollide)) == 0) WakeTouched(i, sw, grow);
+                    continue;
+                }
+                if ((b.Mode & Modes.NoCollide) != 0) continue;
+                PairsFor(i, kin, wakes, sw, grow);
+            }
+            if (sleep) WakeJointPartners();
+            if (dyn.AnyWake)
+            {
+                WakeMarked();
+                for (int k = 0; k < dyn.Woken.Length; k++) Sweep(dyn.Woken.Ptr[k], dt, half, sw, ref grow);
+                for (int k = 0; k < dyn.Woken.Length; k++)
+                {
+                    int i = dyn.Woken.Ptr[k];
+                    if ((bodies[i].Mode & Modes.NoCollide) != 0) continue;
+                    PairsFor(i, false, false, sw, grow);
                 }
             }
             SortKeys(ref dyn.PairKeys, ref dyn.PairScratch);
+            if (dyn.Woken.Length > 0) Unique(ref dyn.PairKeys);
+        }
+
+        void Sweep(int i, float dt, float half, Aabb* sw, ref V3 grow)
+        {
+            ref var b = ref Bodies.Ptr[i];
+            ref var m = ref Motions.Ptr[i];
+            var bb = Bounds.Ptr[i];
+            var lin = (b.Mode & Modes.Frozen) != 0 || (b.Flags & BodyFlags.Kinematic) != 0 ? m.Linear * dt : (m.Linear + ((b.Mode & Modes.NoGravity) == 0 ? Gravity * (m.GravityFactor * dt) : default)) * dt;
+            float ang = (b.Mode & Modes.Frozen) != 0 ? 0f : M.Length(m.Angular) * dt * m.AngularExpansion;
+            var e = new Aabb(M.Min(bb.min, bb.min + lin), M.Max(bb.max, bb.max + lin)).Expanded(ang + half);
+            sw[i] = e;
+            grow = M.Max(grow, M.Max(bb.min - e.min, e.max - bb.max));
+        }
+
+        void WakeJointPartners()
+        {
+            var bodies = Bodies.Ptr;
+            int n = Bodies.Length;
+            for (int i = 0; i < Joints.Length; i++)
+            {
+                ref var j = ref Joints.Ptr[i];
+                if (j.Enabled == 0 || j.Broken != 0) continue;
+                if ((uint)j.BodyA >= (uint)n || (uint)j.BodyB >= (uint)n) continue;
+                bool sa = (bodies[j.BodyA].Flags & BodyFlags.Sleeping) != 0, sb = (bodies[j.BodyB].Flags & BodyFlags.Sleeping) != 0;
+                if (sa == sb) continue;
+                int awake = sa ? j.BodyB : j.BodyA;
+                if (!bodies[awake].IsAlive || !bodies[awake].IsDynamic) continue;
+                MarkWake(sa ? j.BodyA : j.BodyB);
+            }
+        }
+
+        void PairsFor(int i, bool kin, bool wakes, Aabb* sw, V3 grow)
+        {
+            var bodies = Bodies.Ptr;
+            var box = sw[i];
+            var c = new CandidateCollector { Ids = dyn.Candidates };
+            c.Ids.Clear();
+            StaticTree.Overlap(box, ref c);
+            int staticCount = c.Ids.Length;
+            DynamicTree.Overlap(new Aabb(box.min - grow, box.max + grow), ref c);
+            dyn.Candidates = c.Ids;
+            for (int k = 0; k < dyn.Candidates.Length; k++)
+            {
+                int j = dyn.Candidates.Ptr[k];
+                if (j == i) continue;
+                if (k >= staticCount)
+                {
+                    if (!sw[j].Overlaps(box)) continue;
+                    ref var bj = ref bodies[j];
+                    bool asleep = (bj.Flags & BodyFlags.Sleeping) != 0;
+                    bool jMoves = (bj.Flags & BodyFlags.Kinematic) == 0 && (bj.Mode & Modes.Frozen) == 0 && !asleep;
+                    if (jMoves && (kin || j < i)) continue;
+                    if (!jMoves && kin && j < i && (bj.Flags & BodyFlags.ReportTriggers) != 0) continue;
+                    if (asleep && wakes && Collides(i, j, !kin)) MarkWake(j);
+                }
+                if (!Collides(i, j, !kin)) continue;
+                int lo = i < j ? i : j, hi = i < j ? j : i;
+                dyn.PairKeys.Add(((ulong)(uint)lo << 32) | (uint)hi);
+            }
+        }
+
+        void WakeTouched(int i, Aabb* sw, V3 grow)
+        {
+            var bodies = Bodies.Ptr;
+            var box = sw[i];
+            var c = new CandidateCollector { Ids = dyn.Candidates };
+            c.Ids.Clear();
+            DynamicTree.Overlap(box, ref c);
+            dyn.Candidates = c.Ids;
+            for (int k = 0; k < dyn.Candidates.Length; k++)
+            {
+                int j = dyn.Candidates.Ptr[k];
+                if (j == i || (bodies[j].Flags & BodyFlags.Sleeping) == 0 || !sw[j].Overlaps(box)) continue;
+                if (Collides(i, j, false)) MarkWake(j);
+            }
+        }
+
+        static void Unique(ref Buf<ulong> keys)
+        {
+            int w = 0;
+            var k = keys.Ptr;
+            for (int i = 0; i < keys.Length; i++)
+                if (w == 0 || k[w - 1] != k[i]) k[w++] = k[i];
+            keys.Length = w;
         }
 
         bool Collides(int i, int j, bool iMoves)
