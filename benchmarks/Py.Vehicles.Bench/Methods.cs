@@ -141,6 +141,7 @@ namespace Py.Vehicles.Bench
             Report(filter, "VehicleSimulation.Step 2 substeps", "vehicle", new StepOp { S = two });
             Report(filter, "VehicleSimulation.Step 12 substeps", "vehicle", new StepOp { S = twelve });
             Report(filter, "VehicleSimulation.Prepare", "vehicle", new PrepareOp { S = two });
+            Report(filter, "VehicleSimulation.Rest", "vehicle", new RestOp { S = two });
             Report(filter, "VehicleSimulation.CastWheel plane", "wheel", new CastOp { S = two });
             Report(filter, "VehicleSimulation.UpdateFrame", "wheel", new FrameOp { S = two });
             Report(filter, "VehicleSimulation.Control", "vehicle", new ControlOp { S = two });
@@ -224,6 +225,36 @@ namespace Py.Vehicles.Bench
                         f.Table, ref ground, f.Gravity, Dt);
                 }
 
+                return Cars;
+            }
+        }
+
+        struct RestOp : IOp
+        {
+            public Scene S;
+
+            public void Reset() => S.Restore();
+
+            public int Run()
+            {
+                PlaneGround ground = PlaneGround.Flat;
+                Fleet f = S.Fleet;
+                int resting = 0;
+                for (int v = 0; v < Cars; v++)
+                {
+                    ref VehicleSpec spec = ref f.Specs[v];
+                    VehicleInput idle = f.Inputs[v];
+                    idle.Throttle = 0f;
+                    idle.Brake = 0f;
+                    resting += VehicleSimulation.Rest(
+                        ref f.Bodies[v], -1, ref f.States[v], in spec, in idle,
+                        f.Wheels.AsSpan(spec.FirstWheel, spec.WheelCount),
+                        f.WheelSpecs.AsSpan(spec.FirstWheel, spec.WheelCount),
+                        f.Contacts.AsSpan(spec.FirstWheel, spec.WheelCount),
+                        f.Table, ref ground, 0.0125f, Dt, out f.Telemetry[v]) ? 1 : 0;
+                }
+
+                sink += resting;
                 return Cars;
             }
         }
