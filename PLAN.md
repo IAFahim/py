@@ -116,7 +116,7 @@ Targets, measured on one core and on all cores of a stated machine, with 0 B war
 | Rigid bodies with contacts (stacks and piles) | 50k per frame across cores |
 | Snapshot capture | under 50 µs for 4,096 bodies; resimulate 30 frames under 2 ms for 4,096 kinematic agents |
 
-Vehicles, measured on a 4-thread Xeon at 2.30 GHz with `benchmarks/Py.Vehicles.Bench` (flat ground, 0 B warm allocation, rewind verified first): at 12 sub-steps, 10k vehicles take 37.9 ms on one core and 11.9 ms median (9.1 ms best) on 4 threads, which meets the target. At the preset's 2 sub-steps, 10k take 13.0 ms on one core and 4.3 ms on 4 threads, and 100k take 41.9 ms on 4 threads.
+Vehicles, measured on a 4-thread Xeon at 2.30 GHz with `benchmarks/Py.Vehicles.Bench` (flat ground, 0 B warm allocation, rewind verified first): at 12 sub-steps, 10k vehicles take 37.9 ms on one core and 11.9 ms median (9.1 ms best) on 4 threads, which meets the target. At the preset's 2 sub-steps, 10k take 13.0 ms on one core and 4.3 ms on 4 threads, and 100k take 41.9 ms on 4 threads. Against the core `World` (`--world`: one static ground box, 10k dynamic chassis, ray wheels that hit the ground layer only, test integrator), 2 sub-steps take 33.5 ms on one core and 15.1 ms on 4 threads, and 12 sub-steps take 59.7 ms and 23.8 ms. Of a one-core 12-sub-step frame, 5.8 ms is `UpdateBroadphase` (serial today) and about 15 ms is the 40k wheel ray casts (about 375 ns each); the rest is the vehicle solve. The 12-sub-step in-world target needs either more cores or a range-parallel broadphase (item 2.9).
 
 Each row gets a benchmark that verifies its output before timing, paired A/B runs as BRIEF.md says, and an honest result in this file, met or not.
 

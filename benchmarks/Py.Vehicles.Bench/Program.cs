@@ -14,6 +14,8 @@ namespace Py.Vehicles.Bench
         {
             bool verify = Array.IndexOf(args, "--verify") >= 0;
             bool parallel = Array.IndexOf(args, "--parallel") >= 0;
+            bool world = Array.IndexOf(args, "--world") >= 0;
+            bool round = Array.IndexOf(args, "--round") >= 0;
             int frames = 120;
             int substeps = 2;
             int[] counts = { 1_000, 10_000, 100_000, 1_000_000 };
@@ -33,7 +35,7 @@ namespace Py.Vehicles.Bench
                 }
             }
 
-            Console.WriteLine($"cpu {Environment.ProcessorCount} threads, {(parallel ? "parallel" : "one core")}, {frames} frames, 4 wheels, {substeps} substeps");
+            Console.WriteLine($"cpu {Environment.ProcessorCount} threads, {(parallel ? "parallel" : "one core")}, {frames} frames, 4 wheels, {substeps} substeps, {(world ? (round ? "world, sphere wheel casts" : "world, ray wheel casts") : "flat plane")}");
             foreach (int count in counts)
             {
                 if (verify && !Verify(Math.Min(count, 4096), substeps))
@@ -42,7 +44,14 @@ namespace Py.Vehicles.Bench
                     return 1;
                 }
 
-                Measure(count, frames, parallel, substeps);
+                if (world)
+                {
+                    MeasureWorld(count, frames, parallel, substeps, round);
+                }
+                else
+                {
+                    Measure(count, frames, parallel, substeps);
+                }
             }
 
             return 0;
@@ -159,6 +168,95 @@ namespace Py.Vehicles.Bench
             long bytes = GC.GetAllocatedBytesForCurrentThread() - allocated;
             double median = MedianFrame(fleet, frames, parallel);
             Console.WriteLine($"{count,10:N0} vehicles  median {median,9:F3} ms/frame  best {best,9:F3} ms  {median * 1e6 / count,8:F1} ns/vehicle  {median * 1e6 / (count * 4),7:F1} ns/wheel  warm alloc {(parallel ? "n/a" : bytes + " B")}  digest {fleet.Digest():X16}");
+        }
+
+        static void MeasureWorld(int count, int frames, bool parallel, int substeps, bool round)
+        {
+            using WorldFleet fleet = new WorldFleet(count, shapeWheels: round, spacing: 5f, wheelsHitGroundOnly: true);
+            for (int v = 0; v < count; v++)
+            {
+                fleet.Specs[v].Substeps = substeps;
+            }
+
+            for (int f = 0; f < 30; f++)
+            {
+                DriveInputs(fleet.Inputs, f);
+                fleet.Step(Dt, parallel);
+            }
+
+            Stopwatch watch = new Stopwatch();
+            double[] samples = new double[frames];
+            long allocated = GC.GetAllocatedBytesForCurrentThread();
+            for (int f = 0; f < frames; f++)
+            {
+                DriveInputs(fleet.Inputs, 30 + f);
+                watch.Restart();
+                fleet.Step(Dt, parallel);
+                watch.Stop();
+                samples[f] = watch.Elapsed.TotalMilliseconds;
+            }
+
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - allocated;
+            int grounded = 0;
+            int onCars = 0;
+            int upright = 0;
+            for (int w = 0; w < fleet.Contacts.Length; w++)
+            {
+                grounded += fleet.Contacts[w].Grounded;
+                if (fleet.Contacts[w].Grounded != 0 && fleet.Contacts[w].Body != fleet.Ground)
+                {
+                    onCars++;
+                }
+            }
+
+            for (int v = 0; v < count; v++)
+            {
+                if ((fleet.Body(v).Pose.rot * V3.Up).y > 0.9f)
+                {
+                    upright++;
+                }
+            }
+
+            Console.WriteLine($"    wheels on other cars {onCars}, upright cars {upright}/{count}");
+
+            double broadphase = 0;
+            double vehicles = 0;
+            double rest = 0;
+            for (int f = 0; f < 20; f++)
+            {
+                DriveInputs(fleet.Inputs, 30 + frames + f);
+                watch.Restart();
+                fleet.World.UpdateBroadphase();
+                watch.Stop();
+                broadphase += watch.Elapsed.TotalMilliseconds;
+                watch.Restart();
+                VehicleWorld.Step(in fleet.World, fleet.BodyIds, fleet.Chassis, fleet.Specs, fleet.States, fleet.Inputs, fleet.Wheels, fleet.WheelSpecs, fleet.Contacts, fleet.Telemetry, fleet.Table, fleet.SurfaceGrip, Dt, 0, count);
+                watch.Stop();
+                vehicles += watch.Elapsed.TotalMilliseconds;
+                watch.Restart();
+                VehicleWorld.Store(in fleet.World, fleet.BodyIds, fleet.Chassis, fleet.Specs, 0, count);
+                VehicleWorld.ApplyReactions(ref fleet.World, fleet.Contacts);
+                WorldFleet.IntegrateAll(ref fleet.World, Dt);
+                watch.Stop();
+                rest += watch.Elapsed.TotalMilliseconds;
+            }
+
+            Console.WriteLine($"    one core split: broadphase {broadphase / 20,7:F3} ms  vehicles {vehicles / 20,7:F3} ms  store, pushes, integrate {rest / 20,7:F3} ms");
+            Array.Sort(samples);
+            double median = samples[frames / 2];
+            Console.WriteLine($"{count,10:N0} vehicles  median {median,9:F3} ms/frame  best {samples[0],9:F3} ms  {median * 1e6 / count,8:F1} ns/vehicle  grounded wheels {grounded}/{fleet.Contacts.Length}  warm alloc {(parallel ? "n/a" : bytes + " B")}  digest {fleet.Digest():X16}");
+        }
+
+        static void DriveInputs(VehicleInput[] inputs, int frame)
+        {
+            for (int v = 0; v < inputs.Length; v++)
+            {
+                ref VehicleInput input = ref inputs[v];
+                int phase = (frame + v * 13) % 240;
+                input.Throttle = phase < 150 ? 1f : 0f;
+                input.Brake = phase >= 200 ? 0.6f : 0f;
+                input.Steering = ((v & 3) - 1.5f) * 0.4f;
+            }
         }
 
         static double MedianFrame(Fleet fleet, int frames, bool parallel)
