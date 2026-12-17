@@ -53,6 +53,26 @@ public unsafe class ControlTests
     }
 
     [Fact]
+    public void ExternalAccelerationPushesOnceAndClears()
+    {
+        using var s = new Scene();
+        s.R.Box(Floor, Q.Identity, Big, Motion3.Static);
+        int c = s.Add(default, Q.Identity);
+        s.Run(5);
+        s.R.S(c).ExternalAcceleration = V3.Right * 100f;
+        s.Run(1);
+        ref var b = ref s.R.S(c);
+        Assert.Equal(default(V3), b.ExternalAcceleration);
+        Assert.True(b.RelativeVelocity.x > 1f);
+        float x = b.Pose.pos.x;
+        Assert.True(x > 0f);
+        s.Run(60);
+        Assert.True(s.R.S(c).IsGrounded);
+        Near.Eq(s.R.S(c).RelativeVelocity, default, 0.01f);
+        Assert.True(s.R.S(c).Pose.pos.x > x);
+    }
+
+    [Fact]
     public void JumpsAndLands()
     {
         using var s = new Scene();

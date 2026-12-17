@@ -10,6 +10,7 @@ namespace Py.Character
             ApplyRotationFromParent(ref s);
             Grounding(ref rules, ref s);
             rules.ControlVelocity(ref s);
+            ApplyExternalAcceleration(ref s);
             PreventGroundingFromFutureSlopeChange(ref rules, ref s, steps);
             GroundPushing(ref rules, ref s, rules.Gravity(ref s), 1f);
             MovementAndDecollisions(ref rules, ref s);
@@ -17,6 +18,14 @@ namespace Py.Character
             ParentMomentum(ref s);
             ProcessStatefulHits(ref s);
             RecordDeferred(ref s);
+        }
+
+        public static void ApplyExternalAcceleration(ref CharacterStep s)
+        {
+            ref var b = ref *s.State;
+            if (M.LengthSq(b.ExternalAcceleration) <= 0f) return;
+            b.RelativeVelocity += b.ExternalAcceleration * s.Dt;
+            b.ExternalAcceleration = default;
         }
 
         public static void RecordDeferred(ref CharacterStep s)
