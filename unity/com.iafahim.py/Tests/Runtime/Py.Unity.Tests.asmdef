@@ -1,0 +1,43 @@
+{
+    "name": "Py.Unity.Tests",
+    "rootNamespace": "Py.Unity",
+    "references": [
+        "Py",
+        "Py.Vehicles",
+        "Py.Unity",
+        "Py.Unity.Entities",
+        "Py.Unity.Physics",
+        "Unity.Mathematics",
+        "Unity.Collections",
+        "Unity.Burst",
+        "Unity.Entities",
+        "Unity.Transforms",
+        "Unity.Physics",
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": true,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.unity.entities",
+            "expression": "1.0.0",
+            "define": "PY_ENTITIES"
+        },
+        {
+            "name": "com.unity.physics",
+            "expression": "1.0.0",
+            "define": "PY_UNITY_PHYSICS"
+        }
+    ],
+    "noEngineReferences": false
+}

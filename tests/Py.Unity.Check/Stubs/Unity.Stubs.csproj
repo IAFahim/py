@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../Check.props" />
+  <PropertyGroup>
+    <AssemblyName>Unity.Stubs</AssemblyName>
+    <RootNamespace>Unity</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(UnityMathematicsSource)' == ''">
+    <Compile Include="Mathematics.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UnityMathematicsSource)' != ''">
+    <Compile Include="$(UnityMathematicsSource)/**/*.cs" Exclude="$(UnityMathematicsSource)/PropertyAttributes.cs;$(UnityMathematicsSource)/math_unity_conversion.cs" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(UnityMathematicsSource)' != ''">
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <Nullable>disable</Nullable>
+    <NoWarn>$(NoWarn);CS0108;CS0162;CS0164;CS0168;CS0219;CS0414;CS0660;CS0661;CS1591;CS1573;CS0618;CS1587</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Collections.cs;Entities.cs;Physics.cs;Engine.cs" />
+  </ItemGroup>
+</Project>

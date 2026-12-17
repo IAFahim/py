@@ -1,0 +1,76 @@
+using System;
+using System.Runtime.InteropServices;
+
+namespace Py
+{
+    unsafe struct DynamicsScratch
+    {
+        public StepShared* Shared;
+        public IntPtr SharedRaw;
+        public Buf<WorkerScratch> Workers;
+        public Buf<SolverBody> SolverBodies;
+        public Buf<int> SolverMap;
+        public Buf<Aabb> Swept;
+        public Buf<ulong> PairKeys;
+        public Buf<ulong> PairScratch;
+        public Buf<int> Candidates;
+        public Buf<Manifold> Manifolds;
+        public Buf<V3> ManifoldScratch;
+        public Buf<PairInfo> PairInfos;
+        public AlignedBuf<BodyState> States;
+        public AlignedBuf<ContactBlock> Blocks;
+        public Buf<float> RelVel;
+        public Buf<int> Slots;
+        public Buf<ulong> BodyColors;
+        public Buf<int> ColorLanes;
+        public Buf<int> ColorStart;
+        public int ColorCount;
+        public int PointCount;
+        public bool Scalar;
+        public Buf<byte> WakeMarks;
+        public Buf<int> Woken;
+        public Buf<int> Parent;
+        public Buf<int> IslandTicks;
+        public Buf<WarmContact> WarmMerge;
+        public Buf<TouchPair> TouchingMerge;
+        public bool AnyWake;
+        public int Sleeping;
+        public Buf<WarmContact> WarmNext;
+        public Buf<TouchPair> TouchingNext;
+        public Buf<JointPrep> JointPreps;
+
+        public void Dispose()
+        {
+            SolverBodies.Dispose();
+            SolverMap.Dispose();
+            Swept.Dispose();
+            PairKeys.Dispose();
+            PairScratch.Dispose();
+            Candidates.Dispose();
+            Manifolds.Dispose();
+            ManifoldScratch.Dispose();
+            PairInfos.Dispose();
+            States.Dispose();
+            Blocks.Dispose();
+            RelVel.Dispose();
+            Slots.Dispose();
+            BodyColors.Dispose();
+            ColorLanes.Dispose();
+            ColorStart.Dispose();
+            WakeMarks.Dispose();
+            Woken.Dispose();
+            Parent.Dispose();
+            IslandTicks.Dispose();
+            WarmMerge.Dispose();
+            TouchingMerge.Dispose();
+            WarmNext.Dispose();
+            TouchingNext.Dispose();
+            JointPreps.Dispose();
+            for (int i = 0; i < Workers.Length; i++) Workers.Ptr[i].Dispose();
+            Workers.Dispose();
+            if (SharedRaw != IntPtr.Zero) Marshal.FreeHGlobal(SharedRaw);
+            SharedRaw = IntPtr.Zero;
+            Shared = null;
+        }
+    }
+}

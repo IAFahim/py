@@ -1,0 +1,14 @@
+{
+    "name": "Py.Vehicles",
+    "rootNamespace": "Py.Vehicles",
+    "references": ["Py"],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": true,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": true
+}

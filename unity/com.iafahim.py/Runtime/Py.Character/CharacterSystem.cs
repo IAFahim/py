@@ -1,0 +1,306 @@
+using System;
+
+namespace Py.Character
+{
+    public unsafe struct CharacterSystem : IDisposable
+    {
+        public Buf<CharacterState> States;
+        public Buf<CharacterProperties> Props;
+        public Buf<int> Bodies;
+        public Buf<StoredCharacterData> Stored;
+        public Buf<StatefulHit> Stateful;
+        public Buf<int> StatefulCounts;
+        public Buf<int> PlatformBodies;
+        public Buf<TrackedTransform> Platforms;
+        public Buf<DeferredRange> DeferredRanges;
+        public int StatefulCapacity;
+        Buf<int> characterOfBody;
+        Buf<int> platformOfBody;
+
+        public static CharacterSystem Create(int capacity = 64, int statefulCapacity = 8)
+        {
+            var s = default(CharacterSystem);
+            s.States = new Buf<CharacterState>(capacity);
+            s.Props = new Buf<CharacterProperties>(capacity);
+            s.Bodies = new Buf<int>(capacity);
+            s.Stored = new Buf<StoredCharacterData>(capacity);
+            s.Stateful = new Buf<StatefulHit>(M.Max(1, capacity * statefulCapacity));
+            s.StatefulCounts = new Buf<int>(capacity);
+            s.PlatformBodies = new Buf<int>(16);
+            s.Platforms = new Buf<TrackedTransform>(16);
+            s.DeferredRanges = new Buf<DeferredRange>(capacity);
+            s.StatefulCapacity = statefulCapacity;
+            s.characterOfBody = new Buf<int>(capacity);
+            s.platformOfBody = new Buf<int>(capacity);
+            return s;
+        }
+
+        public readonly int Count => States.Length;
+
+        public int Add(ref World world, int shape, Pose pose, Filter filter, in CharacterProperties props, ushort material = 0, ulong user = 0)
+        {
+            int body = world.AddKinematic(shape, pose, filter, material, user);
+            world.BodyRef(body).Flags |= BodyFlags.Character;
+            return Attach(world, body, props);
+        }
+
+        public int Attach(in World world, int body, in CharacterProperties props)
+        {
+            EnsureMaps(world);
+            int i = States.Add(CharacterState.At(world.Bodies.Ptr[body].Pose));
+            Props.Add(props);
+            Bodies.Add(body);
+            Stored.Add(default);
+            StatefulCounts.Add(0);
+            DeferredRanges.Add(default);
+            for (int k = 0; k < StatefulCapacity; k++) Stateful.Add(default);
+            characterOfBody.Ptr[body] = i;
+            return i;
+        }
+
+        public void Remove(int index)
+        {
+            int last = States.Length - 1;
+            characterOfBody.Ptr[Bodies.Ptr[index]] = CharacterConstants.None;
+            if (index != last)
+            {
+                States.Ptr[index] = States.Ptr[last];
+                Props.Ptr[index] = Props.Ptr[last];
+                Bodies.Ptr[index] = Bodies.Ptr[last];
+                Stored.Ptr[index] = Stored.Ptr[last];
+                StatefulCounts.Ptr[index] = StatefulCounts.Ptr[last];
+                DeferredRanges.Ptr[index] = DeferredRanges.Ptr[last];
+                for (int k = 0; k < StatefulCapacity; k++)
+                    Stateful.Ptr[index * StatefulCapacity + k] = Stateful.Ptr[last * StatefulCapacity + k];
+                characterOfBody.Ptr[Bodies.Ptr[index]] = index;
+            }
+            States.Length = last;
+            Props.Length = last;
+            Bodies.Length = last;
+            Stored.Length = last;
+            StatefulCounts.Length = last;
+            DeferredRanges.Length = last;
+            Stateful.Length = last * StatefulCapacity;
+        }
+
+        public void EnsureMaps(in World world)
+        {
+            int n = world.Bodies.Length;
+            while (characterOfBody.Length < n) characterOfBody.Add(CharacterConstants.None);
+            while (platformOfBody.Length < n) platformOfBody.Add(CharacterConstants.None);
+        }
+
+        public readonly int CharacterOf(int body) => (uint)body < (uint)characterOfBody.Length ? characterOfBody.Ptr[body] : CharacterConstants.None;
+
+        public readonly int PlatformOf(int body) => (uint)body < (uint)platformOfBody.Length ? platformOfBody.Ptr[body] : CharacterConstants.None;
+
+        public void AddPlatform(in World world, int body)
+        {
+            EnsureMaps(world);
+            if (platformOfBody.Ptr[body] >= 0) return;
+            platformOfBody.Ptr[body] = PlatformBodies.Add(body);
+            Platforms.Add(TrackedTransform.At(world.Bodies.Ptr[body].Pose));
+        }
+
+        public void RemovePlatform(int body)
+        {
+            int p = PlatformOf(body);
+            if (p < 0) return;
+            int last = PlatformBodies.Length - 1;
+            platformOfBody.Ptr[body] = CharacterConstants.None;
+            if (p != last)
+            {
+                PlatformBodies.Ptr[p] = PlatformBodies.Ptr[last];
+                Platforms.Ptr[p] = Platforms.Ptr[last];
+                platformOfBody.Ptr[PlatformBodies.Ptr[p]] = p;
+            }
+            PlatformBodies.Length = last;
+            Platforms.Length = last;
+        }
+
+        public readonly bool HasTrackedTransform(in World world, int body)
+        {
+            if (PlatformOf(body) < 0) return false;
+            return world.Bodies.Ptr[body].IsAlive;
+        }
+
+        public readonly TrackedTransform Tracked(int body) => Platforms.Ptr[platformOfBody.Ptr[body]];
+
+        public void UpdatePlatforms(in World world)
+        {
+            for (int i = 0; i < PlatformBodies.Length; i++)
+            {
+                ref var t = ref Platforms.Ptr[i];
+                t.Previous = t.Current;
+                t.Current = world.Bodies.Ptr[PlatformBodies.Ptr[i]].Pose;
+            }
+        }
+
+        public void StoreCharacterData() => StoreCharacterData(0, States.Length);
+
+        public void StoreCharacterData(int start, int end)
+        {
+            for (int i = start; i < end; i++)
+            {
+                ref var st = ref States.Ptr[i];
+                ref var p = ref Props.Ptr[i];
+                ref var d = ref Stored.Ptr[i];
+                d.SimulateDynamicBody = p.SimulateDynamicBody;
+                d.Mass = p.Mass;
+                d.RelativeVelocity = st.RelativeVelocity;
+                d.ParentVelocity = st.ParentVelocity;
+            }
+        }
+
+        public void BeginTick(in World world)
+        {
+            EnsureMaps(world);
+            BeginRange(0, States.Length);
+        }
+
+        public void BeginRange(int start, int end)
+        {
+            StoreCharacterData(start, end);
+            new Span<DeferredRange>(DeferredRanges.Ptr + start, end - start).Clear();
+        }
+
+        public CharacterStep StepFor(World* world, CharacterSystem* self, CharacterContext* ctx, int index, float dt)
+        {
+            return new CharacterStep
+            {
+                World = world,
+                System = self,
+                Context = ctx,
+                State = self->States.Ptr + index,
+                Props = self->Props.Ptr + index,
+                Index = index,
+                Self = self->Bodies.Ptr[index],
+                Dt = dt
+            };
+        }
+
+        public void UpdateRange<R>(ref World world, ref R rules, ref CharacterContext ctx, int start, int end, float dt) where R : struct, ICharacterRules
+        {
+            fixed (World* w = &world)
+            fixed (CharacterSystem* self = &this)
+            fixed (CharacterContext* c = &ctx)
+            {
+                for (int i = start; i < end; i++)
+                {
+                    var s = StepFor(w, self, c, i, dt);
+                    CharacterUpdate.UpdateCharacter(ref rules, ref s);
+                }
+            }
+        }
+
+        public void ApplyDeferred(ref World world, ref CharacterContext ctx)
+        {
+            for (int i = 0; i < ctx.Deferred.Length; i++) Apply(ref world, ctx.Deferred.Ptr[i]);
+            ctx.ClearDeferred();
+        }
+
+        public void ApplyDeferredOrdered(ref World world, CharacterContext* contexts, int contextCount)
+        {
+            for (int i = 0; i < DeferredRanges.Length; i++)
+            {
+                var r = DeferredRanges.Ptr[i];
+                if (r.Count == 0 || (uint)r.Context >= (uint)contextCount) continue;
+                var list = contexts[r.Context].Deferred.Ptr;
+                for (int k = 0; k < r.Count; k++) Apply(ref world, list[r.Start + k]);
+                DeferredRanges.Ptr[i] = default;
+            }
+            for (int c = 0; c < contextCount; c++) contexts[c].ClearDeferred();
+        }
+
+        void Apply(ref World world, in DeferredImpulse imp)
+        {
+            bool moved = imp.Displacement.x != 0f || imp.Displacement.y != 0f || imp.Displacement.z != 0f;
+            int ci = CharacterOf(imp.Body);
+            if (ci >= 0)
+            {
+                if (Stored.Ptr[ci].SimulateDynamicBody) States.Ptr[ci].RelativeVelocity += imp.LinearVelocityChange;
+                if (moved) States.Ptr[ci].Pose.pos += imp.Displacement;
+                return;
+            }
+            if (BodyMath.HasVelocityAndMass(world, imp.Body))
+            {
+                ref var m = ref world.Motions.Ptr[imp.Body];
+                m.Linear += imp.LinearVelocityChange;
+                m.Angular += imp.AngularVelocityChange;
+            }
+            if (moved && (uint)imp.Body < (uint)world.Bodies.Length) world.Bodies.Ptr[imp.Body].Pose.pos += imp.Displacement;
+        }
+
+        public void WriteBack(ref World world) => WriteBack(ref world, 0, States.Length);
+
+        public void WriteBack(ref World world, int start, int end)
+        {
+            var bodies = world.Bodies.Ptr;
+            for (int i = start; i < end; i++)
+                bodies[Bodies.Ptr[i]].Pose = States.Ptr[i].Pose;
+        }
+
+        public void Tick<R>(ref World world, ref R rules, ref CharacterContext ctx, float dt) where R : struct, ICharacterRules
+        {
+            BeginTick(world);
+            UpdateRange(ref world, ref rules, ref ctx, 0, States.Length, dt);
+            fixed (CharacterContext* c = &ctx) ApplyDeferredOrdered(ref world, c, 1);
+            WriteBack(ref world);
+        }
+
+        public readonly int StatefulCount(int index) => StatefulCounts.Ptr[index];
+
+        public readonly ref StatefulHit StatefulAt(int index, int i) => ref Stateful.Ptr[index * StatefulCapacity + i];
+
+        public void Save(ref CharacterSnapshot snapshot)
+        {
+            snapshot.States.CopyFrom(States);
+            snapshot.Props.CopyFrom(Props);
+            snapshot.Stateful.CopyFrom(Stateful);
+            snapshot.StatefulCounts.CopyFrom(StatefulCounts);
+            snapshot.Platforms.CopyFrom(Platforms);
+        }
+
+        public void Restore(in CharacterSnapshot snapshot)
+        {
+            States.CopyFrom(snapshot.States);
+            Props.CopyFrom(snapshot.Props);
+            Stateful.CopyFrom(snapshot.Stateful);
+            StatefulCounts.CopyFrom(snapshot.StatefulCounts);
+            Platforms.CopyFrom(snapshot.Platforms);
+        }
+
+        public void Dispose()
+        {
+            States.Dispose();
+            Props.Dispose();
+            Bodies.Dispose();
+            Stored.Dispose();
+            Stateful.Dispose();
+            StatefulCounts.Dispose();
+            PlatformBodies.Dispose();
+            Platforms.Dispose();
+            characterOfBody.Dispose();
+            platformOfBody.Dispose();
+            DeferredRanges.Dispose();
+        }
+    }
+
+    public struct CharacterSnapshot : IDisposable
+    {
+        public Buf<CharacterState> States;
+        public Buf<CharacterProperties> Props;
+        public Buf<StatefulHit> Stateful;
+        public Buf<int> StatefulCounts;
+        public Buf<TrackedTransform> Platforms;
+
+        public void Dispose()
+        {
+            States.Dispose();
+            Props.Dispose();
+            Stateful.Dispose();
+            StatefulCounts.Dispose();
+            Platforms.Dispose();
+        }
+    }
+}

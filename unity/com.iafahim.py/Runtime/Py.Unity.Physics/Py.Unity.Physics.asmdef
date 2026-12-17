@@ -1,0 +1,31 @@
+{
+    "name": "Py.Unity.Physics",
+    "rootNamespace": "Py.Unity",
+    "references": [
+        "Py",
+        "Py.Vehicles",
+        "Py.Unity",
+        "Unity.Mathematics",
+        "Unity.Collections",
+        "Unity.Burst",
+        "Unity.Entities",
+        "Unity.Physics"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": true,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "PY_UNITY_PHYSICS"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.unity.physics",
+            "expression": "1.0.0",
+            "define": "PY_UNITY_PHYSICS"
+        }
+    ],
+    "noEngineReferences": true
+}

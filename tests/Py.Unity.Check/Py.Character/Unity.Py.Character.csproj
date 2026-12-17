@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../Check.props" />
+  <PropertyGroup>
+    <AssemblyName>Py.Character</AssemblyName>
+    <RootNamespace>Py.Character</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(UnityPackage)Runtime/Py.Character/**/*.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Py/Unity.Py.csproj" />
+  </ItemGroup>
+</Project>

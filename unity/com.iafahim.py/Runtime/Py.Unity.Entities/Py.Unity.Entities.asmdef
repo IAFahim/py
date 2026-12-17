@@ -1,0 +1,30 @@
+{
+    "name": "Py.Unity.Entities",
+    "rootNamespace": "Py.Unity",
+    "references": [
+        "Py",
+        "Py.Unity",
+        "Unity.Mathematics",
+        "Unity.Collections",
+        "Unity.Burst",
+        "Unity.Entities",
+        "Unity.Transforms"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": true,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "PY_ENTITIES"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.unity.entities",
+            "expression": "1.0.0",
+            "define": "PY_ENTITIES"
+        }
+    ],
+    "noEngineReferences": false
+}
