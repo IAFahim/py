@@ -18,6 +18,7 @@ namespace Py.Vehicles.Testing
         public readonly WheelContact[] Contacts;
         public readonly VehicleTelemetry[] Telemetry;
         public readonly float[] Table;
+        public float[] SurfaceGrip = Array.Empty<float>();
 
         public WorldFleet(int count, bool shapeWheels = false, bool cylinderWheels = false, float spacing = 6f, float height = 0.75f, bool addGround = true)
         {
@@ -75,19 +76,20 @@ namespace Py.Vehicles.Testing
                 int chunks = 8;
                 int size = (Count + chunks - 1) / chunks;
                 World world = World;
+                float[] grip = SurfaceGrip;
                 System.Threading.Tasks.Parallel.For(0, chunks, c =>
                 {
                     int start = c * size;
                     int end = Math.Min(Count, start + size);
                     if (start < end)
                     {
-                        VehicleWorld.Step(in world, BodyIds, Chassis, Specs, States, Inputs, Wheels, WheelSpecs, Contacts, Telemetry, Table, deltaTime, start, end);
+                        VehicleWorld.Step(in world, BodyIds, Chassis, Specs, States, Inputs, Wheels, WheelSpecs, Contacts, Telemetry, Table, grip, deltaTime, start, end);
                     }
                 });
             }
             else
             {
-                VehicleWorld.Step(in World, BodyIds, Chassis, Specs, States, Inputs, Wheels, WheelSpecs, Contacts, Telemetry, Table, deltaTime, 0, Count);
+                VehicleWorld.Step(in World, BodyIds, Chassis, Specs, States, Inputs, Wheels, WheelSpecs, Contacts, Telemetry, Table, SurfaceGrip, deltaTime, 0, Count);
             }
 
             VehicleWorld.Store(in World, BodyIds, Chassis, Specs, 0, Count);

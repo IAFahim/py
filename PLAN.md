@@ -71,8 +71,8 @@ After `docs/ref/vehicle.md`: wheel casts, suspension, tyre friction curves and c
 - [x] Both Unity bugs fixed: lateral slip clamps the forward speed to the virtual scale, and the anti-roll impulse acts along the contact normal.
 - [x] Stepping against `World`: casts with `Filter`, triggers and non-solid materials skipped, ground point velocity from dynamic and kinematic bodies, reactions sent as `World.AddPush` in index order. Range API for threads; parallel and serial runs give the same digest.
 - [x] Rollback state is `VehicleBody`, `VehicleState` and `WheelState`; rewind and resimulate gives the same digest.
-- [x] The 26 behaviours of the reference, 29 tests in `ReferenceTests`, plus driving, determinism, world, spin and hook tests: 62 pass.
-- [x] Hooks for bridges: per-wheel `Surface` (ground material id) and `Landed`/`Lifted` events on `WheelContact`, grounded state kept in `WheelState` for rollback, and `VehicleSpec.Disabled`.
+- [x] The 26 behaviours of the reference, 29 tests in `ReferenceTests`, plus driving, determinism, world, spin and hook tests: 63 pass.
+- [x] Hooks for bridges: per-wheel `Surface` (ground material id) and `Landed`/`Lifted` events on `WheelContact`, grounded state kept in `WheelState` for rollback, `VehicleSpec.Disabled`, and a per-material grip table on `VehicleWorld.Step` (ice at 0.25 stops in 4 times the distance, tested).
 - [x] Cylinder wheels: core now clips huge boxes before GJK, so cylinder casts onto the ground slab are exact and `CylinderWheelsSettleLikeRayWheels` passes. A very large single triangle or quad as ground can still lose precision; use a box, heightfield or mesh with smaller triangles under cylinder wheels until core covers it.
 - [ ] Unity adapter and a Burst compile check (item 8).
 

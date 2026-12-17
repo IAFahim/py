@@ -200,6 +200,7 @@ namespace Py.Vehicles
                 contact.Body = hit.Body;
                 contact.GroundVelocity = hit.BodyVelocity;
                 contact.Surface = hit.Surface;
+                contact.Grip = hit.GripLoss <= 0f ? 1f : hit.GripLoss >= 1f ? 0f : 1f - hit.GripLoss;
                 wheel.SuspensionLength = M.Clamp(hit.Distance, 0f, spec.SuspensionMaxLength > 0f ? spec.SuspensionMaxLength : 0f);
             }
             else
@@ -653,12 +654,13 @@ namespace Py.Vehicles
                         contact.SuspensionImpulse = default;
                     }
 
-                    float maxFrictionX = curve.MaximumGrip(MathF.Abs(wheel.SlipLongitudinal)) * load;
-                    float maxFrictionY = curve.MaximumGrip(MathF.Abs(wheel.SlipLateral)) * load;
+                    float gripLoad = load * contact.Grip;
+                    float maxFrictionX = curve.MaximumGrip(MathF.Abs(wheel.SlipLongitudinal)) * gripLoad;
+                    float maxFrictionY = curve.MaximumGrip(MathF.Abs(wheel.SlipLateral)) * gripLoad;
 
                     float clampedForward = absSpeedX < virtualScale ? virtualScale : absSpeedX;
                     wheel.SlipLateral = grounded ? M.Atan2(contact.SpeedLateral, clampedForward) * (1f / M.HalfPi) : 0f;
-                    float frictionY = (wheel.SlipLateral >= 0f ? -1f : 1f) * curve.Evaluate(MathF.Abs(wheel.SlipLateral)) * load;
+                    float frictionY = (wheel.SlipLateral >= 0f ? -1f : 1f) * curve.Evaluate(MathF.Abs(wheel.SlipLateral)) * gripLoad;
 
                     float inertiaTimesSlice = frame.InverseInertia * sliceTime;
                     float motorIncrement = contact.MotorTorque * inertiaTimesSlice;
@@ -674,8 +676,8 @@ namespace Py.Vehicles
                     bool curveValid = curve.PeakSlip > 0f && curve.TailSlip > curve.PeakSlip;
                     float peakSpeed = curve.PeakSlip * MathF.Abs(slipSpeed);
                     float tailSpeed = curve.TailSlip * MathF.Abs(slipSpeed);
-                    float peakForce = curveValid ? curve.PeakGrip * load : 0f;
-                    float tailForce = curveValid ? curve.TailGrip * load : 0f;
+                    float peakForce = curveValid ? curve.PeakGrip * gripLoad : 0f;
+                    float tailForce = curveValid ? curve.TailGrip * gripLoad : 0f;
                     float riseSlope = curveValid ? peakForce / peakSpeed : 0f;
                     float fallSlope = curveValid ? (tailForce - peakForce) / (tailSpeed - peakSpeed) : 0f;
                     float sliceStopScale = frictionToAngular > 0f ? 1f / (radius * frictionToAngular) : float.PositiveInfinity;

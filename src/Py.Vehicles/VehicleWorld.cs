@@ -22,10 +22,21 @@ namespace Py.Vehicles
     public unsafe struct WorldGround : IWheelGround
     {
         public World World;
+        public float* SurfaceGrip;
+        public int SurfaceCount;
 
         public WorldGround(in World world)
         {
             World = world;
+            SurfaceGrip = null;
+            SurfaceCount = 0;
+        }
+
+        public WorldGround(in World world, float* surfaceGrip, int surfaceCount)
+        {
+            World = world;
+            SurfaceGrip = surfaceGrip;
+            SurfaceCount = surfaceGrip == null ? 0 : surfaceCount;
         }
 
         public bool CastWheel(in WheelCast cast, out WheelGroundHit hit)
@@ -75,6 +86,11 @@ namespace Py.Vehicles
             hit.Distance = distance;
             hit.BodyVelocity = VehicleWorld.PointVelocity(in World, body, point);
             hit.Surface = World.BodyRef(body).Material;
+            if (hit.Surface < (uint)SurfaceCount)
+            {
+                float grip = SurfaceGrip[hit.Surface];
+                hit.GripLoss = grip >= 1f ? 0f : grip <= 0f ? 1f : 1f - grip;
+            }
             return true;
         }
     }
@@ -192,7 +208,50 @@ namespace Py.Vehicles
             int start,
             int end)
         {
-            var ground = new WorldGround(in world);
+            Step(in world, bodies, chassis, specs, states, inputs, wheels, wheelSpecs, contacts, telemetry, table, default, deltaTime, start, end);
+        }
+
+        public static unsafe void Step(
+            in World world,
+            ReadOnlySpan<int> bodies,
+            Span<VehicleBody> chassis,
+            ReadOnlySpan<VehicleSpec> specs,
+            Span<VehicleState> states,
+            ReadOnlySpan<VehicleInput> inputs,
+            Span<WheelState> wheels,
+            ReadOnlySpan<WheelSpec> wheelSpecs,
+            Span<WheelContact> contacts,
+            Span<VehicleTelemetry> telemetry,
+            ReadOnlySpan<float> table,
+            ReadOnlySpan<float> surfaceGrip,
+            float deltaTime,
+            int start,
+            int end)
+        {
+            fixed (float* grip = surfaceGrip)
+            {
+                var ground = new WorldGround(in world, grip, surfaceGrip.Length);
+                StepRange(in world, bodies, chassis, specs, states, inputs, wheels, wheelSpecs, contacts, telemetry, table, ref ground, deltaTime, start, end);
+            }
+        }
+
+        static void StepRange(
+            in World world,
+            ReadOnlySpan<int> bodies,
+            Span<VehicleBody> chassis,
+            ReadOnlySpan<VehicleSpec> specs,
+            Span<VehicleState> states,
+            ReadOnlySpan<VehicleInput> inputs,
+            Span<WheelState> wheels,
+            ReadOnlySpan<WheelSpec> wheelSpecs,
+            Span<WheelContact> contacts,
+            Span<VehicleTelemetry> telemetry,
+            ReadOnlySpan<float> table,
+            ref WorldGround ground,
+            float deltaTime,
+            int start,
+            int end)
+        {
             Load(in world, bodies, chassis, start, end);
             for (int v = start; v < end; v++)
             {
