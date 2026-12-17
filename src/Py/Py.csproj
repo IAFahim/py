@@ -11,5 +11,6 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Py.Tests" />
     <InternalsVisibleTo Include="Py.Bench" />
+    <InternalsVisibleTo Include="Py.Micro" />
   </ItemGroup>
 </Project>

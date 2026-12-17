@@ -261,3 +261,15 @@ Vehicles run as a batch over flat spans: `VehicleBatch.Step` takes `VehicleSpec`
 | Py.Bond bridge | bond | after py's events and snapshots land |
 | Character external force | py `Py.Character` | in: `ExternalAcceleration` |
 | Table lookup row (surface to friction curve) | bond `Bond.Bind` | not built; the game's `IWheelGround` covers it for now |
+
+## 12. Core hooks landed
+
+On py branch `core/hooks`:
+
+- Mass refresh: `World.MassDirty` (`Buf<ulong>`, bit `id & 63` of word `id >> 6`), `World.SetMassDirty(id)`, `World.RefreshMasses()` (first thing in `Step`), kernel `WorldKernels.RefreshMasses`. Write `Motion.InvMass`, set the bit; inertia is rescaled from the shape, `InvMass` 0 means infinite.
+- Force columns: `World.ForceX`, `ForceY`, `ForceZ`, `TorqueX`, `TorqueY`, `TorqueZ` (`Buf<float>`, world space, length `Bodies.Capacity`, a multiple of 64), applied after pushes and cleared by `Step`; kernels `WorldKernels.ApplyForces` and `ApplyForcesScalar` take ranges.
+- Capacity: `Bodies`, `Motions`, `Bounds` and the columns are padded to multiples of 64, ids dense from 0.
+- Spans: `ApplySpans` walks bodies only after `AddSpan`, `PruneSpans`, a body added or removed while spans exist, or a tick that crosses a span boundary. A binding that writes `BaseFilter` or `BaseMode` in place calls `World.MarkSpansDirty()`.
+- Snapshots: `World.SnapshotSize`, `Capture(byte*)`, `Restore(byte*)`, `Digest()` (FNV-1a 64 over the snapshot bytes, `World.Fnv1a`).
+- Batched rays: `RayCastInput {Origin, Direction (unit), MaxDistance, Filter, IgnoreBody}`, `RayCastHit {Body (-1 on miss), Distance, Point, Normal, PointVelocity, Material, SubKey}`, `World.CastRays(RayCastInput*, RayCastHit*, start, count)`: closest solid hit, triggers and `None` skipped, safe on disjoint ranges from many threads.
+- Face normals: `Narrow.SnapFaceNormal`; cast and distance hits inside a box or hull face (and ray hits on hulls) return the exact face normal.

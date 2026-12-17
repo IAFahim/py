@@ -17,6 +17,7 @@ namespace Py
             float dt = FixedDelta;
             int subs = (Substeps < 1 ? 1 : Substeps) * (SolverIterations < 1 ? 1 : SolverIterations);
             float h = dt / subs;
+            RefreshMasses();
             Events.Clear();
             ApplySpans(Tick);
             ApplyExternal(dt);
@@ -71,6 +72,7 @@ namespace Py
                 m.Angular += m.InvInertia * local;
             }
             Pushes.Clear();
+            ApplyForces(dt);
             for (int i = 0; i < n; i++)
             {
                 ref var b = ref bodies[i];
