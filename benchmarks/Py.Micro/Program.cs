@@ -91,6 +91,16 @@ namespace Py.Micro
         }
 
         [Benchmark]
+        public void LinearOnlyVector()
+        {
+            long bytes = (long)N * sizeof(float);
+            Buffer.MemoryCopy(template, w.ForceX.Ptr, bytes, bytes);
+            Buffer.MemoryCopy(template + N, w.ForceY.Ptr, bytes, bytes);
+            Buffer.MemoryCopy(template + 2 * N, w.ForceZ.Ptr, bytes, bytes);
+            w.ApplyForces(1f / 60f);
+        }
+
+        [Benchmark]
         public void NoForces() => w.ApplyForces(1f / 60f);
     }
 

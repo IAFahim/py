@@ -92,13 +92,19 @@ namespace Py
         static bool TakesForce(in Body b) => (b.Flags & ForceMask) == ForceTaken && (b.Mode & Modes.Frozen) == 0;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static void ForceOne(ref Body b, ref Motion m, float fx, float fy, float fz, float tx, float ty, float tz, float dt)
+        static void ForceOne(ref Body b, ref Motion m, uint anyF, uint anyT, float fx, float fy, float fz, float tx, float ty, float tz, float dt)
         {
-            float im = m.InvMass;
-            m.Linear = new V3(m.Linear.x + fx * im * dt, m.Linear.y + fy * im * dt, m.Linear.z + fz * im * dt);
-            var inertia = b.Pose.rot * m.CenterOfMass.rot;
-            var local = M.Conjugate(inertia) * new V3(tx * dt, ty * dt, tz * dt);
-            m.Angular += m.InvInertia * local;
+            if (anyF != 0)
+            {
+                float im = m.InvMass;
+                m.Linear = new V3(m.Linear.x + fx * im * dt, m.Linear.y + fy * im * dt, m.Linear.z + fz * im * dt);
+            }
+            if (anyT != 0)
+            {
+                var inertia = b.Pose.rot * m.CenterOfMass.rot;
+                var local = M.Conjugate(inertia) * new V3(tx * dt, ty * dt, tz * dt);
+                m.Angular += m.InvInertia * local;
+            }
         }
 
         [SkipLocalsInit]
@@ -107,9 +113,10 @@ namespace Py
             int end = start + count;
             for (int i = start; i < end; i++)
             {
-                uint any = Bits(fx[i]) | Bits(fy[i]) | Bits(fz[i]) | Bits(tx[i]) | Bits(ty[i]) | Bits(tz[i]);
-                if (any == 0) continue;
-                if (TakesForce(bodies[i])) ForceOne(ref bodies[i], ref motions[i], fx[i], fy[i], fz[i], tx[i], ty[i], tz[i], dt);
+                uint anyF = Bits(fx[i]) | Bits(fy[i]) | Bits(fz[i]);
+                uint anyT = Bits(tx[i]) | Bits(ty[i]) | Bits(tz[i]);
+                if ((anyF | anyT) == 0) continue;
+                if (TakesForce(bodies[i])) ForceOne(ref bodies[i], ref motions[i], anyF, anyT, fx[i], fy[i], fz[i], tx[i], ty[i], tz[i], dt);
                 fx[i] = 0f;
                 fy[i] = 0f;
                 fz[i] = 0f;
@@ -269,7 +276,9 @@ namespace Py
                 var Tx = l.Load(tx + i);
                 var Ty = l.Load(ty + i);
                 var Tz = l.Load(tz + i);
-                uint nz = l.NonZero(Fx, Fy, Fz, Tx, Ty, Tz);
+                uint nf = l.NonZero(Fx, Fy, Fz, Fx, Fy, Fz);
+                uint nt = l.NonZero(Tx, Ty, Tz, Tx, Ty, Tz);
+                uint nz = nf | nt;
                 if (nz == 0) continue;
                 l.Store(fx + i, zero);
                 l.Store(fy + i, zero);
@@ -285,14 +294,21 @@ namespace Py
                 }
                 if (active == 0) continue;
                 var mp = (float*)(motions + i);
+                uint af = active & nf, at = active & nt;
+                if (af != 0)
+                {
+                    var im = l.Gather(mp + 16, sm);
+                    l.Store(outv, l.Add(l.Gather(mp + 0, sm), l.Mul(l.Mul(Fx, im), vdt)));
+                    l.Store(outv + 8, l.Add(l.Gather(mp + 1, sm), l.Mul(l.Mul(Fy, im), vdt)));
+                    l.Store(outv + 16, l.Add(l.Gather(mp + 2, sm), l.Mul(l.Mul(Fz, im), vdt)));
+                    for (; af != 0; af &= af - 1)
+                    {
+                        int k = BitOperations.TrailingZeroCount(af);
+                        motions[i + k].Linear = new V3(outv[k], outv[8 + k], outv[16 + k]);
+                    }
+                }
+                if (at == 0) continue;
                 var bp = (float*)(bodies + i);
-                var im = l.Gather(mp + 16, sm);
-                var lx = l.Gather(mp + 0, sm);
-                var ly = l.Gather(mp + 1, sm);
-                var lz = l.Gather(mp + 2, sm);
-                lx = l.Add(lx, l.Mul(l.Mul(Fx, im), vdt));
-                ly = l.Add(ly, l.Mul(l.Mul(Fy, im), vdt));
-                lz = l.Add(lz, l.Mul(l.Mul(Fz, im), vdt));
                 var ax = l.Gather(bp + 0, sb);
                 var ay = l.Gather(bp + 1, sb);
                 var az = l.Gather(bp + 2, sb);
@@ -318,21 +334,13 @@ namespace Py
                 var rx = l.Add(l.Add(vx, l.Mul(cx, qw)), l.Sub(l.Mul(uy, cz), l.Mul(uz, cy)));
                 var ry = l.Add(l.Add(vy, l.Mul(cy, qw)), l.Sub(l.Mul(uz, cx), l.Mul(ux, cz)));
                 var rz = l.Add(l.Add(vz, l.Mul(cz, qw)), l.Sub(l.Mul(ux, cy), l.Mul(uy, cx)));
-                var wx = l.Add(l.Gather(mp + 3, sm), l.Mul(l.Gather(mp + 13, sm), rx));
-                var wy = l.Add(l.Gather(mp + 4, sm), l.Mul(l.Gather(mp + 14, sm), ry));
-                var wz = l.Add(l.Gather(mp + 5, sm), l.Mul(l.Gather(mp + 15, sm), rz));
-                l.Store(outv, lx);
-                l.Store(outv + 8, ly);
-                l.Store(outv + 16, lz);
-                l.Store(outv + 24, wx);
-                l.Store(outv + 32, wy);
-                l.Store(outv + 40, wz);
-                for (; active != 0; active &= active - 1)
+                l.Store(outv + 24, l.Add(l.Gather(mp + 3, sm), l.Mul(l.Gather(mp + 13, sm), rx)));
+                l.Store(outv + 32, l.Add(l.Gather(mp + 4, sm), l.Mul(l.Gather(mp + 14, sm), ry)));
+                l.Store(outv + 40, l.Add(l.Gather(mp + 5, sm), l.Mul(l.Gather(mp + 15, sm), rz)));
+                for (; at != 0; at &= at - 1)
                 {
-                    int k = BitOperations.TrailingZeroCount(active);
-                    ref var m = ref motions[i + k];
-                    m.Linear = new V3(outv[k], outv[8 + k], outv[16 + k]);
-                    m.Angular = new V3(outv[24 + k], outv[32 + k], outv[40 + k]);
+                    int k = BitOperations.TrailingZeroCount(at);
+                    motions[i + k].Angular = new V3(outv[24 + k], outv[32 + k], outv[40 + k]);
                 }
             }
             if (i < end) ApplyForcesScalar(bodies, motions, fx, fy, fz, tx, ty, tz, i, end - i, dt);
