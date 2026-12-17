@@ -53,5 +53,5 @@ Wheels cast as rays (`WheelShapes.Ray`) or as a shape from `WheelShapes.AddRound
 
 ## Tests and benchmark
 
-- `tests/Py.Vehicles.Tests`: `ReferenceTests` (the 26 behaviours of the reference), `DrivingTests`, `DeterminismTests` (rewind, order, parallel, zero warm allocation, random inputs) and `WorldTests`.
+- `tests/Py.Vehicles.Tests`: `ReferenceTests` (the 26 behaviours of the reference), `DrivingTests`, `DeterminismTests` (rewind, order, parallel, zero warm allocation, random inputs), `WorldTests` and `SpinTests` (closed-form slices against the loop).
 - `benchmarks/Py.Vehicles.Bench`: `--count N`, `--frames N`, `--substeps N`, `--parallel`, `--verify` (rewind check before timing). Results are in PLAN.md item 7.
