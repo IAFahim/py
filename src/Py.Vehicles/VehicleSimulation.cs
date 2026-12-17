@@ -53,7 +53,11 @@ namespace Py.Vehicles
             public float FrictionToAngular;
             public float StopScale;
             public float InputForce;
-            public float Coupling;
+            public float InverseCoupling;
+            public float RiseGrip;
+            public float FallGrip;
+            public float InversePeakSlip;
+            public int CurveValid;
             public float MaxLength;
             public float RestLoad;
             public float Steer;
@@ -658,7 +662,14 @@ namespace Py.Vehicles
                 frame.FrictionToAngular = radius * inertiaTimesSlice;
                 frame.StopScale = frame.FrictionToAngular > 0f ? 1f / (radius * frame.FrictionToAngular) : float.PositiveInfinity;
                 frame.InputForce = contact.BrakeTorque > 0f ? contact.BrakeTorque / radius : MathF.Abs(contact.MotorTorque) / radius;
-                frame.Coupling = (frame.MassForward > 0f ? 1f / frame.MassForward : 0f) + radius * radius * frame.InverseInertia;
+                float coupling = (frame.MassForward > 0f ? 1f / frame.MassForward : 0f) + radius * radius * frame.InverseInertia;
+                frame.InverseCoupling = coupling > 0f ? 1f / coupling : 0f;
+                FrictionCurve curve = wheelSpec.Friction;
+                bool curveValid = curve.PeakSlip > 0f && curve.TailSlip > curve.PeakSlip;
+                frame.CurveValid = curveValid ? 1 : 0;
+                frame.RiseGrip = curveValid ? curve.PeakGrip / curve.PeakSlip : 0f;
+                frame.FallGrip = curveValid ? (curve.TailGrip - curve.PeakGrip) / (curve.TailSlip - curve.PeakSlip) : 0f;
+                frame.InversePeakSlip = 1f / curve.PeakSlip;
                 frame.MaxLength = wheelSpec.SuspensionMaxLength > 0f ? wheelSpec.SuspensionMaxLength : 0f;
                 frame.RestLoad = 0f;
                 if (contact.Grounded != 0 && !(wheelSpec.SuspensionMaxLength > 0f))
@@ -719,12 +730,13 @@ namespace Py.Vehicles
                     }
 
                     float gripLoad = load * contact.Grip;
-                    float maxFrictionX = curve.MaximumGrip(MathF.Abs(wheel.SlipLongitudinal)) * gripLoad;
-                    float maxFrictionY = curve.MaximumGrip(MathF.Abs(wheel.SlipLateral)) * gripLoad;
+                    bool curveValid = frame.CurveValid != 0;
+                    float maxFrictionX = MaximumGrip(in curve, frame.RiseGrip, frame.FallGrip, curveValid, MathF.Abs(wheel.SlipLongitudinal)) * gripLoad;
+                    float maxFrictionY = MaximumGrip(in curve, frame.RiseGrip, frame.FallGrip, curveValid, MathF.Abs(wheel.SlipLateral)) * gripLoad;
 
                     float clampedForward = absSpeedX < virtualScale ? virtualScale : absSpeedX;
                     wheel.SlipLateral = grounded ? M.Atan2(contact.SpeedLateral, clampedForward) * (1f / M.HalfPi) : 0f;
-                    float frictionY = (wheel.SlipLateral >= 0f ? -1f : 1f) * curve.Evaluate(MathF.Abs(wheel.SlipLateral)) * gripLoad;
+                    float frictionY = (wheel.SlipLateral >= 0f ? -1f : 1f) * Grip(in curve, frame.RiseGrip, frame.FallGrip, curveValid, MathF.Abs(wheel.SlipLateral)) * gripLoad;
 
                     float motorIncrement = frame.MotorIncrement;
                     float frictionToAngular = frame.FrictionToAngular;
@@ -735,13 +747,13 @@ namespace Py.Vehicles
                     }
 
                     float inverseSlipSpeed = 1f / slipSpeed;
-                    bool curveValid = curve.PeakSlip > 0f && curve.TailSlip > curve.PeakSlip;
+                    float slipScale = gripLoad * MathF.Abs(inverseSlipSpeed);
                     float peakSpeed = curve.PeakSlip * MathF.Abs(slipSpeed);
                     float tailSpeed = curve.TailSlip * MathF.Abs(slipSpeed);
                     float peakForce = curveValid ? curve.PeakGrip * gripLoad : 0f;
                     float tailForce = curveValid ? curve.TailGrip * gripLoad : 0f;
-                    float riseSlope = curveValid ? peakForce / peakSpeed : 0f;
-                    float fallSlope = curveValid ? (tailForce - peakForce) / (tailSpeed - peakSpeed) : 0f;
+                    float riseSlope = frame.RiseGrip * slipScale;
+                    float fallSlope = frame.FallGrip * slipScale;
                     float driveDelta = (wheel.AngularVelocity + motorIncrement * LongitudinalSlices) * radius - contact.SpeedLongitudinal;
                     float angularVelocity = wheel.AngularVelocity;
                     bool braking = contact.BrakeTorque > 0f;
@@ -774,8 +786,7 @@ namespace Py.Vehicles
                     }
                     else
                     {
-                        float coupling = frame.Coupling;
-                        stopX = coupling > 0f ? MathF.Abs(driveDelta) * inverseH / coupling : float.PositiveInfinity;
+                        stopX = frame.InverseCoupling > 0f ? MathF.Abs(driveDelta) * inverseH * frame.InverseCoupling : float.PositiveInfinity;
                     }
                     if (stopX < inputForce)
                     {
@@ -835,7 +846,7 @@ namespace Py.Vehicles
                     frictionX = M.Clamp(frictionX, -maxFrictionX, maxFrictionX);
                     frictionY = M.Clamp(frictionY, -maxFrictionY, maxFrictionY);
 
-                    float circle = M.Saturate(MathF.Abs(wheel.SlipLongitudinal) / curve.PeakSlip) * wheelSpec.FrictionCircleStrength;
+                    float circle = M.Saturate(MathF.Abs(wheel.SlipLongitudinal) * frame.InversePeakSlip) * wheelSpec.FrictionCircleStrength;
                     frictionY *= 1f - circle * circle * circle;
 
                     frame.FrictionStepImpulse = (frame.Forward * frictionX + frame.Right * frictionY) * h;
@@ -872,6 +883,17 @@ namespace Py.Vehicles
                 body.ApplyAngularImpulse(inertiaFrame, angular);
             }
         }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static float Grip(in FrictionCurve curve, float rise, float fall, bool valid, float slip) =>
+            !valid || slip <= 0f ? 0f
+            : slip <= curve.PeakSlip ? slip * rise
+            : slip >= curve.TailSlip ? curve.TailGrip
+            : curve.PeakGrip + (slip - curve.PeakSlip) * fall;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static float MaximumGrip(in FrictionCurve curve, float rise, float fall, bool valid, float slip) =>
+            slip < curve.PeakSlip ? curve.PeakGrip : Grip(in curve, rise, fall, valid, slip);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal static float Spin(in WheelSpin spin, ref float angularVelocity, bool closedForm)
