@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../Check.props" />
+  <PropertyGroup>
+    <AssemblyName>Py.Unity</AssemblyName>
+    <RootNamespace>Py.Unity</RootNamespace>
+    <DefineConstants>$(DefineConstants);PY_ENTITIES;PY_UNITY_PHYSICS;UNITY_INCLUDE_TESTS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(UnityPackage)Runtime/Py.Unity/**/*.cs" />
+    <Compile Include="$(UnityPackage)Runtime/Py.Unity.Entities/**/*.cs" />
+    <Compile Include="$(UnityPackage)Runtime/Py.Unity.Physics/**/*.cs" />
+    <Compile Include="$(UnityPackage)Editor/**/*.cs" />
+    <Compile Include="$(UnityPackage)Tests/Runtime/**/*.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Py/Unity.Py.csproj" />
+    <ProjectReference Include="../Py.Vehicles/Unity.Py.Vehicles.csproj" />
+    <ProjectReference Include="../Stubs/Unity.Stubs.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="NUnit" Version="3.14.0" />
+  </ItemGroup>
+</Project>

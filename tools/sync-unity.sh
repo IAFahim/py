@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+pkg="$root/unity/com.iafahim.py"
+version="$(sed -n 's:.*<PyVersion>\(.*\)</PyVersion>.*:\1:p' "$root/Directory.Build.props")"
+
+asmdef() {
+  local name="$1" refs="$2"
+  cat <<JSON
+{
+    "name": "$name",
+    "rootNamespace": "$name",
+    "references": [$refs],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": true,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": true
+}
+JSON
+}
+
+sync() {
+  local name="$1" refs="$2"
+  local src="$root/src/$name" dst="$pkg/Runtime/$name"
+  rm -rf "$dst" "$dst.meta"
+  mkdir -p "$dst"
+  (cd "$src" && find . -name '*.cs' -not -path './bin/*' -not -path './obj/*' | sort) | while read -r f; do
+    mkdir -p "$dst/$(dirname "$f")"
+    cp "$src/$f" "$dst/$f"
+  done
+  asmdef "$name" "$refs" > "$dst/$name.asmdef"
+  printf -- '-nullable:enable\n' > "$dst/csc.rsp"
+}
+
+sync Py ""
+sync Py.Character '"Py"'
+sync Py.Vehicles '"Py"'
+
+sed -i "s/\"version\": \"[^\"]*\"/\"version\": \"$version\"/" "$pkg/package.json"
+
+meta() {
+  local path="$1" rel="$2"
+  local guid
+  guid="$(printf '%s' "com.iafahim.py/$rel" | md5sum | cut -c1-32)"
+  {
+    printf 'fileFormatVersion: 2\nguid: %s\n' "$guid"
+    if [ -d "$path" ]; then
+      printf 'folderAsset: yes\nDefaultImporter:\n  externalObjects: {}\n'
+    else
+      case "$path" in
+        *.cs) printf 'MonoImporter:\n  externalObjects: {}\n  serializedVersion: 2\n  defaultReferences: []\n  executionOrder: 0\n  icon: {instanceID: 0}\n' ;;
+        *.asmdef) printf 'AssemblyDefinitionImporter:\n  externalObjects: {}\n' ;;
+        */package.json) printf 'PackageManifestImporter:\n  externalObjects: {}\n' ;;
+        *.md) printf 'TextScriptImporter:\n  externalObjects: {}\n' ;;
+        *) printf 'DefaultImporter:\n  externalObjects: {}\n' ;;
+      esac
+    fi
+    printf '  userData: \n  assetBundleName: \n  assetBundleVariant: \n'
+  } > "$path.meta"
+}
+
+find "$pkg" -name '*.meta' -delete
+(cd "$pkg" && find . -mindepth 1 -not -name '*.meta' | sed 's:^\./::' | sort) | while read -r rel; do
+  meta "$pkg/$rel" "$rel"
+done

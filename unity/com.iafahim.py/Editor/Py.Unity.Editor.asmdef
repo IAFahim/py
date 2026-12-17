@@ -1,0 +1,19 @@
+{
+    "name": "Py.Unity.Editor",
+    "rootNamespace": "Py.Unity",
+    "references": [
+        "Py",
+        "Py.Unity"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": true,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

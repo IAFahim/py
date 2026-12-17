@@ -8,6 +8,14 @@
     <Project Path="tests/Py.Tests/Py.Tests.csproj" />
     <Project Path="tests/Py.Character.Tests/Py.Character.Tests.csproj" />
     <Project Path="tests/Py.Vehicles.Tests/Py.Vehicles.Tests.csproj" />
+    <Project Path="tests/Py.Unity.Tests/Py.Unity.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tests/unity-check/">
+    <Project Path="tests/Py.Unity.Check/Stubs/Unity.Stubs.csproj" />
+    <Project Path="tests/Py.Unity.Check/Py/Unity.Py.csproj" />
+    <Project Path="tests/Py.Unity.Check/Py.Character/Unity.Py.Character.csproj" />
+    <Project Path="tests/Py.Unity.Check/Py.Vehicles/Unity.Py.Vehicles.csproj" />
+    <Project Path="tests/Py.Unity.Check/Py.Unity/Unity.Py.Unity.csproj" />
   </Folder>
   <Folder Name="/benchmarks/">
     <Project Path="benchmarks/Py.Bench/Py.Bench.csproj" />
