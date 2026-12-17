@@ -1,5 +1,5 @@
 using System.Runtime.CompilerServices;
-#if NET8_0_OR_GREATER
+#if NET
 using System.Runtime.Intrinsics;
 #endif
 
@@ -44,7 +44,7 @@ namespace Py.Character
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static int RayMask(float* q, V3 inflate, V3 origin, V3 inv, float maxFraction)
         {
-#if NET8_0_OR_GREATER
+#if NET
             if (Vector128.IsHardwareAccelerated)
             {
                 var fx = Vector128.Create(inflate.x);
@@ -72,10 +72,7 @@ namespace Py.Character
                 return (int)hit.ExtractMostSignificantBits();
             }
 #endif
-            int mask = 0;
-            for (int l = 0; l < Lanes; l++)
-                if (RayLane(q + l, inflate, origin, inv, maxFraction)) mask |= 1 << l;
-            return mask;
+            return RayMaskScalar(q, inflate, origin, inv, maxFraction);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -97,7 +94,7 @@ namespace Py.Character
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static int OverlapMask(float* q, in Aabb box)
         {
-#if NET8_0_OR_GREATER
+#if NET
             if (Vector128.IsHardwareAccelerated)
             {
                 var hit = Vector128.LessThanOrEqual(Vector128.Load(q), Vector128.Create(box.max.x))
@@ -109,6 +106,19 @@ namespace Py.Character
                 return (int)hit.ExtractMostSignificantBits();
             }
 #endif
+            return OverlapMaskScalar(q, box);
+        }
+
+        public static int RayMaskScalar(float* q, V3 inflate, V3 origin, V3 inv, float maxFraction)
+        {
+            int mask = 0;
+            for (int l = 0; l < Lanes; l++)
+                if (RayLane(q + l, inflate, origin, inv, maxFraction)) mask |= 1 << l;
+            return mask;
+        }
+
+        public static int OverlapMaskScalar(float* q, in Aabb box)
+        {
             int mask = 0;
             for (int l = 0; l < Lanes; l++)
             {
@@ -118,7 +128,7 @@ namespace Py.Character
             return mask;
         }
 
-#if NET8_0_OR_GREATER
+#if NET
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static Vector128<float> Min(Vector128<float> a, Vector128<float> b) => Vector128.ConditionalSelect(Vector128.LessThan(a, b), a, b);
 
