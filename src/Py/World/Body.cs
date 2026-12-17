@@ -11,7 +11,9 @@ namespace Py
         Kinematic = 4,
         Character = 8,
         Vehicle = 16,
-        Sleeping = 32
+        Sleeping = 32,
+        ReportContacts = 64,
+        ReportTriggers = 128
     }
 
     [Serializable]
