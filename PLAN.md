@@ -28,6 +28,12 @@ Pull studio and the library mains before each item, and update this table when a
 | Vehicles (`src/Py.Vehicles`) | vehicle thread | `vehicle/` |
 | Bridges and synergy (`docs/SYNERGY.md` here; the bridges in bond) | synergy thread | `synergy/` here, `exp/bond-*` in bond |
 
+## 0. Gates for every pull request
+
+The gate in AGENTS.md (build, tests, netstandard tests) plus its performance rules: pure static kernels, a benchmark for every public method with numbers before and after, zero warm allocation, perf counters and JIT output read for hot paths, SoA and cache-line packing, and SIMD paths that match their scalar paths bit for bit. The lead reviews every pull request against this list before merging.
+
+- [ ] Audit main against these rules: every public method listed with its benchmark, purity and allocation status (`docs/AUDIT.md`).
+
 ## 1. Core (done in the first push)
 
 - [x] Math: `V3`, `Q`, `Pose`, `M3`, `Aabb` with Unity.Mathematics layout (float3, quaternion, RigidTransform), deterministic `M.SinCos`, `Atan2`, `Acos`, `Asin`.

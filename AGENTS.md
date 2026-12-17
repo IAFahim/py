@@ -12,6 +12,15 @@ py is one library of the studio stack (https://github.com/IAFahim/studio). Read 
 - No comments in production code, tests or benchmarks. Zero warnings (warnings are errors).
 - Tests prove behaviour before benchmarks measure it.
 
+## Performance rules (Fahim, 2026-12-17: "not a single clock cycle and not a single byte wasted")
+
+- Pure kernels: hot work is a `static` method that takes everything it reads as arguments (spans, pointers, `in` structs) and writes only its outputs. No hidden state, no statics that change. `World` methods are thin wrappers that pass their buffers to those kernels, so hosts (Unity jobs, threads, tests) can call the kernels directly on ranges.
+- Every public method has a benchmark in `benchmarks/` (BenchmarkDotNet for micro paths with `[MemoryDiagnoser]` and `[DisassemblyDiagnoser]`, the existing scenario benches for whole steps). A pull request that adds or changes a public method includes its numbers before and after.
+- Zero bytes allocated on warm paths, checked by a test (`GC.GetAllocatedBytesForCurrentThread`) and by `[MemoryDiagnoser]`.
+- Profile before optimising: `perf stat -e cycles,instructions,cache-misses,branch-misses` and `perf record` on the scenario benches, and read the JIT output with `DOTNET_JitDisasm=<method>`. Put the findings in the pull request.
+- No wasted bytes: hot data in SoA columns, sized and aligned to 64-byte cache lines; fields ordered and packed (`StructLayout(Sequential, Pack)` where it shrinks the struct); cold data in separate buffers; no padding you can remove; `[SkipLocalsInit]` on hot kernels; `stackalloc` for scratch.
+- SIMD: on `net10.0`, hot kernels may use `System.Runtime.Intrinsics` (`Vector128`/`Vector256`/`Vector512`, x86 `Sse41`/`Avx2`/`Avx512F`, ARM `AdvSimd`) and `Unsafe`, with a scalar fallback. The netstandard2.1 build (the one Unity and Burst compile) keeps the scalar path, which Burst vectorises, behind `#if NET`. A SIMD path must give the same bits as its scalar path: same operations per lane, no FMA, no horizontal reduction in a different order. A test runs both paths and compares raw bits.
+
 ## Gate
 
 ```sh
