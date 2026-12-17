@@ -247,7 +247,7 @@ static class Program
         foreach (var (s, (body, model)) in local)
         {
             var marks = body.DescendantNodes().OfType<InvocationExpressionSyntax>()
-                .Where(i => i.Expression.ToString().EndsWith("GetAllocatedBytesForCurrentThread")).Select(i => i.SpanStart).OrderBy(x => x).ToArray();
+                .Where(i => i.Expression.ToString() is var e && (e.EndsWith("GetAllocatedBytesForCurrentThread") || e.EndsWith("GetTotalAllocatedBytes"))).Select(i => i.SpanStart).OrderBy(x => x).ToArray();
             if (marks.Length < 2 || !body.ToString().Contains("Assert")) continue;
             string label = $"{comp.AssemblyName}: {s.ContainingType.Name}.{s.Name}";
             var sites = CallSites(body).Where(n => n.SpanStart > marks[0] && n.SpanStart < marks[^1]).ToList();
@@ -276,7 +276,7 @@ static class Program
         sb.AppendLine("- Listed: every public ordinary method, operator and conversion of every public type in `src/Py`, `src/Py.Character`, `src/Py.Vehicles`; constructors and property accessors are not listed. Interface members and `Equals(object)`, `GetHashCode`, `ToString` overrides are listed but not counted.");
         sb.AppendLine("- Kind: `kernel` is a static method that reads no mutable static field; `static, reads X` names the mutable static it reads; `wrapper -> K.M` is an instance method that calls static method `M` of static class `K` directly (Kernels classes first); `instance` is any other instance method.");
         sb.AppendLine("- Benchmark: a direct call from a `[Benchmark]` method (BenchmarkDotNet projects, helpers inside the bench project followed), from an `IOp.Run` method, or between the first and last timing mark (`GetTimestamp`, `Restart`, `StartNew`, `Stop`, `Elapsed`) of a method in a scenario bench. Operators used in timed code count. Calls made by py itself do not count: a method reached only through `World.Step` is MISSING.");
-        sb.AppendLine("- Alloc-free: `yes` when a test asserts on `GC.GetAllocatedBytesForCurrentThread` around code that reaches the method (test helpers and py's static call graph followed; interface and generic dispatch is not followed, and a branch the test never takes is reachable but not proven); `no` when the method or a py method it reaches creates a managed object, array, lambda or interpolated string outside a `throw`; `measured` when a covering bench reports allocations (`[MemoryDiagnoser]` or a scenario bench that prints them) but no test asserts it; `unknown` otherwise.");
+        sb.AppendLine("- Alloc-free: `yes` when a test asserts on `GC.GetAllocatedBytesForCurrentThread` or `GC.GetTotalAllocatedBytes` around code that reaches the method (test helpers and py's static call graph followed; interface and generic dispatch is not followed, and a branch the test never takes is reachable but not proven); `no` when the method or a py method it reaches creates a managed object, array, lambda or interpolated string outside a `throw`; `measured` when a covering bench reports allocations (`[MemoryDiagnoser]` or a scenario bench that prints them) but no test asserts it; `unknown` otherwise.");
         sb.AppendLine("- SIMD: `yes` when the method itself uses `System.Runtime.Intrinsics`, `via X` when a py method it reaches does, `no` otherwise.");
         sb.AppendLine();
         sb.AppendLine("## Totals");
