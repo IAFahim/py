@@ -57,6 +57,28 @@ public unsafe class DeterminismTests
     }
 
     [Fact]
+    public void ScopedQueriesMatchWholeWorldQueries()
+    {
+        ulong scoped = Run(1, 0, null, null, out int g, out _);
+        using var t = new Town(Characters, 1);
+        t.Contexts[0].UseWorldQueries = true;
+        for (int i = 0; i < Ticks; i++) t.Step(0, null, null);
+        Assert.Equal(scoped, t.Digest());
+        Assert.True(g > Characters / 2);
+    }
+
+    [Fact]
+    public void ScopedQueriesMatchWithATinyMargin()
+    {
+        ulong scoped = Run(1, 0, null, null, out _, out _);
+        using var t = new Town(Characters, 1);
+        t.Contexts[0].QueryMargin = 0f;
+        for (int i = 0; i < Ticks; i++) t.Step(0, null, null);
+        Assert.Equal(scoped, t.Digest());
+        Assert.True(t.Contexts[0].RegionGathers > (long)Characters * Ticks);
+    }
+
+    [Fact]
     public void ReversedUpdateOrderIsBitIdentical()
     {
         ulong a = Run(1, 0, null, null, out _, out _);
