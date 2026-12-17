@@ -68,6 +68,17 @@ public unsafe class DeterminismTests
     }
 
     [Fact]
+    public void RangeSplitTickWorkIsBitIdentical()
+    {
+        ulong whole = Run(1, 0, null, null, out int g, out _);
+        using var t = new Town(Characters, 1);
+        t.SplitChunk = 7;
+        for (int i = 0; i < Ticks; i++) t.Step(0, null, null);
+        Assert.Equal(whole, t.Digest());
+        Assert.True(g > Characters / 2);
+    }
+
+    [Fact]
     public void ScopedQueriesMatchWithATinyMargin()
     {
         ulong scoped = Run(1, 0, null, null, out _, out _);

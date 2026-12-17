@@ -105,10 +105,10 @@ public static unsafe class Program
             return h;
         }
 
-        void SetInputs()
+        void SetInputs(int s0, int s1)
         {
             uint phase = (uint)(Tick / 40);
-            for (int i = 0; i < Count; i++)
+            for (int i = s0; i < s1; i++)
             {
                 uint h = Mix((uint)i * 0x9e3779b9u ^ phase * 0x85ebca6bu);
                 float a = (h & 0xffff) * (M.Pi * 2f / 65536f);
@@ -122,6 +122,33 @@ public static unsafe class Program
         public bool Instrument;
         public readonly long[] PhaseTicks = new long[Phases.Count];
         public long PhaseCalls;
+
+        int job;
+
+        void Job(int worker)
+        {
+            int per = (Count + Workers - 1) / Workers;
+            int s0 = worker * per, s1 = Math.Min(Count, s0 + per);
+            if (job == 0)
+            {
+                SetInputs(s0, s1);
+                Sys->BeginRange(s0, s1);
+            }
+            else if (job == 1) Range(worker);
+            else Sys->WriteBack(ref *W, s0, s1);
+        }
+
+        void RunJob(int j)
+        {
+            job = j;
+            if (Workers > 1)
+            {
+                start!.SignalAndWait();
+                Job(0);
+                done!.SignalAndWait();
+            }
+            else Job(0);
+        }
 
         void Range(int worker)
         {
@@ -159,7 +186,7 @@ public static unsafe class Program
             {
                 start!.SignalAndWait();
                 if (stop) return;
-                Range(id);
+                Job(id);
                 done!.SignalAndWait();
             }
         }
@@ -169,19 +196,13 @@ public static unsafe class Program
         public void Step()
         {
             long t0 = Stopwatch.GetTimestamp();
-            SetInputs();
-            Sys->BeginTick(*W);
+            Sys->EnsureMaps(*W);
+            RunJob(0);
             long t1 = Stopwatch.GetTimestamp();
-            if (Workers > 1)
-            {
-                start!.SignalAndWait();
-                Range(0);
-                done!.SignalAndWait();
-            }
-            else Range(0);
+            RunJob(1);
             long t2 = Stopwatch.GetTimestamp();
             Sys->ApplyDeferredOrdered(ref *W, Contexts, Workers);
-            Sys->WriteBack(ref *W);
+            RunJob(2);
             for (int b = 0; b < W->Bodies.Length; b++)
             {
                 ref var body = ref W->Bodies.Ptr[b];

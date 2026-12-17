@@ -71,7 +71,7 @@ The query kernels (`CharacterQueries.CastAll`, `DistanceAll`, `RaycastClosest`, 
 
 ## Per-tick system work (scene bench "other" timer, 100k characters)
 
-`CharacterSystem.BeginTick`, `StoreCharacterData`, `UpdatePlatforms`, `ApplyDeferredOrdered` and `WriteBack` together take 9.6 ms per frame, serial.
+`BeginRange(start, end)` (stored data plus deferred-range reset) and `WriteBack(ref world, start, end)` split by character range, and the bench runs them on the worker threads. Only `EnsureMaps` and `ApplyDeferredOrdered` stay serial, the second because impulses on shared bodies must apply in a fixed order. On 4 workers the other per-tick work, bench input generation included, drops from 9.6 to 5.1 ms per frame. `RangeSplitTickWorkIsBitIdentical` checks that the split gives the same digest as `BeginTick` and `WriteBack`.
 
 ## Setup and cold paths (no benchmark)
 
@@ -79,7 +79,6 @@ The query kernels (`CharacterQueries.CastAll`, `DistanceAll`, `RaycastClosest`, 
 
 ## Open items
 
-- Per-tick system work is serial. `ApplyDeferredOrdered` and `WriteBack` could split by character range. I'll do this next.
 - `BodyMath.GetBodyComponents`, `BodyPointVelocity`, `IsDynamic` and `HasVelocityAndMass` read the world's AoS body array. They need a micro bench once the core exposes SoA motion columns.
 - BenchmarkDotNet with `[DisassemblyDiagnoser]` is not used yet, because the repo has no package reference. These benches follow the 7-round median pattern of `benchmarks/Py.Bench`.
 - Core hot spots seen from the character scene, which the lead owns: `Bvh.Split` and `Build` (17%, a serial rebuild of 67 ms at 100k), `Bvh.Overlap` (13%), `Gjk.SegmentBoxClosest` (11%), stack zeroing in core prologues, and the 28-byte `Pose` copied with overlapping 16-byte moves.
