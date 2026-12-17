@@ -48,6 +48,42 @@ namespace Py
 
         public static ConvexDistance CoreDistance(in Convex a, in Convex b)
         {
+            if (a.Type == ShapeType.Box && b.Type != ShapeType.Box) return CoreDistanceRaw(ClipBox(a, b), b);
+            if (b.Type == ShapeType.Box && a.Type != ShapeType.Box) return CoreDistanceRaw(a, ClipBox(b, a));
+            if (a.Type == ShapeType.Box && b.Type == ShapeType.Box)
+            {
+                var ca = ClipBox(a, b);
+                return CoreDistanceRaw(ca, ClipBox(b, ca));
+            }
+            return CoreDistanceRaw(a, b);
+        }
+
+        static Convex ClipBox(in Convex box, in Convex other)
+        {
+            var c = other.Center;
+            var local = box.InvRot * (c - box.P0);
+            var h = box.Half;
+            var clamped = new V3(M.Clamp(local.x, -h.x, h.x), M.Clamp(local.y, -h.y, h.y), M.Clamp(local.z, -h.z, h.z));
+            var ax = box.Rot * new V3(1f, 0f, 0f);
+            var ay = box.Rot * new V3(0f, 1f, 0f);
+            var az = box.Rot * new V3(0f, 0f, 1f);
+            var lo = new V3(M.Dot(other.Support(-ax) - box.P0, ax), M.Dot(other.Support(-ay) - box.P0, ay), M.Dot(other.Support(-az) - box.P0, az));
+            var hi = new V3(M.Dot(other.Support(ax) - box.P0, ax), M.Dot(other.Support(ay) - box.P0, ay), M.Dot(other.Support(az) - box.P0, az));
+            var size = hi - lo;
+            float reach = M.Max(M.Length(local - clamped), M.Max(size.x, M.Max(size.y, size.z))) * 1.001f + 1e-4f;
+            lo -= new V3(reach);
+            hi += new V3(reach);
+            lo = M.Max(lo, -h);
+            hi = M.Min(hi, h);
+            if (lo.x > hi.x || lo.y > hi.y || lo.z > hi.z) return box;
+            var r = box;
+            r.Half = (hi - lo) * 0.5f;
+            r.P0 = box.P0 + box.Rot * ((hi + lo) * 0.5f);
+            return r;
+        }
+
+        static ConvexDistance CoreDistanceRaw(in Convex a, in Convex b)
+        {
             var s = stackalloc Vert[4];
             var lambda = stackalloc float[4];
             var prevS = stackalloc Vert[4];

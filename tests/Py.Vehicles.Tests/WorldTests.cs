@@ -58,7 +58,7 @@ namespace Py.Vehicles.Tests
             Assert.InRange(shapes.Body(0).Pose.pos.y - rays.Body(0).Pose.pos.y, -0.01f, 0.01f);
         }
 
-        [Fact(Skip = "Waits on the core cylinder cast (PLAN.md, core item 1): a bevelled cylinder cast against a box returns the wrong fraction.")]
+        [Fact]
         public void CylinderWheelsSettleLikeRayWheels()
         {
             using WorldFleet rays = new WorldFleet(1, false);
