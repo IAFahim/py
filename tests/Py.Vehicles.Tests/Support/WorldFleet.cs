@@ -87,7 +87,7 @@ namespace Py.Vehicles.Testing
                 VehicleWorld.Step(in World, BodyIds, Chassis, Specs, States, Inputs, Wheels, WheelSpecs, Contacts, Telemetry, Table, SurfaceGrip, deltaTime, 0, Count);
             }
 
-            VehicleWorld.Store(in World, BodyIds, Chassis, Specs, 0, Count);
+            VehicleWorld.Store(ref World, BodyIds, Chassis, Specs, Telemetry, 0, Count);
             VehicleWorld.ApplyReactions(ref World, Contacts);
             if (UseWorldStep)
             {

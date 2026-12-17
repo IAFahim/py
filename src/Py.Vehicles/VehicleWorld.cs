@@ -157,6 +157,8 @@ namespace Py.Vehicles
 
     public static class VehicleWorld
     {
+        public const float RestSpeedFraction = 0.25f;
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static bool IsSolid(CollisionResponse response) =>
             response == CollisionResponse.Collide || response == CollisionResponse.CollideRaiseEvents;
@@ -181,14 +183,27 @@ namespace Py.Vehicles
             }
         }
 
-        public static void Store(in World world, ReadOnlySpan<int> bodies, ReadOnlySpan<VehicleBody> chassis, ReadOnlySpan<VehicleSpec> specs, int start, int end)
+        public static void Store(ref World world, ReadOnlySpan<int> bodies, ReadOnlySpan<VehicleBody> chassis, ReadOnlySpan<VehicleSpec> specs, ReadOnlySpan<VehicleTelemetry> telemetry, int start, int end)
         {
             for (int v = start; v < end; v++)
             {
-                if (specs[v].Disabled == 0)
+                if (specs[v].Disabled != 0)
                 {
-                    chassis[v].Store(ref world.MotionRef(bodies[v]));
+                    continue;
                 }
+
+                int id = bodies[v];
+                if (world.IsSleeping(id))
+                {
+                    if (telemetry[v].Asleep != 0)
+                    {
+                        continue;
+                    }
+
+                    world.AddPush(new Push { Body = id });
+                }
+
+                chassis[v].Store(ref world.MotionRef(id));
             }
         }
 
@@ -253,9 +268,30 @@ namespace Py.Vehicles
             int end)
         {
             Load(in world, bodies, chassis, start, end);
+            float restSpeed = world.Solver.SleepVelocityOr * RestSpeedFraction;
             for (int v = start; v < end; v++)
             {
                 ref readonly VehicleSpec spec = ref specs[v];
+                Span<WheelContact> wheelContacts = contacts.Slice(spec.FirstWheel, spec.WheelCount);
+                if (world.IsSleeping(bodies[v])
+                    && VehicleSimulation.Rest(
+                        ref chassis[v],
+                        bodies[v],
+                        ref states[v],
+                        in spec,
+                        in inputs[v],
+                        wheels.Slice(spec.FirstWheel, spec.WheelCount),
+                        wheelSpecs.Slice(spec.FirstWheel, spec.WheelCount),
+                        wheelContacts,
+                        table,
+                        ref ground,
+                        restSpeed,
+                        deltaTime,
+                        out telemetry[v]))
+                {
+                    continue;
+                }
+
                 telemetry[v] = VehicleSimulation.Step(
                     ref chassis[v],
                     bodies[v],
@@ -264,7 +300,7 @@ namespace Py.Vehicles
                     in inputs[v],
                     wheels.Slice(spec.FirstWheel, spec.WheelCount),
                     wheelSpecs.Slice(spec.FirstWheel, spec.WheelCount),
-                    contacts.Slice(spec.FirstWheel, spec.WheelCount),
+                    wheelContacts,
                     table,
                     ref ground,
                     world.Gravity,
@@ -283,6 +319,7 @@ namespace Py.Vehicles
                 ref Motion m = ref world.MotionRef(contact.Body);
                 if (m.InvMass <= 0f) continue;
                 V3 impulse = -(contact.SuspensionImpulse + contact.FrictionImpulse);
+                if (impulse.x == 0f && impulse.y == 0f && impulse.z == 0f) continue;
                 V3 com = b.Pose.Apply(m.CenterOfMass.pos);
                 world.AddPush(new Push { Body = contact.Body, Impulse = impulse, AngularImpulse = M.Cross(contact.Point - com, impulse) });
             }
