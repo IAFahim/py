@@ -21,6 +21,7 @@ namespace Py.Vehicles.Testing
         public readonly VehicleTelemetry[] Telemetry;
         public readonly float[] Table;
         public float[] SurfaceGrip = Array.Empty<float>();
+        public bool UseWorldStep;
 
         public WorldFleet(int count, bool shapeWheels = false, bool cylinderWheels = false, float spacing = 6f, float height = 0.75f, bool addGround = true, bool wheelsHitGroundOnly = false)
         {
@@ -88,7 +89,15 @@ namespace Py.Vehicles.Testing
 
             VehicleWorld.Store(in World, BodyIds, Chassis, Specs, 0, Count);
             VehicleWorld.ApplyReactions(ref World, Contacts);
-            IntegrateAll(ref World, deltaTime);
+            if (UseWorldStep)
+            {
+                World.FixedDelta = deltaTime;
+                World.Step();
+            }
+            else
+            {
+                IntegrateAll(ref World, deltaTime);
+            }
         }
 
         void StepParallel(float deltaTime)
