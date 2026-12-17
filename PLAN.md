@@ -26,7 +26,7 @@ Pull studio and the library mains before each item, and update this table when a
 | Core: math, shapes, filters, broadphase, queries, rigid bodies, contacts, snapshots | lead thread | `core/` |
 | Characters (`src/Py.Character`) | character thread | `character/` |
 | Vehicles (`src/Py.Vehicles`) | vehicle thread | `vehicle/` |
-| Bridges and synergy (`bridges/`, `docs/SYNERGY.md`) | synergy thread | `synergy/` |
+| Bridges and synergy (`docs/SYNERGY.md` here; the bridges in bond) | synergy thread | `synergy/` here, `exp/bond-*` in bond |
 
 ## 1. Core (done in the first push)
 
@@ -78,7 +78,13 @@ Each is a test scene in .NET first:
 
 ## 6. Synergy (synergy thread)
 
-`docs/SYNERGY.md` plans how py meets tl, sv, Gi, SA and bond. Bridges live in `bridges/` and reference py and the other library, never the reverse. Hooks py provides for them: mode spans, pushes, per-body mass and material changes, events, snapshots and digests, and user ids on bodies.
+`docs/SYNERGY.md` plans how py meets tl, sv, Gi, SA and bond. Bridges live in bond, beside its sv, tl, Gi and SA bridges, because studio keeps glue in bond and studio only and bond already owns the shared frame and rewind; py references none of them. Hooks py provides for them: mode bits and filters, pushes, per-body mass and material changes, events, snapshots and digests, and user ids on bodies.
+
+- [x] Synergy map: every pattern, who owns what, one frame, the hook list (`docs/SYNERGY.md`).
+- [x] Bond.Bind in bond (`exp/bond-bind`): the binding table that moves sv lanes, tl spans and Gi fields into py's columns or struct fields, tested against slow forms and measured at 4M bodies.
+- [ ] Hot fields as columns (inverse mass, filter, mode, external force, velocity), so bindings run at column speed (section 6 of the map has the numbers).
+- [ ] Py ports and contact and trigger edge kinds in bond.
+- [ ] `Py.Bond`: py as a bond host bridge, after events and snapshots.
 
 ## 7. Scale and proof
 
