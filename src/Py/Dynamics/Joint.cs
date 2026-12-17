@@ -1,0 +1,129 @@
+using System;
+
+namespace Py
+{
+    public enum JointType : byte
+    {
+        BallSocket,
+        Distance,
+        Hinge,
+        Fixed
+    }
+
+    [Serializable]
+    public struct JointDrive
+    {
+        public Q Target;
+        public float Stiffness;
+        public float Damping;
+        public float MaxTorque;
+    }
+
+    [Serializable]
+    public struct Joint
+    {
+        public JointType Type;
+        public byte Enabled;
+        public byte Broken;
+        public byte EnableLimit;
+        public byte EnableMotor;
+        public byte EnableDrive;
+        public int BodyA;
+        public int BodyB;
+        public Pose FrameA;
+        public Pose FrameB;
+        public float MinDistance;
+        public float MaxDistance;
+        public float LowerAngle;
+        public float UpperAngle;
+        public float MotorSpeed;
+        public float MaxMotorTorque;
+        public float BreakImpulse;
+        public JointDrive Drive;
+        public V3 LinearImpulse;
+        public V3 AngularImpulse;
+        public float AxialImpulse;
+        public float LowerImpulse;
+        public float UpperImpulse;
+        public float MotorImpulse;
+        public float StepImpulse;
+
+        public const int World = -1;
+
+        static Joint Make(JointType type, int bodyA, int bodyB, Pose frameA, Pose frameB) => new Joint
+        {
+            Type = type,
+            Enabled = 1,
+            BodyA = bodyA,
+            BodyB = bodyB,
+            FrameA = frameA,
+            FrameB = frameB
+        };
+
+        public static Joint Ball(int bodyA, V3 anchorA, int bodyB, V3 anchorB) =>
+            Make(JointType.BallSocket, bodyA, bodyB, new Pose(Q.Identity, anchorA), new Pose(Q.Identity, anchorB));
+
+        public static Joint Distance(int bodyA, V3 anchorA, int bodyB, V3 anchorB, float minDistance, float maxDistance)
+        {
+            var j = Make(JointType.Distance, bodyA, bodyB, new Pose(Q.Identity, anchorA), new Pose(Q.Identity, anchorB));
+            j.MinDistance = minDistance;
+            j.MaxDistance = maxDistance;
+            return j;
+        }
+
+        public static Joint Rope(int bodyA, V3 anchorA, int bodyB, V3 anchorB, float maxLength) => Distance(bodyA, anchorA, bodyB, anchorB, 0f, maxLength);
+
+        public static Joint Hinge(int bodyA, Pose frameA, int bodyB, Pose frameB) => Make(JointType.Hinge, bodyA, bodyB, frameA, frameB);
+
+        public static Joint Hinge(int bodyA, Pose frameA, int bodyB, Pose frameB, float lowerAngle, float upperAngle)
+        {
+            var j = Make(JointType.Hinge, bodyA, bodyB, frameA, frameB);
+            j.EnableLimit = 1;
+            j.LowerAngle = lowerAngle;
+            j.UpperAngle = upperAngle;
+            return j;
+        }
+
+        public static Joint Fixed(int bodyA, Pose frameA, int bodyB, Pose frameB) => Make(JointType.Fixed, bodyA, bodyB, frameA, frameB);
+    }
+
+    [Serializable]
+    public struct SolverSettings
+    {
+        public float ContactHertz;
+        public float ContactDampingRatio;
+        public float JointHertz;
+        public float JointDampingRatio;
+        public float MaxPushoutVelocity;
+        public float RestitutionThreshold;
+        public float TouchDistance;
+
+        public readonly float ContactHertzOr => ContactHertz > 0f ? ContactHertz : 30f;
+        public readonly float ContactDampingOr => ContactDampingRatio > 0f ? ContactDampingRatio : 10f;
+        public readonly float JointHertzOr => JointHertz > 0f ? JointHertz : 120f;
+        public readonly float JointDampingOr => JointDampingRatio > 0f ? JointDampingRatio : 2f;
+        public readonly float PushoutOr => MaxPushoutVelocity > 0f ? MaxPushoutVelocity : 3f;
+        public readonly float RestitutionThresholdOr => RestitutionThreshold > 0f ? RestitutionThreshold : 1f;
+        public readonly float TouchDistanceOr => TouchDistance > 0f ? TouchDistance : 0.005f;
+    }
+
+    public static class ContactKind
+    {
+        public const byte Enter = 0;
+        public const byte Stay = 1;
+        public const byte Leave = 2;
+    }
+
+    [Serializable]
+    public struct ContactEvent
+    {
+        public int BodyA;
+        public int BodyB;
+        public byte Kind;
+        public byte IsTrigger;
+        public ushort ColliderKeyA;
+        public V3 Point;
+        public V3 Normal;
+        public float Impulse;
+    }
+}

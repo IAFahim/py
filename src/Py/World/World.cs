@@ -33,6 +33,12 @@ namespace Py
         public float CollisionTolerance;
         public int SolverIterations;
         public int Substeps;
+        public Buf<Joint> Joints;
+        public Buf<ContactEvent> Events;
+        public Buf<WarmContact> WarmContacts;
+        public Buf<TouchPair> Touching;
+        public SolverSettings Solver;
+        DynamicsScratch dyn;
         Buf<int> freeList;
         Buf<Aabb> scratchAabb;
         int staticVersion;
@@ -257,6 +263,7 @@ namespace Py
             DynamicTree.Dispose();
             freeList.Dispose();
             scratchAabb.Dispose();
+            DisposeDynamics();
         }
     }
 }
