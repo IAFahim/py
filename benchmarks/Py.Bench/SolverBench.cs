@@ -7,6 +7,7 @@ namespace Py.Bench
     public static class SolverBench
     {
         static bool sleep = true;
+        static int workers = 1;
 
         public static int Run(string[] args)
         {
@@ -16,13 +17,14 @@ namespace Py.Bench
             for (int a = 1; a < args.Length; a++)
             {
                 if (args[a] == "nosleep") sleep = false;
+                else if (args[a].StartsWith("w=", StringComparison.Ordinal)) workers = int.Parse(args[a].Substring(2));
                 else sizes++;
             }
-            Console.WriteLine($"solver: boxes falling onto a ground box and settling, 60 Hz, {ticks} ticks, 1 thread, sleeping {(sleep ? "on" : "off")}");
+            Console.WriteLine($"solver: boxes falling onto a ground box and settling, 60 Hz, {ticks} ticks, {workers} worker(s), sleeping {(sleep ? "on" : "off")}");
             Console.WriteLine($"{"bodies",8} {"falling ms",11} {"settled ms",11} {"median ms",10} {"max ms",8} {"pairs",8} {"points",8} {"alloc B",8} {"max speed",10} {"awake",7}");
             for (int a = 1; a < args.Length || a == 1; a++)
             {
-                if (a < args.Length && args[a] == "nosleep") continue;
+                if (a < args.Length && (args[a] == "nosleep" || args[a].StartsWith("w=", StringComparison.Ordinal))) continue;
                 int n = a < args.Length ? int.Parse(args[a]) : 0;
                 if (n == 0 && sizes > 0) continue;
                 if (n == 0)
@@ -70,7 +72,7 @@ namespace Py.Bench
             {
                 long a0 = GC.GetAllocatedBytesForCurrentThread();
                 long t0 = Stopwatch.GetTimestamp();
-                w.Step();
+                w.Step(workers);
                 long e = Stopwatch.GetTimestamp() - t0;
                 long a1 = GC.GetAllocatedBytesForCurrentThread();
                 if (t >= 10) alloc += a1 - a0;

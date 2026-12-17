@@ -1,9 +1,13 @@
 using System;
+using System.Runtime.InteropServices;
 
 namespace Py
 {
-    struct DynamicsScratch
+    unsafe struct DynamicsScratch
     {
+        public StepShared* Shared;
+        public IntPtr SharedRaw;
+        public Buf<WorkerScratch> Workers;
         public Buf<SolverBody> SolverBodies;
         public Buf<int> SolverMap;
         public Buf<Aabb> Swept;
@@ -62,6 +66,11 @@ namespace Py
             WarmNext.Dispose();
             TouchingNext.Dispose();
             JointPreps.Dispose();
+            for (int i = 0; i < Workers.Length; i++) Workers.Ptr[i].Dispose();
+            Workers.Dispose();
+            if (SharedRaw != IntPtr.Zero) Marshal.FreeHGlobal(SharedRaw);
+            SharedRaw = IntPtr.Zero;
+            Shared = null;
         }
     }
 }

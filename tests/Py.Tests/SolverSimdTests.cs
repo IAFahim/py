@@ -6,7 +6,7 @@ namespace Py.Tests;
 
 public class SolverSimdTests
 {
-    static World MixedPile(int count, ulong seed)
+    internal static World MixedPile(int count, ulong seed)
     {
         var w = World.Create(count + 16);
         int ground = w.Shapes.AddBox(new V3(0f, -0.5f, 0f), new V3(20f, 0.5f, 20f), Q.Identity);
@@ -36,7 +36,7 @@ public class SolverSimdTests
         return w;
     }
 
-    static World Plank(int balls)
+    internal static World Plank(int balls)
     {
         var w = World.Create(balls + 8);
         w.Solver.SleepVelocity = -1f;
@@ -51,7 +51,7 @@ public class SolverSimdTests
         return w;
     }
 
-    static void AssertSameBits(ref World a, ref World b)
+    internal static void AssertSameBits(ref World a, ref World b)
     {
         Assert.Equal(a.BodyCount, b.BodyCount);
         Span<float> x = stackalloc float[13];

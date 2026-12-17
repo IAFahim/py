@@ -126,8 +126,6 @@ namespace Py
             if (DynamicTree.Nodes.Length > 0) WakeOverlapping(Bounds.Ptr[body]);
         }
 
-        static float SleepSpeed(in Motion m) => M.Length(m.Linear) + m.AngularExpansion * M.Length(m.Angular);
-
         int Find(int* parent, int i)
         {
             while (parent[i] != i)
@@ -167,7 +165,7 @@ namespace Py
                 ref var m = ref motions[sb[i].Body];
                 if (sb[i].InvMass > 0f)
                 {
-                    if (SleepSpeed(m) < speed) m.SleepTicks = m.SleepTicks < ticks ? m.SleepTicks + 1 : ticks;
+                    if (StepKernels.SleepSpeed(m) < speed) m.SleepTicks = m.SleepTicks < ticks ? m.SleepTicks + 1 : ticks;
                     else m.SleepTicks = 0;
                 }
                 else m.SleepTicks = 0;

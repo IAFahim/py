@@ -40,35 +40,46 @@ namespace Py
                 Sweep(i, dt, half, sw, ref grow);
             }
             dyn.Sleeping = sleeping;
-            dyn.PairKeys.Clear();
             dyn.Woken.Clear();
-            float wakeSpeed = Solver.SleepVelocityOr;
             dyn.WakeMarks.Resize(n);
             dyn.AnyWake = false;
-            for (int i = 0; i < n; i++)
+            var s = dyn.Shared;
+            s->Pairs = new PairJob
             {
-                ref var b = ref bodies[i];
-                if (!b.IsAlive || !b.IsDynamic || (b.Flags & BodyFlags.Sleeping) != 0) continue;
-                bool kin = (b.Flags & BodyFlags.Kinematic) != 0 || (b.Mode & Modes.Frozen) != 0;
-                bool wakes = sleep && SleepSpeed(motions[i]) >= wakeSpeed;
-                if (kin && (b.Flags & BodyFlags.ReportTriggers) == 0)
-                {
-                    if (wakes && (b.Mode & (Modes.Frozen | Modes.NoCollide)) == 0) WakeTouched(i, sw, grow);
-                    continue;
-                }
-                if ((b.Mode & Modes.NoCollide) != 0) continue;
-                PairsFor(i, kin, wakes, sw, grow);
+                Bodies = bodies,
+                Motions = motions,
+                Materials = Materials.Ptr,
+                Swept = sw,
+                WakeMarks = dyn.WakeMarks.Ptr,
+                StaticTree = StaticTree,
+                DynamicTree = DynamicTree,
+                Grow = grow,
+                WakeSpeed = Solver.SleepVelocityOr,
+                Count = n,
+                Sleep = sleep
+            };
+            s->Count = n;
+            var ws = s->Scratch;
+            (dyn.PairKeys, ws[0].Keys) = (ws[0].Keys, dyn.PairKeys);
+            for (int k = 0; k < s->Workers; k++) ws[k].Keys.Clear();
+            StepPool.Phase(s, StepPhase.Pairs);
+            (dyn.PairKeys, ws[0].Keys) = (ws[0].Keys, dyn.PairKeys);
+            for (int k = 0; k < s->Workers; k++)
+            {
+                if (ws[k].Wake) dyn.AnyWake = true;
+                if (k > 0) dyn.PairKeys.AddRange(ws[k].Keys.Ptr, ws[k].Keys.Length);
             }
             if (sleep) WakeJointPartners();
             if (dyn.AnyWake)
             {
                 WakeMarked();
                 for (int k = 0; k < dyn.Woken.Length; k++) Sweep(dyn.Woken.Ptr[k], dt, half, sw, ref grow);
+                s->Pairs.Grow = grow;
                 for (int k = 0; k < dyn.Woken.Length; k++)
                 {
                     int i = dyn.Woken.Ptr[k];
                     if ((bodies[i].Mode & Modes.NoCollide) != 0) continue;
-                    PairsFor(i, false, false, sw, grow);
+                    StepKernels.PairsFor(s->Pairs, i, false, false, ref dyn.PairKeys, ref dyn.Candidates);
                 }
             }
             SortKeys(ref dyn.PairKeys, ref dyn.PairScratch);
@@ -104,52 +115,6 @@ namespace Py
             }
         }
 
-        void PairsFor(int i, bool kin, bool wakes, Aabb* sw, V3 grow)
-        {
-            var bodies = Bodies.Ptr;
-            var box = sw[i];
-            var c = new CandidateCollector { Ids = dyn.Candidates };
-            c.Ids.Clear();
-            StaticTree.Overlap(box, ref c);
-            int staticCount = c.Ids.Length;
-            DynamicTree.Overlap(new Aabb(box.min - grow, box.max + grow), ref c);
-            dyn.Candidates = c.Ids;
-            for (int k = 0; k < dyn.Candidates.Length; k++)
-            {
-                int j = dyn.Candidates.Ptr[k];
-                if (j == i) continue;
-                if (k >= staticCount)
-                {
-                    if (!sw[j].Overlaps(box)) continue;
-                    ref var bj = ref bodies[j];
-                    bool asleep = (bj.Flags & BodyFlags.Sleeping) != 0;
-                    bool jMoves = (bj.Flags & BodyFlags.Kinematic) == 0 && (bj.Mode & Modes.Frozen) == 0 && !asleep;
-                    if (jMoves && (kin || j < i)) continue;
-                    if (!jMoves && kin && j < i && (bj.Flags & BodyFlags.ReportTriggers) != 0) continue;
-                    if (asleep && wakes && Collides(i, j, !kin)) MarkWake(j);
-                }
-                if (!Collides(i, j, !kin)) continue;
-                int lo = i < j ? i : j, hi = i < j ? j : i;
-                dyn.PairKeys.Add(((ulong)(uint)lo << 32) | (uint)hi);
-            }
-        }
-
-        void WakeTouched(int i, Aabb* sw, V3 grow)
-        {
-            var bodies = Bodies.Ptr;
-            var box = sw[i];
-            var c = new CandidateCollector { Ids = dyn.Candidates };
-            c.Ids.Clear();
-            DynamicTree.Overlap(box, ref c);
-            dyn.Candidates = c.Ids;
-            for (int k = 0; k < dyn.Candidates.Length; k++)
-            {
-                int j = dyn.Candidates.Ptr[k];
-                if (j == i || (bodies[j].Flags & BodyFlags.Sleeping) == 0 || !sw[j].Overlaps(box)) continue;
-                if (Collides(i, j, false)) MarkWake(j);
-            }
-        }
-
         static void Unique(ref Buf<ulong> keys)
         {
             int w = 0;
@@ -157,23 +122,6 @@ namespace Py
             for (int i = 0; i < keys.Length; i++)
                 if (w == 0 || k[w - 1] != k[i]) k[w++] = k[i];
             keys.Length = w;
-        }
-
-        bool Collides(int i, int j, bool iMoves)
-        {
-            ref var a = ref Bodies.Ptr[i];
-            ref var b = ref Bodies.Ptr[j];
-            if (!b.IsAlive) return false;
-            if (((a.Mode | b.Mode) & Modes.NoCollide) != 0) return false;
-            if (!Filter.IsEnabled(a.Filter, b.Filter)) return false;
-            var ra = Materials.Ptr[a.Material].Response;
-            var rb = Materials.Ptr[b.Material].Response;
-            if (ra == CollisionResponse.None || rb == CollisionResponse.None) return false;
-            bool trigger = ra == CollisionResponse.RaiseTriggerEvents || rb == CollisionResponse.RaiseTriggerEvents;
-            bool jMoves = b.IsDynamic && (b.Flags & BodyFlags.Kinematic) == 0 && (b.Mode & Modes.Frozen) == 0;
-            if (!iMoves && !jMoves) return trigger && ((a.Flags | b.Flags) & BodyFlags.ReportTriggers) != 0;
-            if (trigger) return ((a.Flags | b.Flags) & BodyFlags.ReportTriggers) != 0;
-            return true;
         }
 
         static void SortKeys(ref Buf<ulong> keys, ref Buf<ulong> scratch)
@@ -238,64 +186,35 @@ namespace Py
 
         void BuildManifolds(float dt)
         {
-            dyn.Manifolds.Clear();
-            dyn.PairInfos.Clear();
-            var bodies = Bodies.Ptr;
-            var sb = dyn.States.Ptr;
-            var map = dyn.SolverMap.Ptr;
-            var motions = Motions.Ptr;
-            float touch = Solver.TouchDistanceOr;
-            for (int p = 0; p < dyn.PairKeys.Length; p++)
+            var s = dyn.Shared;
+            s->Narrow = new NarrowJob
             {
-                ulong key = dyn.PairKeys.Ptr[p];
-                int a = (int)(key >> 32), b = (int)(uint)key;
-                ref var ba = ref bodies[a];
-                ref var bb = ref bodies[b];
-                var ra = Materials.Ptr[ba.Material].Response;
-                var rb = Materials.Ptr[bb.Material].Response;
-                bool trigger = ra == CollisionResponse.RaiseTriggerEvents || rb == CollisionResponse.RaiseTriggerEvents;
-                ref var sa = ref sb[map[a]];
-                ref var sbb = ref sb[map[b]];
-                float ea = ba.IsDynamic ? M.Length(sa.W) * motions[a].AngularExpansion : 0f;
-                float eb = bb.IsDynamic ? M.Length(sbb.W) * motions[b].AngularExpansion : 0f;
-                float margin = trigger ? 0f : CollisionTolerance + dt * (M.Length(sa.V - sbb.V) + ea + eb);
-                int first = dyn.Manifolds.Length;
-                Contacts.Collide(Shapes, ba.Shape, ba.Pose, bb.Shape, bb.Pose, margin, ref dyn.Manifolds, ref dyn.ManifoldScratch);
-                var info = new PairInfo
-                {
-                    A = a,
-                    B = b,
-                    FirstConstraint = first,
-                    ConstraintCount = dyn.Manifolds.Length - first,
-                    Trigger = (byte)(trigger ? 1 : 0),
-                    Report = (byte)(((ba.Flags | bb.Flags) & (trigger ? BodyFlags.ReportTriggers : BodyFlags.ReportContacts)) != 0 ? 1 : 0)
-                };
-                float deepest = float.MaxValue;
-                for (int k = first; k < dyn.Manifolds.Length; k++)
-                {
-                    ref var m = ref dyn.Manifolds.Ptr[k];
-                    m.BodyA = a;
-                    m.BodyB = b;
-                    for (int q = 0; q < m.Count; q++)
-                    {
-                        var cp = Contacts.Get(m, q);
-                        if (cp.Distance < deepest)
-                        {
-                            deepest = cp.Distance;
-                            info.Point = cp.Position;
-                            info.Normal = m.Normal;
-                            info.KeyA = (ushort)m.KeyA;
-                        }
-                    }
-                }
-                if (trigger)
-                {
-                    info.Touching = (byte)(deepest <= 0f ? 1 : 0);
-                    dyn.Manifolds.Length = first;
-                    info.ConstraintCount = 0;
-                }
-                else if (deepest <= touch) info.Touching = 1;
-                if (info.ConstraintCount > 0 || info.Report != 0) dyn.PairInfos.Add(info);
+                Keys = dyn.PairKeys.Ptr,
+                Bodies = Bodies.Ptr,
+                Motions = Motions.Ptr,
+                Materials = Materials.Ptr,
+                States = dyn.States.Ptr,
+                Map = dyn.SolverMap.Ptr,
+                Shapes = Shapes,
+                Dt = dt,
+                Tolerance = CollisionTolerance,
+                Touch = Solver.TouchDistanceOr
+            };
+            s->Count = dyn.PairKeys.Length;
+            var ws = s->Scratch;
+            (dyn.Manifolds, ws[0].Manifolds) = (ws[0].Manifolds, dyn.Manifolds);
+            (dyn.PairInfos, ws[0].Infos) = (ws[0].Infos, dyn.PairInfos);
+            StepPool.Phase(s, StepPhase.Narrow);
+            (dyn.Manifolds, ws[0].Manifolds) = (ws[0].Manifolds, dyn.Manifolds);
+            (dyn.PairInfos, ws[0].Infos) = (ws[0].Infos, dyn.PairInfos);
+            for (int k = 1; k < s->Workers; k++)
+            {
+                int bas = dyn.Manifolds.Length;
+                int first = dyn.PairInfos.Length;
+                dyn.Manifolds.AddRange(ws[k].Manifolds.Ptr, ws[k].Manifolds.Length);
+                dyn.PairInfos.AddRange(ws[k].Infos.Ptr, ws[k].Infos.Length);
+                if (bas == 0) continue;
+                for (int i = first; i < dyn.PairInfos.Length; i++) dyn.PairInfos.Ptr[i].FirstConstraint += bas;
             }
         }
     }

@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.InteropServices;
 
 namespace Py
 {
@@ -12,7 +13,50 @@ namespace Py
 
         public readonly int ContactPointCount => dyn.PointCount;
 
-        public void Step()
+        public const int MaxWorkers = 64;
+
+        public void Step() => Step(1);
+
+        public void Step(int workers)
+        {
+            workers = workers < 1 ? 1 : workers > MaxWorkers ? MaxWorkers : workers;
+            var s = EnsureShared(workers);
+            if (workers > 1) StepPool.Begin(s, workers);
+            Advance();
+            if (workers > 1) StepPool.End(s);
+        }
+
+        StepShared* EnsureShared(int workers)
+        {
+            if (dyn.Shared == null)
+            {
+                dyn.SharedRaw = Marshal.AllocHGlobal(sizeof(StepShared) + 64);
+                dyn.Shared = (StepShared*)(((long)dyn.SharedRaw + 63) & ~63L);
+                *dyn.Shared = default;
+            }
+            if (dyn.Workers.Length < workers)
+            {
+                dyn.Workers.Resize(workers);
+            }
+            var s = dyn.Shared;
+            s->Workers = workers;
+            s->Scratch = dyn.Workers.Ptr;
+            return s;
+        }
+
+        void ParallelBroadphase()
+        {
+            UpdateStaticBroadphase();
+            var s = dyn.Shared;
+            s->Bodies = Bodies.Ptr;
+            s->Shapes = Shapes.Shapes.Ptr;
+            s->Bounds = Bounds.Ptr;
+            s->Count = Bodies.Length;
+            StepPool.Phase(s, StepPhase.Bounds);
+            FinishBroadphase();
+        }
+
+        void Advance()
         {
             float dt = FixedDelta;
             int subs = (Substeps < 1 ? 1 : Substeps) * (SolverIterations < 1 ? 1 : SolverIterations);
@@ -21,7 +65,7 @@ namespace Py
             ApplySpans(Tick);
             WakeSpanEdges(Tick);
             ApplyExternal(dt);
-            UpdateBroadphase();
+            ParallelBroadphase();
             FindPairs(dt);
             GatherBodies();
             BuildManifolds(dt);
@@ -49,7 +93,7 @@ namespace Py
             BreakJoints();
             WriteBack();
             BuildEvents();
-            UpdateBroadphase();
+            ParallelBroadphase();
             UpdateSleep(dt);
             Tick++;
         }
@@ -136,59 +180,27 @@ namespace Py
 
         void IntegrateGravity(float h)
         {
-            var sb = dyn.SolverBodies.Ptr;
-            var st = dyn.States.Ptr;
-            int n = dyn.SolverBodies.Length;
-            for (int i = 1; i < n; i++)
-            {
-                float g = sb[i].Gravity;
-                if (g != 0f) st[i].V += Gravity * (g * h);
-            }
+            var s = dyn.Shared;
+            s->H = h;
+            s->Count = dyn.SolverBodies.Length - 1;
+            StepPool.Phase(s, StepPhase.Gravity);
         }
 
         void IntegratePositions(float h)
         {
-            var sb = dyn.SolverBodies.Ptr;
-            var st = dyn.States.Ptr;
-            int n = dyn.SolverBodies.Length;
-            for (int i = 1; i < n; i++)
-            {
-                ref var b = ref sb[i];
-                if (b.Moves == 0) continue;
-                ref var s = ref st[i];
-                var dp = s.V * h;
-                var dth = s.W * h;
-                b.Com += dp;
-                s.Dp += dp;
-                s.Th += dth;
-                if (M.LengthSq(s.W) > 0f)
-                {
-                    b.Rot = M.Integrate(b.Rot, s.W, h);
-                    if (b.InvMass > 0f) b.InvI = Mat.WorldInverseInertia(b.Rot * b.InertiaRot, b.InvLocal);
-                }
-            }
+            var s = dyn.Shared;
+            s->H = h;
+            s->Count = dyn.SolverBodies.Length - 1;
+            StepPool.Phase(s, StepPhase.Integrate);
         }
 
         void WriteBack()
         {
-            var sb = dyn.SolverBodies.Ptr;
-            var st = dyn.States.Ptr;
-            int n = dyn.SolverBodies.Length;
-            var bodies = Bodies.Ptr;
-            var motions = Motions.Ptr;
-            for (int i = 1; i < n; i++)
-            {
-                ref var s = ref sb[i];
-                ref var b = ref bodies[s.Body];
-                ref var m = ref motions[s.Body];
-                if (s.Moves == 0) continue;
-                b.Pose.rot = s.Rot;
-                b.Pose.pos = s.Com - s.Rot * m.CenterOfMass.pos;
-                if ((b.Flags & BodyFlags.Kinematic) != 0) continue;
-                m.Linear = st[i].V;
-                var inertia = s.Rot * m.CenterOfMass.rot;
-                m.Angular = M.Conjugate(inertia) * st[i].W;
-            }
+            var s = dyn.Shared;
+            s->Bodies = Bodies.Ptr;
+            s->Motions = Motions.Ptr;
+            s->Count = dyn.SolverBodies.Length - 1;
+            StepPool.Phase(s, StepPhase.WriteBack);
         }
 
         void DisposeDynamics()

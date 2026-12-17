@@ -15,7 +15,7 @@ namespace Py
         public V3 Friction;
     }
 
-    struct SolverBody
+    public struct SolverBody
     {
         public M3 InvI;
         public float InvMass;
@@ -29,7 +29,7 @@ namespace Py
         public byte Moves;
     }
 
-    struct PairInfo
+    public struct PairInfo
     {
         public int A;
         public int B;
