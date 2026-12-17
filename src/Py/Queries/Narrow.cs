@@ -15,10 +15,23 @@ namespace Py
             normal = default;
             float t = 0f;
             var m = moving;
+            bool exact = Gjk.HasClosedForm(moving.Type, target.Type);
             for (int it = 0; it < MaxCastIterations; it++)
             {
                 var d = Gjk.Distance(m, target);
-                if (d.Distance <= CastTolerance)
+                float safe = d.Distance;
+                var axis = d.Normal;
+                if (!exact && safe > CastTolerance)
+                {
+                    float sep = M.Dot(m.Support(-d.Normal), d.Normal) - M.Dot(target.Support(d.Normal), d.Normal) - m.Radius - target.Radius;
+                    safe = sep;
+                    if (d.Lower > safe)
+                    {
+                        safe = d.Lower;
+                        axis = d.Axis;
+                    }
+                }
+                if (safe <= CastTolerance)
                 {
                     if (it == 0 && d.Distance < 0f && M.Dot(translation, d.Normal) > 0f && d.Distance > -CastTolerance) return false;
                     fraction = t;
@@ -26,9 +39,9 @@ namespace Py
                     normal = d.Normal;
                     return true;
                 }
-                float closing = -M.Dot(translation, d.Normal);
+                float closing = -M.Dot(translation, axis);
                 if (closing <= 1e-12f) return false;
-                float dt = (d.Distance - CastTolerance * 0.5f) / closing;
+                float dt = (safe - CastTolerance * 0.5f) / closing;
                 t += dt;
                 if (t > maxFraction) return false;
                 Shift(ref m, translation * dt);
@@ -347,9 +360,9 @@ namespace Py
             }
             var rel = targetPose.Inverse() * pose;
             var lq = Convex.FromShape(store, qs, rel);
-            var box = Aabb.Transform(rel, qs.LocalBounds).Expanded(M.Max(maxDistance, 0f));
-            var v = new DistanceLeafVisitor { Store = store, Query = lq, Best = maxDistance };
-            ShapeTraverse.Overlap(store, ts, box, ref v);
+            var box = Aabb.Transform(rel, qs.LocalBounds);
+            var v = new DistanceLeafVisitor { Store = store, Query = lq, QueryBox = box, Best = maxDistance };
+            ShapeTraverse.Nearest(store, ts, box, maxDistance, ref v);
             distance = v.Best;
             position = targetPose.Apply(v.Position);
             normal = targetPose.Rotate(v.Normal);
@@ -361,6 +374,7 @@ namespace Py
         {
             public ShapeStore Store;
             public Convex Query;
+            public Aabb QueryBox;
             public float Best;
             public V3 Position;
             public V3 Normal;
@@ -369,6 +383,17 @@ namespace Py
 
             public bool Visit(in Convex leaf, int subKey, ref float maxFraction)
             {
+                if (leaf.Type == ShapeType.Triangle)
+                {
+                    float r = leaf.Radius;
+                    var lo = M.Min(M.Min(leaf.P0, leaf.P1), leaf.P2) - new V3(r);
+                    var hi = M.Max(M.Max(leaf.P0, leaf.P1), leaf.P2) + new V3(r);
+                    float gx = M.Max(M.Max(lo.x - QueryBox.max.x, QueryBox.min.x - hi.x), 0f);
+                    float gy = M.Max(M.Max(lo.y - QueryBox.max.y, QueryBox.min.y - hi.y), 0f);
+                    float gz = M.Max(M.Max(lo.z - QueryBox.max.z, QueryBox.min.z - hi.z), 0f);
+                    float lim = M.Max(Best, 0f);
+                    if (gx * gx + gy * gy + gz * gz > lim * lim) return true;
+                }
                 var d = Gjk.Distance(Query, leaf);
                 if (d.Distance <= Best && (!Hit || d.Distance < Best || subKey < SubKey))
                 {
@@ -377,6 +402,7 @@ namespace Py
                     Normal = d.Normal;
                     SubKey = subKey;
                     Hit = true;
+                    maxFraction = Best;
                 }
                 return true;
             }

@@ -9,10 +9,12 @@ namespace Py
         public V3 Normal;
         public V3 PointA;
         public V3 PointB;
+        public float Lower;
+        public V3 Axis;
         public int Iterations;
     }
 
-    public static unsafe class Gjk
+    public static unsafe partial class Gjk
     {
         const int MaxIterations = 48;
         const int MaxEpaIterations = 48;
@@ -25,11 +27,20 @@ namespace Py
             public V3 B;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static ConvexDistance Distance(in Convex a, in Convex b)
+        {
+            if (a.Type == ShapeType.Sphere && b.Type == ShapeType.Sphere) return SphereSphere(a.P0, a.Radius, b.P0, b.Radius);
+            if (ClosedForm(a, b, out var c)) return c;
+            return GjkDistance(a, b);
+        }
+
+        public static ConvexDistance GjkDistance(in Convex a, in Convex b)
         {
             var r = CoreDistance(a, b);
             float rr = a.Radius + b.Radius;
             r.Distance -= rr;
+            r.Lower -= rr;
             r.PointA -= r.Normal * a.Radius;
             r.PointB += r.Normal * b.Radius;
             return r;
@@ -39,10 +50,14 @@ namespace Py
         {
             var s = stackalloc Vert[4];
             var lambda = stackalloc float[4];
+            var prevS = stackalloc Vert[4];
+            var prevL = stackalloc float[4];
             int n = 0;
             var v = a.Center - b.Center;
             if (M.LengthSq(v) < 1e-12f) v = new V3(1f, 0f, 0f);
             float vv = float.MaxValue;
+            float lower = -float.MaxValue;
+            var axis = default(V3);
             int it = 0;
             bool overlap = false;
             for (; it < MaxIterations; it++)
@@ -51,11 +66,27 @@ namespace Py
                 var pb = b.Support(v);
                 var w = pa - pb;
                 float vl2 = M.LengthSq(v);
-                if (n > 0 && vl2 - M.Dot(v, w) <= 1e-6f * vl2 + 1e-14f) break;
+                float vw = M.Dot(v, w);
+                if (vl2 > 1e-24f)
+                {
+                    float il = 1f / MathF.Sqrt(vl2);
+                    if (vw * il > lower)
+                    {
+                        lower = vw * il;
+                        axis = v * il;
+                    }
+                }
+                if (n > 0 && vl2 - vw <= 1e-6f * vl2 + 1e-14f) break;
                 bool dup = false;
                 for (int i = 0; i < n; i++)
                     if (M.LengthSq(s[i].W - w) < 1e-14f) dup = true;
                 if (dup) break;
+                for (int i = 0; i < n; i++)
+                {
+                    prevS[i] = s[i];
+                    prevL[i] = lambda[i];
+                }
+                int prevN = n;
                 s[n].W = w;
                 s[n].A = pa;
                 s[n].B = pb;
@@ -67,7 +98,16 @@ namespace Py
                     overlap = true;
                     break;
                 }
-                if (nvv >= vv) break;
+                if (nvv >= vv)
+                {
+                    for (int i = 0; i < prevN; i++)
+                    {
+                        s[i] = prevS[i];
+                        lambda[i] = prevL[i];
+                    }
+                    n = prevN;
+                    break;
+                }
                 vv = nvv;
                 v = nv;
             }
@@ -87,6 +127,13 @@ namespace Py
             res.Normal = dist > 1e-9f ? d / dist : M.NormalizeSafe(a.Center - b.Center, V3.Up);
             res.PointA = ca;
             res.PointB = cb;
+            if (lower > dist || lower == -float.MaxValue)
+            {
+                lower = dist;
+                axis = res.Normal;
+            }
+            res.Lower = lower;
+            res.Axis = axis;
             return res;
         }
 
@@ -215,6 +262,12 @@ namespace Py
             float best = float.MaxValue;
             bool inside = true;
             v = default;
+            var e1 = s[1].W - s[0].W;
+            var e2 = s[2].W - s[0].W;
+            var e3 = s[3].W - s[0].W;
+            float vol = M.Dot(M.Cross(e1, e2), e3);
+            float span = M.Max(M.Max(M.LengthSq(e1), M.LengthSq(e2)), M.LengthSq(e3));
+            bool flat = vol * vol <= 1e-10f * span * span * span;
             for (int f = 0; f < 4; f++)
             {
                 int i0 = f == 0 ? 1 : 0;
@@ -224,7 +277,7 @@ namespace Py
                 var nrm = M.Cross(s[i1].W - a, s[i2].W - a);
                 float side = M.Dot(nrm, s[f].W - a);
                 float org = M.Dot(nrm, -a);
-                if (side * org >= 0f && MathF.Abs(side) > 1e-20f) continue;
+                if (!flat && side * org >= 0f && MathF.Abs(side) > 1e-20f) continue;
                 inside = false;
                 tmp[0] = s[i0];
                 tmp[1] = s[i1];
@@ -282,6 +335,8 @@ namespace Py
                 res.Normal = M.NormalizeSafe(a.Center - b.Center, V3.Up);
                 res.PointA = verts[0].A;
                 res.PointB = verts[0].B;
+                res.Lower = 0f;
+                res.Axis = res.Normal;
                 return res;
             }
             if (M.Dot(M.Cross(verts[1].W - verts[0].W, verts[2].W - verts[0].W), verts[3].W - verts[0].W) > 0f)
@@ -350,6 +405,8 @@ namespace Py
             res.PointB = v0.B * l0 + v1.B * l1 + v2.B * l2;
             res.Distance = -fc.D;
             res.Normal = -fc.N;
+            res.Lower = res.Distance;
+            res.Axis = res.Normal;
             return res;
         }
 

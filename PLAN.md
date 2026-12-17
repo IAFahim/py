@@ -43,9 +43,11 @@ Pull studio and the library mains before each item, and update this table when a
 
 ## 2. Core, next
 
-1. **Specialised narrowphase.** Sphere and capsule against triangle and box in closed form; capsule core segment parallel to a triangle (the Minkowski sum is flat and EPA cannot run). Target: capsule-vs-mesh distance under 150 ns per triangle.
-2. **Convex hull builder.** Quickhull with face planes and vertex welding, so hull manifolds and hull mass properties are exact.
-3. **Heightfield DDA** for long rays and casts (today it walks the query's box).
+1. [x] **Specialised narrowphase.** `Gjk.Distance` dispatches to closed forms (`Gjk.ClosedForm`) for sphere-sphere, sphere-capsule, capsule-capsule, sphere-triangle, capsule-triangle, sphere-box and capsule-box, with the GJK contract (signed distance, normal from B to A, surface witness points) and either argument order. Penetrating cores use exact SAT axes; a capsule lying in or crossing a triangle plane gets the triangle normal facing the capsule. Narrowphase: capsule-triangle 85 ns (generic GJK 173 ns), sphere-sphere 4.4 ns. A whole capsule-vs-mesh distance query is 6.5 µs over 23.6 triangles in reach (275 ns each): the BVH walk is memory bound, see item 11.
+   - Found and fixed in GJK: a stalled step returned the new, worse simplex (distances off by up to 0.3); a flat tetrahedron was taken as containing the origin (false overlaps of separated segments). GJK now also reports a guaranteed lower bound (`Lower`, `Axis`).
+   - Shape casts step on that lower bound and stop on a separating axis, so conservative advancement never tunnels or lands inside: over 72,000 fuzzed casts no penetration, no late or missed contact; generic pairs (cylinder, hull) may stop up to 2.5 mm early.
+2. [x] **Convex hull builder.** Quickhull with vertex welding, coplanar triangles merged into polygon faces (`HullFace` normal, distance, `FaceIndices` local to the hull's vertices), collinear boundary points dropped, only hull vertices stored (`Data`/`Count` vertices, `Data2`/`Count2` faces). Exact volume, centre of mass and inertia (double-precision covariance, fixed-sweep Jacobi, principal frame in `InertiaFrame`). Flat input gives two opposite faces, collinear input two points.
+3. [x] **Heightfield DDA.** Rays and casts walk only the columns and rows the inflated path crosses, front to back, and stop at the current hit. A 2,048-cell ray across a 2,048² heightfield costs about 70 µs, dominated by height-row cache misses: see item 12.
 4. **Contact manifolds.** Box-box and hull-hull with face clipping (up to 4 points), convex-vs-mesh with welding of internal edges, persistent ids for warm starting.
 5. **Rigid bodies.** Integration (semi-implicit Euler, gravity factor, damping, max speed), dynamic-tree vs static and dynamic pair finding in a fixed order, contact Jacobians, sequential impulses with friction and restitution, `Pushes` applied at the step start, sleeping. Optional warm starting from the previous step's impulses, captured by snapshots.
 6. **Joints.** Ball and socket, distance with min and max (ropes and Spider-Man swinging), hinge, fixed, prismatic, motors and limits. Character-attached constraints (a rope tied to a kinematic character).
@@ -53,6 +55,9 @@ Pull studio and the library mains before each item, and update this table when a
 8. **Snapshots.** `Capture(frame)`, `Restore(frame)`, a per-frame digest of every body, motion, span and warm-start cache; rewind and resimulate equal a straight run (fuzzed).
 9. **Parallel stepping.** Range APIs (`UpdateBroadphase`, pair finding, character and vehicle updates by index range) so hosts split work across threads or Unity jobs without changing results.
 10. **Continuous collision** for fast bodies (speculative contacts first, like Unity Physics).
+11. **Cache-friendly BVH.** Random rays against a 1M-triangle mesh take 1.29 µs (774k rays/s on one core of a shared 2.1 GHz Xeon; 1.5M rays/s for a coherent patch), with only 3.9 triangles tested per ray: the time is node cache misses. Next: 4-wide nodes with quantized bounds and leaf-ordered triangle vertices (keep the original triangle index as the sub key). Also a closed-form swept capsule against a triangle for casts (capsule cast vs mesh is 8.6 µs).
+12. **Heightfield min/max blocks.** A coarse min/max height grid (for example 8 x 8 cells) so the DDA skips blocks the path clears.
+
 
 ## 3. Characters (character thread)
 
@@ -90,7 +95,10 @@ Targets, measured on one core and on all cores of a stated machine, with 0 B war
 
 Each row gets a benchmark that verifies its output before timing, paired A/B runs as BRIEF.md says, and an honest result in this file, met or not.
 
-Also: determinism across .NET JIT, NativeAOT and the netstandard2.1 build (same digests), a fuzzer for queries (random shapes and poses against brute force), and an allocation test on every warm path.
+Also: determinism across .NET JIT, NativeAOT and the netstandard2.1 build (same digests), and an allocation test on every warm path.
+
+- [x] Query fuzzer (`tests/Py.Tests/QueryFuzzTests.cs`, own xorshift): world rays against brute force over every body (closest, any, all collectors), closed forms against GJK and EPA (70,000 pairs, penetrations checked by moving along the reported normal), shape casts against a stepped and bisected brute force (4,000 casts over spheres, capsules, boxes, cylinders, hulls, meshes, heightfields) and world casts against per-body casts. Runs in about 2 s.
+- [x] `benchmarks/Py.Bench`: verifies every output, then times ray, capsule distance and capsule cast against a 1M-triangle terrain, capsule-triangle closed form against GJK, sphere-sphere, and a long heightfield ray; all report 0 B allocated.
 
 ## 8. Unity adapter (later)
 

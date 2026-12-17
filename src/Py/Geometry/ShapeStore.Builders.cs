@@ -4,37 +4,6 @@ namespace Py
 {
     public unsafe partial struct ShapeStore
     {
-        public int AddConvexHull(ReadOnlySpan<V3> points, float convexRadius = 0f)
-        {
-            int first = Vertices.Length;
-            var bb = Aabb.Empty;
-            var sum = default(V3);
-            for (int i = 0; i < points.Length; i++)
-            {
-                Vertices.Add(points[i]);
-                bb.Include(points[i]);
-                sum += points[i];
-            }
-            var s = default(Shape);
-            s.Type = ShapeType.ConvexHull;
-            s.Data = first;
-            s.Count = points.Length;
-            s.Radius = convexRadius;
-            s.Orientation = Q.Identity;
-            s.LocalBounds = bb.Expanded(convexRadius);
-            var ext = bb.Extents;
-            var center = points.Length > 0 ? sum / points.Length : default;
-            float x2 = ext.x * ext.x, y2 = ext.y * ext.y, z2 = ext.z * ext.z;
-            s.Mass = new MassProperties
-            {
-                InertiaFrame = new Pose(Q.Identity, center),
-                InertiaTensor = new V3((y2 + z2) / 12f, (x2 + z2) / 12f, (x2 + y2) / 12f),
-                Volume = ext.x * ext.y * ext.z,
-                AngularExpansion = M.Length(ext) * 0.5f
-            };
-            return Shapes.Add(s);
-        }
-
         public int AddMesh(ReadOnlySpan<V3> vertices, ReadOnlySpan<int> indices, float radius = 0f)
         {
             int vbase = Vertices.Length;
