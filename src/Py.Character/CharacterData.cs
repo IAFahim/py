@@ -211,6 +211,7 @@ namespace Py.Character
         public V3 RelativeVelocity;
         public V3 ParentVelocity;
         public V3 ParentLocalAnchorPoint;
+        public V3 ExternalAcceleration;
         public V3 GroundingUp;
         public BasicHit GroundHit;
         public Q RotationFromParent;
