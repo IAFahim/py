@@ -7,7 +7,8 @@ namespace Py.Character
             ref var self = ref s.SelfBody;
             var input = new CastInput(self.Shape, from, direction * length, self.Filter, s.Self);
             var c = new AllCollector<CastHit>(1f, s.Context->CastHits);
-            s.World->CastShape(input, ref c);
+            if (s.Context->UseWorldQueries) s.World->CastShape(input, ref c);
+            else CastCandidates(ref s, input, ref c);
             s.Context->CastHits = c.Hits;
             return c.Hits.Length;
         }
@@ -17,7 +18,8 @@ namespace Py.Character
             ref var self = ref s.SelfBody;
             var input = new DistanceInput(self.Shape, pose, maxDistance, self.Filter, s.Self);
             var c = new AllCollector<DistanceHit>(maxDistance, s.Context->DistanceHits);
-            s.World->Distance(input, ref c);
+            if (s.Context->UseWorldQueries) s.World->Distance(input, ref c);
+            else DistanceCandidates(ref s, input, ref c);
             s.Context->DistanceHits = c.Hits;
             return c.Hits.Length;
         }
@@ -30,7 +32,8 @@ namespace Py.Character
             ref var self = ref s.SelfBody;
             var input = new RayInput(start, start + direction * length, self.Filter, s.Self);
             var c = new AllCollector<RayHit>(1f, s.Context->RayHits);
-            s.World->CastRay(input, ref c);
+            if (s.Context->UseWorldQueries) s.World->CastRay(input, ref c);
+            else RayCandidates(ref s, input, ref c);
             s.Context->RayHits = c.Hits;
             bool found = false;
             for (int i = 0; i < c.Hits.Length; i++)
@@ -84,6 +87,83 @@ namespace Py.Character
             if (!FilterForMove(ref rules, ref s, direction, ignoredBody, false, out hit, out _)) return false;
             distance = hit.Fraction * length;
             return true;
+        }
+
+        static void EnsureRegion(ref CharacterStep s, in Aabb need)
+        {
+            ref var ctx = ref *s.Context;
+            if (ctx.HasRegion && Contains(ctx.Region, need)) return;
+            ref var b = ref *s.State;
+            float reach = M.Length(b.RelativeVelocity + b.ParentVelocity) * s.Dt + ctx.QueryMargin;
+            var region = need.Expanded(reach);
+            if (ctx.HasRegion) region = Aabb.Union(region, ctx.Region);
+            ctx.Region = region;
+            ctx.HasRegion = true;
+            ctx.RegionGathers++;
+            var c = new BodyListCollector(ctx.Candidates);
+            s.World->OverlapAabb(region, s.SelfBody.Filter, ref c);
+            ctx.Candidates = c.Bodies;
+        }
+
+        static bool Contains(in Aabb outer, in Aabb inner) =>
+            inner.min.x >= outer.min.x && inner.min.y >= outer.min.y && inner.min.z >= outer.min.z &&
+            inner.max.x <= outer.max.x && inner.max.y <= outer.max.y && inner.max.z <= outer.max.z;
+
+        static void CastCandidates(ref CharacterStep s, in CastInput input, ref AllCollector<CastHit> c)
+        {
+            ref var w = ref *s.World;
+            var bb = Aabb.Transform(input.Start, w.Shapes[input.Shape].LocalBounds);
+            var swept = Aabb.Union(bb, new Aabb(bb.min + input.Translation, bb.max + input.Translation));
+            EnsureRegion(ref s, swept);
+            var inflate = bb.Extents * 0.5f;
+            var origin = bb.Center;
+            var inv = new V3(1f / input.Translation.x, 1f / input.Translation.y, 1f / input.Translation.z);
+            ref var cand = ref s.Context->Candidates;
+            for (int i = 0; i < cand.Length; i++)
+            {
+                int body = cand.Ptr[i];
+                if (body == input.IgnoreBody || !Filter.IsEnabled(input.Filter, w.Bodies.Ptr[body].Filter)) continue;
+                var ib = w.Bounds.Ptr[body];
+                if (!new Aabb(ib.min - inflate, ib.max + inflate).RayHit(origin, inv, 1f, out _)) continue;
+                ref var other = ref w.Bodies.Ptr[body];
+                if (!Narrow.CastShape(w.Shapes, input.Shape, input.Start, input.Translation, other.Shape, other.Pose, 1f, out float f, out var p, out var n, out int sk)) continue;
+                c.Add(new CastHit { Fraction = f, Position = p, Normal = n, Body = body, SubKey = sk, Material = other.Material });
+            }
+        }
+
+        static void RayCandidates(ref CharacterStep s, in RayInput input, ref AllCollector<RayHit> c)
+        {
+            ref var w = ref *s.World;
+            var delta = input.End - input.Start;
+            EnsureRegion(ref s, new Aabb(M.Min(input.Start, input.End), M.Max(input.Start, input.End)));
+            var inv = new V3(1f / delta.x, 1f / delta.y, 1f / delta.z);
+            ref var cand = ref s.Context->Candidates;
+            for (int i = 0; i < cand.Length; i++)
+            {
+                int body = cand.Ptr[i];
+                if (body == input.IgnoreBody || !Filter.IsEnabled(input.Filter, w.Bodies.Ptr[body].Filter)) continue;
+                if (!w.Bounds.Ptr[body].RayHit(input.Start, inv, 1f, out _)) continue;
+                ref var other = ref w.Bodies.Ptr[body];
+                if (!Narrow.RayShape(w.Shapes, other.Shape, other.Pose, input.Start, delta, 1f, out float f, out var n, out int sk)) continue;
+                c.Add(new RayHit { Fraction = f, Position = input.Start + delta * f, Normal = n, Body = body, SubKey = sk, Material = other.Material });
+            }
+        }
+
+        static void DistanceCandidates(ref CharacterStep s, in DistanceInput input, ref AllCollector<DistanceHit> c)
+        {
+            ref var w = ref *s.World;
+            var box = Aabb.Transform(input.Pose, w.Shapes[input.Shape].LocalBounds).Expanded(M.Max(input.MaxDistance, 0f));
+            EnsureRegion(ref s, box);
+            ref var cand = ref s.Context->Candidates;
+            for (int i = 0; i < cand.Length; i++)
+            {
+                int body = cand.Ptr[i];
+                if (body == input.IgnoreBody || !Filter.IsEnabled(input.Filter, w.Bodies.Ptr[body].Filter)) continue;
+                if (!w.Bounds.Ptr[body].Overlaps(box)) continue;
+                ref var other = ref w.Bodies.Ptr[body];
+                if (!Narrow.DistanceShape(w.Shapes, input.Shape, input.Pose, other.Shape, other.Pose, input.MaxDistance, out float d, out var p, out var n, out int sk)) continue;
+                c.Add(new DistanceHit { Distance = d, Position = p, Normal = n, Body = body, SubKey = sk, Material = other.Material });
+            }
         }
 
         public static void SortCastHits(ref Buf<CastHit> hits)

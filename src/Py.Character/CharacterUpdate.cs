@@ -40,6 +40,7 @@ namespace Py.Character
             ctx.Hits.Clear();
             ctx.ProjectionHits.Clear();
             ctx.DeferredStart = ctx.Deferred.Length;
+            ctx.HasRegion = false;
             ref var b = ref *s.State;
             b.WasGroundedBeforeCharacterUpdate = b.IsGrounded;
             b.PreviousParent = b.Parent;

@@ -14,6 +14,12 @@ namespace Py.Character
         internal Buf<RayHit> RayHits;
         internal Buf<int> Processed;
         internal Buf<StatefulHit> StatefulScratch;
+        internal Buf<int> Candidates;
+        internal Aabb Region;
+        internal bool HasRegion;
+        public bool UseWorldQueries;
+        public float QueryMargin;
+        public long RegionGathers;
 
         public static CharacterContext Create(int capacity = 32, int id = 0)
         {
@@ -27,6 +33,8 @@ namespace Py.Character
             c.RayHits = new Buf<RayHit>(capacity);
             c.Processed = new Buf<int>(capacity);
             c.StatefulScratch = new Buf<StatefulHit>(capacity);
+            c.Candidates = new Buf<int>(capacity);
+            c.QueryMargin = 0.75f;
             return c;
         }
 
@@ -48,6 +56,7 @@ namespace Py.Character
             RayHits.Dispose();
             Processed.Dispose();
             StatefulScratch.Dispose();
+            Candidates.Dispose();
         }
     }
 
