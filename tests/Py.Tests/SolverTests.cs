@@ -260,8 +260,10 @@ public unsafe class SolverTests
         }
     }
 
-    [Fact]
-    public void SwingFromStaticAnchorKeepsRopeLength()
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(0.5f)]
+    public void SwingFromStaticAnchorKeepsRopeLength(float hand)
     {
         var w = Scene(out _);
         try
@@ -270,15 +272,15 @@ public unsafe class SolverTests
             int anchorBody = w.AddStatic(post, new Pose(Q.Identity, new V3(0f, 20f, 0f)), Filter.Default);
             int hero = w.Shapes.AddCapsule(new V3(0f, -0.5f, 0f), new V3(0f, 0.5f, 0f), 0.3f);
             float length = 10f;
-            int b = w.AddDynamic(hero, new Pose(Q.Identity, new V3(length, 19.8f, 0f)), 70f, Filter.Default);
+            int b = w.AddDynamic(hero, new Pose(Q.Identity, new V3(length, 19.8f - hand, 0f)), 70f, Filter.Default);
             w.MotionRef(b).Linear = new V3(0f, 0f, 4f);
-            w.AddJoint(Joint.Rope(b, V3.Zero, anchorBody, new V3(0f, -0.2f, 0f), length));
+            w.AddJoint(Joint.Rope(b, new V3(0f, hand, 0f), anchorBody, new V3(0f, -0.2f, 0f), length));
             float maxLen = 0f;
             for (int i = 0; i < 600; i++)
             {
                 w.Step();
-                var hand = w.Bodies[b].Pose.pos;
-                maxLen = MathF.Max(maxLen, M.Distance(hand, new V3(0f, 19.8f, 0f)));
+                var grip = w.Bodies[b].Pose.Apply(new V3(0f, hand, 0f));
+                maxLen = MathF.Max(maxLen, M.Distance(grip, new V3(0f, 19.8f, 0f)));
             }
             Assert.InRange(maxLen, length - 0.01f, length + 1e-3f);
         }

@@ -28,15 +28,15 @@ namespace Py
                 jp = default;
                 j.StepImpulse = 0f;
                 if (j.Enabled == 0 || j.Broken != 0) continue;
-                if ((uint)j.BodyA >= (uint)Bodies.Length || !bodies[j.BodyA].IsAlive) continue;
+                bool hasA = j.BodyA >= 0 && j.BodyA < Bodies.Length && bodies[j.BodyA].IsAlive;
                 bool hasB = j.BodyB >= 0 && j.BodyB < Bodies.Length && bodies[j.BodyB].IsAlive;
-                if (j.BodyB >= 0 && !hasB) continue;
-                int ia = SolverIndex(j.BodyA);
+                if ((j.BodyA >= 0 && !hasA) || (j.BodyB >= 0 && !hasB) || (!hasA && !hasB)) continue;
+                int ia = hasA ? SolverIndex(j.BodyA) : 0;
                 int ib = hasB ? SolverIndex(j.BodyB) : 0;
                 ref var A = ref sb[ia];
                 ref var B = ref sb[ib];
                 if (A.InvMass == 0f && B.InvMass == 0f && M.LengthSq(A.InvI.c0) + M.LengthSq(B.InvI.c0) == 0f) continue;
-                var poseA = bodies[j.BodyA].Pose;
+                var poseA = hasA ? bodies[j.BodyA].Pose : Pose.Identity;
                 var poseB = hasB ? bodies[j.BodyB].Pose : Pose.Identity;
                 var pa = poseA.Apply(j.FrameA.pos);
                 var pb = poseB.Apply(j.FrameB.pos);
@@ -48,7 +48,6 @@ namespace Py
                 jp.D0 = pb - pa;
                 var qa = poseA.rot * j.FrameA.rot;
                 var qb = poseB.rot * j.FrameB.rot;
-                if (j.Type != JointType.Distance) jp.PointMass = Mat.Inverse(PointK(A, B, jp.RA, jp.RB));
                 var angK = Mat.Add(A.InvI, B.InvI);
                 switch (j.Type)
                 {
@@ -128,24 +127,27 @@ namespace Py
                 ref var j = ref Joints.Ptr[i];
                 ref var A = ref sb[jp.A];
                 ref var B = ref sb[jp.B];
+                var rA = jp.A == 0 ? default : (A.Rot * M.Conjugate(A.Rot0)) * jp.RA;
+                var rB = jp.B == 0 ? default : (B.Rot * M.Conjugate(B.Rot0)) * jp.RB;
                 switch (j.Type)
                 {
                     case JointType.Distance:
                     {
-                        var u = M.NormalizeSafe(jp.D0, AxisY);
-                        ApplyPoint(ref A, ref B, jp.RA, jp.RB, u * (j.AxialImpulse + j.LowerImpulse - j.UpperImpulse));
+                        var d = jp.D0 + (B.Dp + rB - jp.RB) - (A.Dp + rA - jp.RA);
+                        var u = M.NormalizeSafe(d, AxisY);
+                        ApplyPoint(ref A, ref B, rA, rB, u * (j.AxialImpulse + j.LowerImpulse - j.UpperImpulse));
                         break;
                     }
                     case JointType.BallSocket:
-                        ApplyPoint(ref A, ref B, jp.RA, jp.RB, j.LinearImpulse);
+                        ApplyPoint(ref A, ref B, rA, rB, j.LinearImpulse);
                         ApplyAngular(ref A, ref B, j.AngularImpulse);
                         break;
                     case JointType.Hinge:
-                        ApplyPoint(ref A, ref B, jp.RA, jp.RB, j.LinearImpulse);
+                        ApplyPoint(ref A, ref B, rA, rB, j.LinearImpulse);
                         ApplyAngular(ref A, ref B, jp.Perp1 * j.AngularImpulse.x + jp.Perp2 * j.AngularImpulse.y + jp.Axis * (j.LowerImpulse - j.UpperImpulse + j.MotorImpulse));
                         break;
                     case JointType.Fixed:
-                        ApplyPoint(ref A, ref B, jp.RA, jp.RB, j.LinearImpulse);
+                        ApplyPoint(ref A, ref B, rA, rB, j.LinearImpulse);
                         ApplyAngular(ref A, ref B, j.AngularImpulse);
                         break;
                 }
@@ -194,7 +196,7 @@ namespace Py
                     ApplyAngular(ref A, ref B, l);
                 }
                 {
-                    var mass = jp.A == 0 && jp.B == 0 ? jp.PointMass : Mat.Inverse(PointK(A, B, rA, rB));
+                    var mass = Mat.Inverse(PointK(A, B, rA, rB));
                     var cdot = PointVelocity(A, B, rA, rB);
                     var p = useBias
                         ? -(mass * ((cdot + d * soft.BiasRate) * soft.MassScale)) - j.LinearImpulse * soft.ImpulseScale

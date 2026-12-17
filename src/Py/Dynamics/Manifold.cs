@@ -54,6 +54,7 @@ namespace Py
 
         public static bool ConvexPair(in ShapeStore store, in Shape sa, in Convex ca, in Shape sb, in Convex cb, float margin, out Manifold m)
         {
+            if (sa.Type == ShapeType.Box && sb.Type == ShapeType.Box) return BoxPair(ca, cb, margin, out m);
             m = default;
             var d = Gjk.Distance(ca, cb);
             if (!(d.Distance <= margin)) return false;
@@ -65,8 +66,9 @@ namespace Py
                 Single(ref m, d);
                 return true;
             }
-            var va = stackalloc V3[MaxPolygon];
-            var vb = stackalloc V3[MaxPolygon];
+            int capA = Capacity(store, sa), capB = Capacity(store, sb);
+            var va = stackalloc V3[capA];
+            var vb = stackalloc V3[capB];
             int na = Face(store, sa, ca, -n, va, out var fa, out int ida);
             int nb = Face(store, sb, cb, n, vb, out var fb, out int idb);
             float ra = ca.Radius, rb = cb.Radius;
@@ -83,7 +85,7 @@ namespace Py
                 return true;
             }
             bool refB = alignB >= alignA * 0.98f;
-            var inc = stackalloc V3[MaxPolygon];
+            var inc = stackalloc V3[capA > capB ? capA : capB];
             int ni;
             int incId;
             if (refB)
@@ -198,6 +200,28 @@ namespace Py
             m.P0 = new ContactPoint { Position = d.PointB, Distance = d.Distance, Feature = SinglePointFeature };
         }
 
+        static int Capacity(in ShapeStore store, in Shape s)
+        {
+            switch (s.Type)
+            {
+                case ShapeType.Cylinder:
+                {
+                    int sides = (int)s.C.z;
+                    return sides < 3 ? 3 : sides > MaxPolygon ? MaxPolygon : sides;
+                }
+                case ShapeType.ConvexHull:
+                {
+                    int most = 1;
+                    var f = store.Faces.Ptr + s.Data2;
+                    for (int i = 0; i < s.Count2; i++)
+                        if (f[i].Count > most) most = f[i].Count;
+                    return most > MaxPolygon ? MaxPolygon : most;
+                }
+                default:
+                    return 4;
+            }
+        }
+
         static bool SegmentPair(V3* a, V3* b, V3 n, float ra, float rb, float margin, ref Manifold m)
         {
             var da = a[1] - a[0];
@@ -227,10 +251,11 @@ namespace Py
 
         static void Clip(V3* refV, int nr, V3 refN, int refId, V3* inc, int ni, int incId, float ra, float rb, float margin, bool refIsA, ref Manifold m)
         {
-            var buf0 = stackalloc V3[MaxPolygon * 2];
-            var buf1 = stackalloc V3[MaxPolygon * 2];
-            var tag0 = stackalloc int[MaxPolygon * 2];
-            var tag1 = stackalloc int[MaxPolygon * 2];
+            int cap = nr + ni + 2;
+            var buf0 = stackalloc V3[cap];
+            var buf1 = stackalloc V3[cap];
+            var tag0 = stackalloc int[cap];
+            var tag1 = stackalloc int[cap];
             var centroid = default(V3);
             for (int i = 0; i < nr; i++) centroid += refV[i];
             centroid = centroid * (1f / nr);
@@ -307,12 +332,12 @@ namespace Py
                             nxt[outCount] = p;
                             nt[outCount++] = ct[i];
                         }
-                        if ((dp <= 0f) != (dq <= 0f) && outCount < MaxPolygon * 2)
+                        if ((dp <= 0f) != (dq <= 0f) && outCount < cap)
                         {
                             nxt[outCount] = p + (q - p) * (dp / (dp - dq));
                             nt[outCount++] = 64 + e * 2 + (dp <= 0f ? 0 : 1);
                         }
-                        if (outCount >= MaxPolygon * 2) break;
+                        if (outCount >= cap) break;
                     }
                 }
                 count = outCount;
@@ -324,9 +349,9 @@ namespace Py
                 nt = tt;
             }
             if (count == 0) return;
-            var keepPos = stackalloc V3[MaxPolygon * 2];
-            var keepDist = stackalloc float[MaxPolygon * 2];
-            var keepTag = stackalloc int[MaxPolygon * 2];
+            var keepPos = stackalloc V3[count];
+            var keepDist = stackalloc float[count];
+            var keepTag = stackalloc int[count];
             int kept = 0;
             float refOff = M.Dot(refN, refV[0]);
             var n = refIsA ? -refN : refN;

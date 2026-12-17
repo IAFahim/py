@@ -1,0 +1,107 @@
+using System;
+using System.Diagnostics;
+using Py;
+
+namespace Py.Bench
+{
+    public static class SolverBench
+    {
+        public static int Run(string[] args)
+        {
+            int failures = 0;
+            int ticks = 300;
+            Console.WriteLine($"solver: boxes falling onto a ground box and settling, 60 Hz, {ticks} ticks, 1 thread");
+            Console.WriteLine($"{"bodies",8} {"falling ms",11} {"settled ms",11} {"median ms",10} {"max ms",8} {"pairs",8} {"points",8} {"alloc B",8} {"max speed",10}");
+            for (int a = 1; a < args.Length || a == 1; a++)
+            {
+                int n = a < args.Length ? int.Parse(args[a]) : 0;
+                if (n == 0)
+                {
+                    failures += Scene(1000, ticks);
+                    failures += Scene(10000, ticks);
+                    failures += Scene(100000, ticks);
+                    break;
+                }
+                failures += Scene(n, ticks);
+            }
+            Console.WriteLine(failures == 0 ? "all outputs verified" : $"{failures} verification failures");
+            return failures == 0 ? 0 : 1;
+        }
+
+        static int Scene(int count, int ticks)
+        {
+            int layers = 4;
+            int side = (int)MathF.Ceiling(MathF.Sqrt(count / (float)layers));
+            var w = World.Create(count + 16);
+            float extent = side * 0.6f + 10f;
+            int g = w.Shapes.AddBox(new V3(0f, -0.5f, 0f), new V3(extent, 0.5f, extent), Q.Identity);
+            w.AddStatic(g, Pose.Identity, Filter.Default);
+            int box = w.Shapes.AddBox(V3.Zero, new V3(0.5f), Q.Identity);
+            ulong s = 0x9E3779B97F4A7C15ul;
+            for (int i = 0; i < count; i++)
+            {
+                int layer = i / (side * side);
+                int cell = i % (side * side);
+                int x = cell % side, z = cell / side;
+                s ^= s << 13;
+                s ^= s >> 7;
+                s ^= s << 17;
+                float j0 = ((s >> 40) * (1f / 16777216f) - 0.5f) * 0.2f;
+                float j1 = (((s >> 16) & 0xffffff) * (1f / 16777216f) - 0.5f) * 0.2f;
+                var pos = new V3((x - side * 0.5f) * 1.2f + j0, 0.6f + layer * 1.3f, (z - side * 0.5f) * 1.2f + j1);
+                var rot = M.Normalize(M.EulerXyz(new V3(j0 * 0.5f, j1 * 3f, j1 * 0.5f)));
+                w.AddDynamic(box, new Pose(rot, pos), 1f, Filter.Default);
+            }
+            var times = new double[ticks];
+            long alloc = 0;
+            int maxPoints = 0;
+            for (int t = 0; t < ticks; t++)
+            {
+                long a0 = GC.GetAllocatedBytesForCurrentThread();
+                long t0 = Stopwatch.GetTimestamp();
+                w.Step();
+                long e = Stopwatch.GetTimestamp() - t0;
+                long a1 = GC.GetAllocatedBytesForCurrentThread();
+                if (t >= 10) alloc += a1 - a0;
+                times[t] = e * 1e3 / Stopwatch.Frequency;
+                maxPoints = Math.Max(maxPoints, w.ContactPointCount);
+            }
+            int failures = 0;
+            float maxSpeed = 0f;
+            for (int i = 1; i < w.BodyCount; i++)
+            {
+                var p = w.Bodies[i].Pose.pos;
+                if (!float.IsFinite(p.y) || p.y < 0.3f || p.y > 6f)
+                {
+                    failures++;
+                    if (failures < 4) Console.WriteLine($"FAIL: body {i} at {p}");
+                }
+                maxSpeed = MathF.Max(maxSpeed, M.Length(w.Motions[i].Linear));
+            }
+            if (maxSpeed > 0.5f)
+            {
+                failures++;
+                Console.WriteLine($"FAIL: not settled, max speed {maxSpeed}");
+            }
+            if (alloc != 0)
+            {
+                failures++;
+                Console.WriteLine($"FAIL: allocated {alloc} B in warm steps");
+            }
+            double falling = Mean(times, 0, 30);
+            double settled = Mean(times, ticks - 60, ticks);
+            var sorted = (double[])times.Clone();
+            Array.Sort(sorted);
+            Console.WriteLine($"{count,8} {falling,11:F2} {settled,11:F2} {sorted[ticks / 2],10:F2} {sorted[ticks - 1],8:F2} {w.ManifoldCount,8} {w.ContactPointCount,8} {alloc,8} {maxSpeed,10:F3}");
+            w.Dispose();
+            return failures;
+        }
+
+        static double Mean(double[] v, int from, int to)
+        {
+            double s = 0;
+            for (int i = from; i < to; i++) s += v[i];
+            return s / (to - from);
+        }
+    }
+}

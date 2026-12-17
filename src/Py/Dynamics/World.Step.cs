@@ -105,6 +105,7 @@ namespace Py
                     Com = b.Pose.Apply(m.CenterOfMass.pos),
                     Rot = b.Pose.rot,
                     Rot0 = b.Pose.rot,
+                    InertiaRot = m.CenterOfMass.rot,
                     Body = i,
                     Moves = (byte)(frozen || (kin && (b.Flags & BodyFlags.Character) != 0) ? 0 : 1)
                 };
@@ -117,6 +118,7 @@ namespace Py
                 {
                     if ((b.Mode & Modes.NoGravity) == 0) sb.Gravity = m.GravityFactor;
                     sb.InvMass = m.InvMass;
+                    sb.InvLocal = m.InvInertia;
                     sb.InvI = Mat.WorldInverseInertia(inertia, m.InvInertia);
                 }
                 map[i] = dyn.SolverBodies.Add(sb);
@@ -147,7 +149,11 @@ namespace Py
                 b.Com += dp;
                 b.Dp += dp;
                 b.Th += dth;
-                if (M.LengthSq(b.W) > 0f) b.Rot = M.Integrate(b.Rot, b.W, h);
+                if (M.LengthSq(b.W) > 0f)
+                {
+                    b.Rot = M.Integrate(b.Rot, b.W, h);
+                    if (b.InvMass > 0f) b.InvI = Mat.WorldInverseInertia(b.Rot * b.InertiaRot, b.InvLocal);
+                }
             }
         }
 
