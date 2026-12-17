@@ -5,7 +5,7 @@ using Py.Vehicles.Testing;
 
 namespace Py.Vehicles.Bench
 {
-    public static unsafe class Methods
+    public static unsafe partial class Methods
     {
         const float Dt = 1f / 60f;
         const int Cars = 1024;
@@ -161,7 +161,8 @@ namespace Py.Vehicles.Bench
             Report(filter, "M.Atan2", "call", new AtanOp { S = two });
             Report(filter, "M.AxisAngle", "call", new AxisOp { S = two });
             Report(filter, "Q * V3", "call", new RotateOp { S = two });
-            Console.WriteLine($"sink {sink}");
+            RunApi(filter, two);
+            Console.WriteLine($"sink {sink} {hashSink}");
             return 0;
         }
 

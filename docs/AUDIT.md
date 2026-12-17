@@ -14,10 +14,10 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Module | Types | Methods | Kernels | Wrappers | Benchmarked | Missing | Alloc yes | Alloc no | Alloc measured | Alloc unknown | SIMD |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Py | 36 | 253 | 157 | 25 | 237 | 16 | 176 | 0 | 76 | 1 | 27 |
+| Py | 36 | 253 | 157 | 25 | 237 | 16 | 182 | 0 | 70 | 1 | 27 |
 | Py.Character | 19 | 136 | 87 | 12 | 49 | 87 | 64 | 0 | 19 | 53 | 26 |
-| Py.Vehicles | 15 | 52 | 37 | 9 | 14 | 38 | 17 | 0 | 8 | 27 | 4 |
-| all | 70 | 441 | 281 | 46 | 300 | 141 | 257 | 0 | 103 | 81 | 57 |
+| Py.Vehicles | 15 | 52 | 37 | 9 | 52 | 0 | 52 | 0 | 0 | 0 | 4 |
+| all | 70 | 441 | 281 | 46 | 338 | 103 | 298 | 0 | 89 | 54 | 57 |
 
 ## Py
 
@@ -222,10 +222,10 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `M.Min(int, int)` | kernel | Py.Micro: MathBench.MinInt | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterUpdate.UpdateCharacter | no |
 | `M.Max(int, int)` | kernel | Py.Micro: MathBench.MaxInt | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
 | `M.Clamp(float, float, float)` | kernel | Py.Micro: MathBench.Clamp | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `M.Saturate(float)` | kernel | Py.Micro: MathBench.Saturate | yes: Py.Vehicles.Tests: DeterminismTests.AWarmStepAllocatesNothing via VehicleBatch.Step | no |
-| `M.Lerp(float, float, float)` | kernel | Py.Micro: MathBench.LerpFloat | yes: Py.Vehicles.Tests: DeterminismTests.AWarmStepAllocatesNothing via VehicleBatch.Step | no |
+| `M.Saturate(float)` | kernel | Py.Micro: MathBench.Saturate | yes: Py.Vehicles.Tests: AllocationTests.AWarmWorldFrameAllocatesNothing via VehicleWorld.Step | no |
+| `M.Lerp(float, float, float)` | kernel | Py.Micro: MathBench.LerpFloat | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing via FrictionCurve.MaximumGrip | no |
 | `M.Lerp(V3, V3, float)` | kernel | Py.Micro: MathBench.LerpV3 | measured | no |
-| `M.Sign(float)` | kernel | Py.Micro: MathBench.Sign | yes: Py.Vehicles.Tests: DeterminismTests.AWarmStepAllocatesNothing via VehicleBatch.Step | no |
+| `M.Sign(float)` | kernel | Py.Micro: MathBench.Sign | yes: Py.Vehicles.Tests: AllocationTests.AWarmWorldFrameAllocatesNothing via VehicleWorld.Step | no |
 | `M.CMax(V3)` | kernel | Py.Micro: MathBench.CMax | measured | no |
 | `M.CMin(V3)` | kernel | Py.Micro: MathBench.CMin | measured | no |
 | `M.ProjectOnPlane(V3, V3)` | kernel | Py.Micro: MathBench.ProjectOnPlane | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterUpdate.UpdateCharacter | no |
@@ -343,10 +343,10 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `ShapeStore.AddCompound(ReadOnlySpan<ChildShape>)` | wrapper -> M.Length | Py.Micro: ShapeBuildBench.AddCompound4 | measured | via Bvh.Split |
 | `ShapeStore.AddConvexHull(ReadOnlySpan<V3>, float)` | wrapper -> M.Max | Py.Micro: ShapeBuildBench.AddConvexHull32 | measured | no |
 | `ShapeStore.Create()` | kernel | Py.Micro: ShapeBuildBench.CreateDispose | measured | no |
-| `ShapeStore.AddSphere(V3, float)` | instance | Py.Micro: ShapeBuildBench.AddSphere | measured | no |
+| `ShapeStore.AddSphere(V3, float)` | instance | Py.Micro: ShapeBuildBench.AddSphere | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing via WheelShapes.AddRoundWheel | no |
 | `ShapeStore.AddCapsule(V3, V3, float)` | wrapper -> M.Min | Py.Micro: ShapeBuildBench.AddCapsule | measured | no |
 | `ShapeStore.AddBox(V3, V3, Q, float)` | wrapper -> M.Min | Py.Micro: ShapeBuildBench.AddBox; Py.Micro: StepBench.CreateFillDispose | measured | no |
-| `ShapeStore.AddCylinder(V3, Q, float, float, int, float)` | wrapper -> M.Min | Py.Micro: ShapeBuildBench.AddCylinder | measured | no |
+| `ShapeStore.AddCylinder(V3, Q, float, float, int, float)` | wrapper -> M.Min | Py.Micro: ShapeBuildBench.AddCylinder | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing via WheelShapes.AddWheel | no |
 | `ShapeStore.AddTriangle(V3, V3, V3, float)` | wrapper -> M.Min | Py.Micro: ShapeBuildBench.AddTriangle | measured | no |
 | `ShapeStore.CapsuleMass(V3, V3, float)` | kernel | Py.Micro: GeometryBench.CapsuleMass; Py.Micro: GeometryBench.MotionFromMass | measured | no |
 | `ShapeStore.Dispose()` | instance | Py.Micro: ShapeBuildBench.CreateDispose | measured | no |
@@ -392,7 +392,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `V3.operator Addition(V3, V3)` | kernel | Py.Micro: GeometryBench.AabbExpanded; Py.Micro: GeometryBench.AabbTransform; +43 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `V3.operator Subtraction(V3, V3)` | kernel | Py.Micro: GeometryBench.AabbUnion; Py.Micro: GeometryBench.AabbInclude; +12 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `V3.operator UnaryNegation(V3)` | kernel | Py.Micro: MathBench.Negate | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `V3.operator Multiply(V3, float)` | kernel | Py.Micro: GeometryBench.AabbRayHit; Py.Micro: RayBench.CastRayClosest; +15 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
+| `V3.operator Multiply(V3, float)` | kernel | Py.Micro: GeometryBench.AabbRayHit; Py.Micro: RayBench.CastRayClosest; +19 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `V3.operator Multiply(float, V3)` | kernel | Py.Micro: MathBench.ScaleLeft | measured | no |
 | `V3.operator Multiply(V3, V3)` | kernel | Py.Vehicles.Bench: Program.MeasureWorld | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
 | `V3.operator Division(V3, float)` | kernel | Py.Micro: MathBench.DivideScalar | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
@@ -413,7 +413,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
 | `World.ColorLaneCount(int)` | instance | Py.Micro: WorldEditBench.ColorLaneCount | measured | no |
-| `World.IsSleeping(int)` | instance | Py.Micro: WorldEditBench.WakeIsSleeping | measured | no |
+| `World.IsSleeping(int)` | instance | Py.Micro: WorldEditBench.WakeIsSleeping | yes: Py.Vehicles.Tests: AllocationTests.AWarmWorldFrameAllocatesNothing via VehicleWorld.Step | no |
 | `World.Wake(int)` | instance | Py.Micro: WorldEditBench.WakeIsSleeping | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterSystem.ApplyDeferredOrdered | no |
 | `World.WakeAll()` | instance | Py.Micro: WorldEditBench.WakeAll; Py.Micro: StepBench.StepAwake | measured | no |
 | `World.AddJoint(in Joint)` | instance | Py.Micro: WorldEditBench.AddJoint; Py.Micro: StepBench.CreateFillDispose | measured | no |
@@ -440,8 +440,8 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `World.Digest(int)` | wrapper -> StepPool.Begin | Py.Micro: SnapshotBench.DigestWorkers4 | yes: Py.Tests: SnapshotAllocationTests.ParallelSnapshotsAllocateNothing (allocates in StepPool.Grow on another path) | via ContactSolver.SolveBlocks |
 | `World.Restore(byte*)` | wrapper -> Broadphase.RestBounds | Py.Micro: SnapshotBench.Restore; Py.Micro: StaticSnapshotBench.Restore; +1 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing | via Bvh.Split |
 | `World.Create(int)` | kernel | Py.Micro: StepBench.CreateFillDispose; Py.Bench: Program.Main | measured | no |
-| `World.BodyRef(int)` | instance | Py.Vehicles.Bench: Program.MeasureWorld | measured | no |
-| `World.MotionRef(int)` | instance | Py.Micro: MassBench.RefreshOnePercent; Py.Micro: WorldEditBench.SetMass; +1 more | measured | no |
+| `World.BodyRef(int)` | instance | Py.Vehicles.Bench: BodyLoadOp.Run; Py.Vehicles.Bench: Program.MeasureWorld | yes: Py.Vehicles.Tests: AllocationTests.AWarmWorldFrameAllocatesNothing via VehicleWorld.Step | no |
+| `World.MotionRef(int)` | instance | Py.Micro: MassBench.RefreshOnePercent; Py.Micro: WorldEditBench.SetMass; +2 more | yes: Py.Vehicles.Tests: AllocationTests.AWarmWorldFrameAllocatesNothing via VehicleWorld.Step | no |
 | `World.AddMaterial(in Material)` | instance | Py.Micro: WorldEditBench.AddMaterial | measured | no |
 | `World.AddStatic(int, Pose, Filter, ushort, ulong)` | instance | Py.Micro: StepBench.CreateFillDispose; Py.Bench: Program.Main | measured | no |
 | `World.AddDynamic(int, Pose, float, Filter, ushort, ulong)` | instance | Py.Micro: WorldEditBench.AddDynamicRemove; Py.Micro: StepBench.CreateFillDispose | measured | no |
@@ -449,7 +449,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `World.Remove(int)` | instance | Py.Micro: WorldEditBench.AddDynamicRemove; Py.Micro: WorldEditBench.AddKinematicRemove | measured | no |
 | `World.SetStaticPose(int, Pose)` | instance | Py.Micro: WorldEditBench.SetStaticPose | measured | no |
 | `World.SetMass(int, float)` | instance | Py.Micro: WorldEditBench.SetMass | measured | no |
-| `World.AddPush(in Push)` | instance | Py.Micro: WorldEditBench.AddPush | measured | no |
+| `World.AddPush(in Push)` | instance | Py.Micro: WorldEditBench.AddPush | yes: Py.Vehicles.Tests: AllocationTests.AWarmWorldFrameAllocatesNothing via VehicleWorld.Store | no |
 | `World.AddSpan(in ModeSpan)` | instance | Py.Micro: WorldEditBench.AddPruneSpan | measured | no |
 | `World.MarkSpansDirty()` | instance | Py.Micro: SpanBench.ApplySpansWalk | measured | no |
 | `World.ApplySpans(long)` | wrapper -> WorldKernels.ApplySpans | Py.Micro: SpanBench.ApplySpansUnchanged; Py.Micro: SpanBench.ApplySpansWalk | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing | no |
@@ -718,127 +718,127 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `FrictionCurve.Evaluate(float)` | wrapper -> M.Lerp | Py.Vehicles.Bench: FrictionOp.Run | measured | no |
-| `FrictionCurve.MaximumGrip(float)` | instance | MISSING | unknown | no |
+| `FrictionCurve.Evaluate(float)` | wrapper -> M.Lerp | Py.Vehicles.Bench: FrictionOp.Run | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing via FrictionCurve.MaximumGrip | no |
+| `FrictionCurve.MaximumGrip(float)` | instance | Py.Vehicles.Bench: GripOp.Run | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing | no |
 
 ### IImpulseSink (`src/Py.Vehicles/VehicleBatch.cs`)
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `IImpulseSink.ApplyImpulse(int, V3, V3)` | interface | not counted | unknown | no |
+| `IImpulseSink.ApplyImpulse(int, V3, V3)` | interface | not counted | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing via VehicleBatch.ApplyReactions | no |
 
 ### IWheelGround (`src/Py.Vehicles/VehicleData.cs`)
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `IWheelGround.CastWheel(in WheelCast, out WheelGroundHit)` | interface | not counted | yes: Py.Vehicles.Tests: DeterminismTests.AWarmStepAllocatesNothing via VehicleBatch.Step | no |
+| `IWheelGround.CastWheel(in WheelCast, out WheelGroundHit)` | interface | not counted | yes: Py.Vehicles.Tests: AllocationTests.AWarmWorldFrameAllocatesNothing via VehicleWorld.Step | no |
 
 ### SolidCastCollector (`src/Py.Vehicles/VehicleWorld.cs`)
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `SolidCastCollector.Add(in CastHit)` | wrapper -> VehicleWorld.IsSolid | MISSING | unknown | no |
+| `SolidCastCollector.Add(in CastHit)` | wrapper -> VehicleWorld.IsSolid | Py.Vehicles.Bench: CastCollectOp.Run | yes: Py.Vehicles.Tests: AllocationTests.AWarmWorldFrameAllocatesNothing | no |
 
 ### SolidRayCollector (`src/Py.Vehicles/VehicleWorld.cs`)
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `SolidRayCollector.Add(in RayHit)` | wrapper -> VehicleWorld.IsSolid | MISSING | unknown | no |
+| `SolidRayCollector.Add(in RayHit)` | wrapper -> VehicleWorld.IsSolid | Py.Vehicles.Bench: RayCollectOp.Run | yes: Py.Vehicles.Tests: AllocationTests.AWarmWorldFrameAllocatesNothing | no |
 
 ### VehicleBatch (`src/Py.Vehicles/VehicleBatch.cs`)
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
 | `VehicleBatch.Step<TGround>(ReadOnlySpan<VehicleSpec>, Span<VehicleState>, ReadOnlySpan<VehicleInput>, Span<VehicleBody>, int, Span<WheelState>, ReadOnlySpan<WheelSpec>, Span<WheelContact>, Span<VehicleTelemetry>, ReadOnlySpan<float>, ref TGround, V3, float, int, int)` | kernel | Py.Vehicles.Bench: Program.Measure; Py.Vehicles.Bench: Program.MedianFrame | yes: Py.Vehicles.Tests: DeterminismTests.AWarmStepAllocatesNothing | via VehicleSimulation.SolveLanes |
-| `VehicleBatch.ApplyReactions<TSink>(ReadOnlySpan<WheelContact>, ref TSink)` | kernel | Py.Vehicles.Bench: ReactionOp.Run | measured | no |
+| `VehicleBatch.ApplyReactions<TSink>(ReadOnlySpan<WheelContact>, ref TSink)` | kernel | Py.Vehicles.Bench: ReactionOp.Run | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing | no |
 
 ### VehicleBody (`src/Py.Vehicles/VehicleBody.cs`)
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `VehicleBody.PointVelocity(V3, V3)` | wrapper -> M.Cross | MISSING | yes: Py.Vehicles.Tests: DeterminismTests.AWarmStepAllocatesNothing via VehicleBatch.Step | no |
-| `VehicleBody.MultiplyInverseInertia(V3)` | instance | MISSING | yes: Py.Vehicles.Tests: DeterminismTests.AWarmStepAllocatesNothing via VehicleBatch.Step | no |
-| `VehicleBody.MultiplyInverseInertia(Q, V3)` | wrapper -> VehicleMath.InverseRotate | MISSING | yes: Py.Vehicles.Tests: DeterminismTests.AWarmStepAllocatesNothing via VehicleBatch.Step | no |
-| `VehicleBody.ApplyLinearImpulse(V3)` | instance | MISSING | yes: Py.Vehicles.Tests: DeterminismTests.AWarmStepAllocatesNothing via VehicleBatch.Step | no |
-| `VehicleBody.ApplyAngularImpulse(V3)` | instance | MISSING | yes: Py.Vehicles.Tests: DeterminismTests.AWarmStepAllocatesNothing via VehicleBatch.Step | no |
-| `VehicleBody.ApplyAngularImpulse(Q, V3)` | instance | MISSING | yes: Py.Vehicles.Tests: DeterminismTests.AWarmStepAllocatesNothing via VehicleBatch.Step | no |
-| `VehicleBody.ApplyImpulse(V3, V3, V3)` | wrapper -> M.Cross | Py.Vehicles.Bench: ImpulseOp.Run | yes: Py.Vehicles.Tests: DeterminismTests.AWarmStepAllocatesNothing via VehicleBatch.Step | no |
-| `VehicleBody.EffectiveMass(V3, V3, V3)` | instance | Py.Vehicles.Bench: MassOp.Run | measured | no |
-| `VehicleBody.EffectiveMass(Q, V3, V3, V3)` | wrapper -> M.Cross | MISSING | yes: Py.Vehicles.Tests: DeterminismTests.AWarmStepAllocatesNothing via VehicleBatch.Step | no |
-| `VehicleBody.Load(in Pose, in Motion)` | kernel | MISSING | unknown | no |
-| `VehicleBody.Store(ref Motion)` | wrapper -> M.Conjugate | MISSING | unknown | no |
-| `VehicleBody.FromBox(V3, Q, float, V3, V3)` | kernel | MISSING | unknown | no |
+| `VehicleBody.PointVelocity(V3, V3)` | wrapper -> M.Cross | Py.Vehicles.Bench: BodyVelocityOp.Run | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing | no |
+| `VehicleBody.MultiplyInverseInertia(V3)` | instance | Py.Vehicles.Bench: InertiaOp.Run | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing | no |
+| `VehicleBody.MultiplyInverseInertia(Q, V3)` | wrapper -> VehicleMath.InverseRotate | Py.Vehicles.Bench: InertiaFrameOp.Run | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing via VehicleBody.MultiplyInverseInertia | no |
+| `VehicleBody.ApplyLinearImpulse(V3)` | instance | Py.Vehicles.Bench: LinearImpulseOp.Run | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing | no |
+| `VehicleBody.ApplyAngularImpulse(V3)` | instance | Py.Vehicles.Bench: AngularImpulseOp.Run | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing | no |
+| `VehicleBody.ApplyAngularImpulse(Q, V3)` | instance | Py.Vehicles.Bench: AngularFrameOp.Run | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing | no |
+| `VehicleBody.ApplyImpulse(V3, V3, V3)` | wrapper -> M.Cross | Py.Vehicles.Bench: ImpulseOp.Run | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing | no |
+| `VehicleBody.EffectiveMass(V3, V3, V3)` | instance | Py.Vehicles.Bench: MassOp.Run | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing | no |
+| `VehicleBody.EffectiveMass(Q, V3, V3, V3)` | wrapper -> M.Cross | Py.Vehicles.Bench: MassFrameOp.Run | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing via VehicleBody.EffectiveMass | no |
+| `VehicleBody.Load(in Pose, in Motion)` | kernel | Py.Vehicles.Bench: BodyLoadOp.Run | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing | no |
+| `VehicleBody.Store(ref Motion)` | wrapper -> M.Conjugate | Py.Vehicles.Bench: BodyStoreOp.Run | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing | no |
+| `VehicleBody.FromBox(V3, Q, float, V3, V3)` | kernel | Py.Vehicles.Bench: FromBoxOp.Run | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing | no |
 
 ### VehicleDigest (`src/Py.Vehicles/VehicleBatch.cs`)
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `VehicleDigest.Mix(ulong, uint)` | kernel | MISSING | unknown | no |
-| `VehicleDigest.Mix(ulong, float)` | kernel | MISSING | unknown | no |
-| `VehicleDigest.Mix(ulong, V3)` | kernel | MISSING | unknown | no |
-| `VehicleDigest.Mix(ulong, Q)` | kernel | MISSING | unknown | no |
-| `VehicleDigest.Mix(ulong, in VehicleBody)` | kernel | MISSING | unknown | no |
-| `VehicleDigest.Mix(ulong, in VehicleState)` | kernel | MISSING | unknown | no |
-| `VehicleDigest.Mix(ulong, in WheelState)` | kernel | MISSING | unknown | no |
-| `VehicleDigest.Finish(ulong)` | kernel | MISSING | unknown | no |
-| `VehicleDigest.Of(ReadOnlySpan<VehicleBody>, ReadOnlySpan<VehicleState>, ReadOnlySpan<WheelState>)` | kernel | Py.Vehicles.Bench: DigestOp.Run | measured | no |
+| `VehicleDigest.Mix(ulong, uint)` | kernel | Py.Vehicles.Bench: MixUintOp.Run | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing | no |
+| `VehicleDigest.Mix(ulong, float)` | kernel | Py.Vehicles.Bench: MixFloatOp.Run | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing | no |
+| `VehicleDigest.Mix(ulong, V3)` | kernel | Py.Vehicles.Bench: MixV3Op.Run | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing | no |
+| `VehicleDigest.Mix(ulong, Q)` | kernel | Py.Vehicles.Bench: MixQOp.Run | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing | no |
+| `VehicleDigest.Mix(ulong, in VehicleBody)` | kernel | Py.Vehicles.Bench: MixBodyOp.Run | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing | no |
+| `VehicleDigest.Mix(ulong, in VehicleState)` | kernel | Py.Vehicles.Bench: MixStateOp.Run | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing | no |
+| `VehicleDigest.Mix(ulong, in WheelState)` | kernel | Py.Vehicles.Bench: MixWheelOp.Run | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing | no |
+| `VehicleDigest.Finish(ulong)` | kernel | Py.Vehicles.Bench: FinishOp.Run | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing via VehicleDigest.Of | no |
+| `VehicleDigest.Of(ReadOnlySpan<VehicleBody>, ReadOnlySpan<VehicleState>, ReadOnlySpan<WheelState>)` | kernel | Py.Vehicles.Bench: DigestOp.Run | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing | no |
 
 ### VehicleMath (`src/Py.Vehicles/VehicleMath.cs`)
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `VehicleMath.Rotate(Q, V3)` | kernel | Py.Vehicles.Bench: Program.Measure; Py.Vehicles.Bench: Program.MedianFrame | yes: Py.Vehicles.Tests: DeterminismTests.AWarmStepAllocatesNothing via VehicleBatch.Step | no |
-| `VehicleMath.InverseRotate(Q, V3)` | kernel | MISSING | yes: Py.Vehicles.Tests: DeterminismTests.AWarmStepAllocatesNothing via VehicleBatch.Step | no |
-| `VehicleMath.AroundY(float)` | kernel | MISSING | unknown | no |
-| `VehicleMath.TurnY(Q, float)` | kernel | MISSING | yes: Py.Vehicles.Tests: DeterminismTests.AWarmStepAllocatesNothing via VehicleBatch.Step | no |
-| `VehicleMath.Basis(Q, out V3, out V3, out V3)` | kernel | MISSING | yes: Py.Vehicles.Tests: DeterminismTests.AWarmStepAllocatesNothing via VehicleBatch.Step | no |
-| `VehicleMath.StepTowards(float, float, float)` | kernel | MISSING | yes: Py.Vehicles.Tests: DeterminismTests.AWarmStepAllocatesNothing via VehicleBatch.Step | no |
+| `VehicleMath.Rotate(Q, V3)` | kernel | Py.Vehicles.Bench: Program.Measure; Py.Vehicles.Bench: Program.MedianFrame | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing via VehicleBody.MultiplyInverseInertia | no |
+| `VehicleMath.InverseRotate(Q, V3)` | kernel | Py.Vehicles.Bench: InverseRotateOp.Run | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing | no |
+| `VehicleMath.AroundY(float)` | kernel | Py.Vehicles.Bench: AroundOp.Run | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing | no |
+| `VehicleMath.TurnY(Q, float)` | kernel | Py.Vehicles.Bench: TurnOp.Run | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing | no |
+| `VehicleMath.Basis(Q, out V3, out V3, out V3)` | kernel | Py.Vehicles.Bench: BasisOp.Run | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing | no |
+| `VehicleMath.StepTowards(float, float, float)` | kernel | Py.Vehicles.Bench: TowardsOp.Run | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing | no |
 
 ### VehiclePresets (`src/Py.Vehicles/VehiclePresets.cs`)
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `VehiclePresets.WriteCarTable(Span<float>, int)` | kernel | MISSING | unknown | no |
-| `VehiclePresets.Car(int, int)` | kernel | MISSING | unknown | no |
-| `VehiclePresets.WriteCarWheels(Span<WheelSpec>, int, bool, bool)` | kernel | MISSING | unknown | no |
-| `VehiclePresets.CarBody(V3, Q)` | kernel | MISSING | unknown | no |
+| `VehiclePresets.WriteCarTable(Span<float>, int)` | kernel | Py.Vehicles.Bench: TableOp.Run | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing | no |
+| `VehiclePresets.Car(int, int)` | kernel | Py.Vehicles.Bench: CarOp.Run | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing | no |
+| `VehiclePresets.WriteCarWheels(Span<WheelSpec>, int, bool, bool)` | kernel | Py.Vehicles.Bench: CarWheelsOp.Run | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing | no |
+| `VehiclePresets.CarBody(V3, Q)` | kernel | Py.Vehicles.Bench: CarBodyOp.Run | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing | no |
 
 ### VehicleSimulation (`src/Py.Vehicles/VehicleSimulation.cs`)
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `VehicleSimulation.Step<TGround>(ref VehicleBody, int, ref VehicleState, in VehicleSpec, in VehicleInput, Span<WheelState>, ReadOnlySpan<WheelSpec>, Span<WheelContact>, ReadOnlySpan<float>, ref TGround, V3, float)` | kernel | Py.Vehicles.Bench: StepOp.Run | yes: Py.Vehicles.Tests: DeterminismTests.AWarmStepAllocatesNothing via VehicleBatch.Step | via VehicleSimulation.SolveLanes |
-| `VehicleSimulation.SampleCurve(ReadOnlySpan<float>, int, int, float)` | kernel | Py.Vehicles.Bench: CurveOp.Run | yes: Py.Vehicles.Tests: DeterminismTests.AWarmStepAllocatesNothing via VehicleBatch.Step | no |
-| `VehicleSimulation.ShiftInto(ref VehicleState, in VehicleSpec, int, ReadOnlySpan<float>, ref VehicleTelemetry)` | kernel | Py.Vehicles.Bench: ShiftOp.Run | yes: Py.Vehicles.Tests: DeterminismTests.AWarmStepAllocatesNothing via VehicleBatch.Step | no |
-| `VehicleSimulation.WheelPose(in VehicleBody, in WheelSpec, in WheelState, out V3, out Q)` | kernel | Py.Vehicles.Bench: PoseOp.Run | measured | no |
+| `VehicleSimulation.Step<TGround>(ref VehicleBody, int, ref VehicleState, in VehicleSpec, in VehicleInput, Span<WheelState>, ReadOnlySpan<WheelSpec>, Span<WheelContact>, ReadOnlySpan<float>, ref TGround, V3, float)` | kernel | Py.Vehicles.Bench: StepOp.Run | yes: Py.Vehicles.Tests: AllocationTests.AWarmWorldFrameAllocatesNothing via VehicleWorld.Step | via VehicleSimulation.SolveLanes |
+| `VehicleSimulation.SampleCurve(ReadOnlySpan<float>, int, int, float)` | kernel | Py.Vehicles.Bench: CurveOp.Run | yes: Py.Vehicles.Tests: AllocationTests.AWarmWorldFrameAllocatesNothing via VehicleWorld.Step | no |
+| `VehicleSimulation.ShiftInto(ref VehicleState, in VehicleSpec, int, ReadOnlySpan<float>, ref VehicleTelemetry)` | kernel | Py.Vehicles.Bench: ShiftOp.Run | yes: Py.Vehicles.Tests: AllocationTests.AWarmWorldFrameAllocatesNothing via VehicleWorld.Step | no |
+| `VehicleSimulation.WheelPose(in VehicleBody, in WheelSpec, in WheelState, out V3, out Q)` | kernel | Py.Vehicles.Bench: PoseOp.Run | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing | no |
 
 ### VehicleSpec (`src/Py.Vehicles/VehicleData.cs`)
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `VehicleSpec.VirtualScaleForLength(float)` | kernel | MISSING | unknown | no |
+| `VehicleSpec.VirtualScaleForLength(float)` | kernel | Py.Vehicles.Bench: ScaleOp.Run | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing | no |
 
 ### VehicleWorld (`src/Py.Vehicles/VehicleWorld.cs`)
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `VehicleWorld.IsSolid(CollisionResponse)` | kernel | MISSING | unknown | no |
-| `VehicleWorld.PointVelocity(in World, int, V3)` | kernel | MISSING | unknown | no |
-| `VehicleWorld.Load(in World, ReadOnlySpan<int>, Span<VehicleBody>, int, int)` | kernel | MISSING | unknown | no |
-| `VehicleWorld.Store(ref World, ReadOnlySpan<int>, ReadOnlySpan<VehicleBody>, ReadOnlySpan<VehicleSpec>, ReadOnlySpan<VehicleTelemetry>, int, int)` | kernel | Py.Vehicles.Bench: Program.MeasureWorld | measured | no |
-| `VehicleWorld.Step(in World, ReadOnlySpan<int>, Span<VehicleBody>, ReadOnlySpan<VehicleSpec>, Span<VehicleState>, ReadOnlySpan<VehicleInput>, Span<WheelState>, ReadOnlySpan<WheelSpec>, Span<WheelContact>, Span<VehicleTelemetry>, ReadOnlySpan<float>, float, int, int)` | kernel | MISSING | unknown | via VehicleSimulation.SolveLanes |
-| `VehicleWorld.Step(in World, ReadOnlySpan<int>, Span<VehicleBody>, ReadOnlySpan<VehicleSpec>, Span<VehicleState>, ReadOnlySpan<VehicleInput>, Span<WheelState>, ReadOnlySpan<WheelSpec>, Span<WheelContact>, Span<VehicleTelemetry>, ReadOnlySpan<float>, ReadOnlySpan<float>, float, int, int)` | kernel | Py.Vehicles.Bench: Program.MeasureWorld | measured | via VehicleSimulation.SolveLanes |
-| `VehicleWorld.ApplyReactions(ref World, ReadOnlySpan<WheelContact>)` | kernel | Py.Vehicles.Bench: Program.MeasureWorld | measured | no |
+| `VehicleWorld.IsSolid(CollisionResponse)` | kernel | Py.Vehicles.Bench: SolidOp.Run | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing | no |
+| `VehicleWorld.PointVelocity(in World, int, V3)` | kernel | Py.Vehicles.Bench: WorldVelocityOp.Run | yes: Py.Vehicles.Tests: AllocationTests.AWarmWorldFrameAllocatesNothing | no |
+| `VehicleWorld.Load(in World, ReadOnlySpan<int>, Span<VehicleBody>, int, int)` | kernel | Py.Vehicles.Bench: WorldLoadOp.Run | yes: Py.Vehicles.Tests: AllocationTests.AWarmWorldFrameAllocatesNothing via VehicleWorld.Step | no |
+| `VehicleWorld.Store(ref World, ReadOnlySpan<int>, ReadOnlySpan<VehicleBody>, ReadOnlySpan<VehicleSpec>, ReadOnlySpan<VehicleTelemetry>, int, int)` | kernel | Py.Vehicles.Bench: Program.MeasureWorld | yes: Py.Vehicles.Tests: AllocationTests.AWarmWorldFrameAllocatesNothing | no |
+| `VehicleWorld.Step(in World, ReadOnlySpan<int>, Span<VehicleBody>, ReadOnlySpan<VehicleSpec>, Span<VehicleState>, ReadOnlySpan<VehicleInput>, Span<WheelState>, ReadOnlySpan<WheelSpec>, Span<WheelContact>, Span<VehicleTelemetry>, ReadOnlySpan<float>, float, int, int)` | kernel | Py.Vehicles.Bench: WorldStepOp.Run | yes: Py.Vehicles.Tests: AllocationTests.AWarmWorldFrameAllocatesNothing | via VehicleSimulation.SolveLanes |
+| `VehicleWorld.Step(in World, ReadOnlySpan<int>, Span<VehicleBody>, ReadOnlySpan<VehicleSpec>, Span<VehicleState>, ReadOnlySpan<VehicleInput>, Span<WheelState>, ReadOnlySpan<WheelSpec>, Span<WheelContact>, Span<VehicleTelemetry>, ReadOnlySpan<float>, ReadOnlySpan<float>, float, int, int)` | kernel | Py.Vehicles.Bench: Program.MeasureWorld | yes: Py.Vehicles.Tests: AllocationTests.AWarmWorldFrameAllocatesNothing via VehicleWorld.Step | via VehicleSimulation.SolveLanes |
+| `VehicleWorld.ApplyReactions(ref World, ReadOnlySpan<WheelContact>)` | kernel | Py.Vehicles.Bench: Program.MeasureWorld | yes: Py.Vehicles.Tests: AllocationTests.AWarmWorldFrameAllocatesNothing | no |
 
 ### WheelShapes (`src/Py.Vehicles/VehicleWorld.cs`)
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `WheelShapes.AddWheel(ref ShapeStore, float, float, int, float)` | kernel | MISSING | unknown | no |
-| `WheelShapes.AddRoundWheel(ref ShapeStore, float)` | kernel | MISSING | unknown | no |
+| `WheelShapes.AddWheel(ref ShapeStore, float, float, int, float)` | kernel | Py.Vehicles.Bench: AddWheelOp.Run | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing | no |
+| `WheelShapes.AddRoundWheel(ref ShapeStore, float)` | kernel | Py.Vehicles.Bench: AddRoundOp.Run | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing | no |
 
 ### WorldGround (`src/Py.Vehicles/VehicleWorld.cs`)
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `WorldGround.CastWheel(in WheelCast, out WheelGroundHit)` | wrapper -> VehicleWorld.PointVelocity | MISSING | unknown | no |
+| `WorldGround.CastWheel(in WheelCast, out WheelGroundHit)` | wrapper -> VehicleWorld.PointVelocity | Py.Vehicles.Bench: GroundCastOp.Run | yes: Py.Vehicles.Tests: AllocationTests.AWarmWorldFrameAllocatesNothing | no |
