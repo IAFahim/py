@@ -1,0 +1,263 @@
+using System;
+using System.Runtime.InteropServices;
+using System.Threading;
+
+namespace Py
+{
+    [StructLayout(LayoutKind.Explicit, Size = 128)]
+    public struct SpinBarrier
+    {
+        [FieldOffset(0)] public int Count;
+        [FieldOffset(4)] public int Total;
+        [FieldOffset(64)] public int Generation;
+        [FieldOffset(68)] public int Sleepers;
+
+        static readonly object Sleep = new object();
+
+        public static unsafe void Wait(SpinBarrier* b)
+        {
+            int gen = Volatile.Read(ref b->Generation);
+            if (Interlocked.Decrement(ref b->Count) == 0)
+            {
+                b->Count = b->Total;
+                Interlocked.Increment(ref b->Generation);
+                if (Volatile.Read(ref b->Sleepers) > 0)
+                {
+                    lock (Sleep) Monitor.PulseAll(Sleep);
+                }
+                return;
+            }
+            for (int spins = 0; spins < 160; spins++)
+            {
+                if (Volatile.Read(ref b->Generation) != gen) return;
+                if (spins < 64) Thread.SpinWait(16);
+                else Thread.Yield();
+            }
+            Interlocked.Increment(ref b->Sleepers);
+            lock (Sleep)
+            {
+                while (Volatile.Read(ref b->Generation) == gen) Monitor.Wait(Sleep);
+            }
+            Interlocked.Decrement(ref b->Sleepers);
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential, Size = 128)]
+    public struct WorkerScratch : IDisposable
+    {
+        public Buf<ulong> Keys;
+        public Buf<int> Candidates;
+        public Buf<Manifold> Manifolds;
+        public Buf<PairInfo> Infos;
+        public Buf<V3> Scratch;
+        public int Points;
+        public bool Wake;
+
+        public void Dispose()
+        {
+            Keys.Dispose();
+            Candidates.Dispose();
+            Manifolds.Dispose();
+            Infos.Dispose();
+            Scratch.Dispose();
+        }
+    }
+
+    public static class StepPhase
+    {
+        public const int Done = 0;
+        public const int Bounds = 1;
+        public const int Pairs = 2;
+        public const int Narrow = 3;
+        public const int Prepare = 4;
+        public const int Gravity = 5;
+        public const int Integrate = 6;
+        public const int WarmStart = 7;
+        public const int Solve = 8;
+        public const int Relax = 9;
+        public const int WriteBack = 10;
+    }
+
+    public unsafe struct StepShared
+    {
+        public SpinBarrier Barrier;
+        public int Phase;
+        public int Workers;
+        public WorkerScratch* Scratch;
+        public int Count;
+        public Body* Bodies;
+        public Shape* Shapes;
+        public Aabb* Bounds;
+        public Motion* Motions;
+        public PairJob Pairs;
+        public NarrowJob Narrow;
+        public PrepareJob Prepare;
+        public SolverBody* SolverBodies;
+        public BodyState* States;
+        public V3 Gravity;
+        public float H;
+        public ContactBlock* Blocks;
+        public int* ColorStart;
+        public int* ColorLanes;
+        public int ColorCount;
+        public int Tail;
+        public SoftParams Soft;
+        public bool Simd;
+
+        public static void Run(StepShared* s, int phase, int id)
+        {
+            int w = s->Workers;
+            int lo = (int)((long)s->Count * id / w), hi = (int)((long)s->Count * (id + 1) / w);
+            ref var ws = ref s->Scratch[id];
+            switch (phase)
+            {
+                case StepPhase.Bounds:
+                    Broadphase.DynamicBounds(s->Bodies, s->Shapes, s->Bounds, lo, hi);
+                    break;
+                case StepPhase.Pairs:
+                    ws.Wake = StepKernels.Pairs(s->Pairs, lo, hi, ref ws.Keys, ref ws.Candidates);
+                    break;
+                case StepPhase.Narrow:
+                    ws.Manifolds.Clear();
+                    ws.Infos.Clear();
+                    StepKernels.Narrow(s->Narrow, lo, hi, ref ws.Manifolds, ref ws.Infos, ref ws.Scratch);
+                    break;
+                case StepPhase.Prepare:
+                    ws.Points = StepKernels.Prepare(s->Prepare, lo, hi);
+                    break;
+                case StepPhase.Gravity:
+                    StepKernels.Gravity(s->SolverBodies, s->States, s->Gravity, s->H, 1 + lo, 1 + hi);
+                    break;
+                case StepPhase.Integrate:
+                    StepKernels.Integrate(s->SolverBodies, s->States, s->H, 1 + lo, 1 + hi);
+                    break;
+                case StepPhase.WriteBack:
+                    StepKernels.WriteBack(s->Bodies, s->Motions, s->SolverBodies, s->States, 1 + lo, 1 + hi);
+                    break;
+                case StepPhase.WarmStart:
+                case StepPhase.Solve:
+                case StepPhase.Relax:
+                    Colors(s, phase, id, w);
+                    break;
+            }
+        }
+
+        static void Colors(StepShared* s, int phase, int id, int w)
+        {
+            var blocks = s->Blocks;
+            var st = s->States;
+            var start = s->ColorStart;
+            var lanes = s->ColorLanes;
+            bool bias = phase == StepPhase.Solve;
+            int tail = w > 1 ? s->Tail : 0;
+            for (int c = 0; c < tail; c++)
+            {
+                Color(s, phase, c, id, w, bias);
+                SpinBarrier.Wait(&s->Barrier);
+            }
+            if (id != 0) return;
+            for (int c = tail; c < s->ColorCount; c++) Color(s, phase, c, 0, 1, bias);
+            if (phase == StepPhase.WarmStart) ContactSolver.WarmStartLanes(blocks + start[World.MaxColors], 0, lanes[World.MaxColors], st);
+            else ContactSolver.SolveLanes(blocks + start[World.MaxColors], 0, lanes[World.MaxColors], st, s->Soft, bias);
+        }
+
+        static void Color(StepShared* s, int phase, int c, int id, int w, bool bias)
+        {
+            var blocks = s->Blocks;
+            var st = s->States;
+            var start = s->ColorStart;
+#if NET
+            if (s->Simd)
+            {
+                int b0 = start[c], nb = start[c + 1] - b0;
+                int bl = b0 + (int)((long)nb * id / w), bh = b0 + (int)((long)nb * (id + 1) / w);
+                if (phase == StepPhase.WarmStart) ContactSolver.WarmStartBlocks(blocks, bl, bh, st);
+                else ContactSolver.SolveBlocks(blocks, bl, bh, st, s->Soft, bias);
+                return;
+            }
+#endif
+            int nl = s->ColorLanes[c];
+            int ll = (int)((long)nl * id / w), lh = (int)((long)nl * (id + 1) / w);
+            if (phase == StepPhase.WarmStart) ContactSolver.WarmStartLanes(blocks + start[c], ll, lh, st);
+            else ContactSolver.SolveLanes(blocks + start[c], ll, lh, st, s->Soft, bias);
+        }
+    }
+
+    static unsafe class StepPool
+    {
+        static readonly object Gate = new object();
+        static Thread[] threads = new Thread[0];
+        static SemaphoreSlim[] signals = new SemaphoreSlim[0];
+        static StepShared* current;
+
+        public static void Begin(StepShared* s, int workers)
+        {
+            Monitor.Enter(Gate);
+            if (threads.Length < workers - 1) Grow(workers - 1);
+            s->Barrier.Count = workers;
+            s->Barrier.Total = workers;
+            current = s;
+            for (int t = 0; t < workers - 1; t++) signals[t].Release();
+        }
+
+        public static void End(StepShared* s)
+        {
+            s->Phase = StepPhase.Done;
+            SpinBarrier.Wait(&s->Barrier);
+            SpinBarrier.Wait(&s->Barrier);
+            current = null;
+            Monitor.Exit(Gate);
+        }
+
+        public static void Phase(StepShared* s, int phase)
+        {
+            s->Phase = phase;
+            if (s->Workers > 1) SpinBarrier.Wait(&s->Barrier);
+            StepShared.Run(s, phase, 0);
+            if (s->Workers > 1) SpinBarrier.Wait(&s->Barrier);
+        }
+
+        static void Grow(int count)
+        {
+            var t = new Thread[count];
+            var sg = new SemaphoreSlim[count];
+            for (int i = 0; i < threads.Length; i++)
+            {
+                t[i] = threads[i];
+                sg[i] = signals[i];
+            }
+            for (int i = threads.Length; i < count; i++)
+            {
+                sg[i] = new SemaphoreSlim(0);
+                int id = i + 1;
+                var signal = sg[i];
+                t[i] = new Thread(() => Loop(signal, id)) { IsBackground = true, Name = "py step " + id };
+            }
+            int old = threads.Length;
+            threads = t;
+            signals = sg;
+            for (int i = old; i < count; i++) t[i].Start();
+        }
+
+        static void Loop(SemaphoreSlim signal, int id)
+        {
+            while (true)
+            {
+                signal.Wait();
+                var s = current;
+                while (true)
+                {
+                    SpinBarrier.Wait(&s->Barrier);
+                    int phase = s->Phase;
+                    if (phase == StepPhase.Done)
+                    {
+                        SpinBarrier.Wait(&s->Barrier);
+                        break;
+                    }
+                    StepShared.Run(s, phase, id);
+                    SpinBarrier.Wait(&s->Barrier);
+                }
+            }
+        }
+    }
+}

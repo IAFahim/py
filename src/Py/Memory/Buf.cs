@@ -49,6 +49,14 @@ namespace Py
             Length = length;
         }
 
+        public void AddRange(T* items, int count)
+        {
+            if (count <= 0) return;
+            if (Length + count > Capacity) Reserve(Length + count);
+            Buffer.MemoryCopy(items, Ptr + Length, (long)(Capacity - Length) * sizeof(T), (long)count * sizeof(T));
+            Length += count;
+        }
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public int Add(in T value)
         {

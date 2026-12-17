@@ -172,6 +172,7 @@ namespace Py
         {
             ref var b = ref Bodies.Ptr[id];
             if (!b.IsAlive) return;
+            WakeAround(id);
             if (b.IsDynamic) dynamicVersion++;
             else staticVersion++;
             b = default;
@@ -184,6 +185,7 @@ namespace Py
 
         public void SetStaticPose(int id, Pose pose)
         {
+            WakeAround(id);
             Bodies.Ptr[id].Pose = pose;
             staticVersion++;
         }
@@ -227,34 +229,61 @@ namespace Py
 
         public void UpdateBroadphase()
         {
+            UpdateStaticBroadphase();
+            UpdateBounds(0, Bodies.Length);
+            FinishBroadphase();
+        }
+
+        public void UpdateStaticBroadphase()
+        {
+            if (builtStaticVersion == staticVersion) return;
             int n = Bodies.Length;
             var bodies = Bodies.Ptr;
-            if (builtStaticVersion != staticVersion)
-            {
-                StaticIds.Clear();
-                scratchAabb.Clear();
-                for (int i = 0; i < n; i++)
-                {
-                    if (!bodies[i].IsAlive || bodies[i].IsDynamic) continue;
-                    var bb = Aabb.Transform(bodies[i].Pose, Shapes[bodies[i].Shape].LocalBounds);
-                    Bounds.Ptr[i] = bb;
-                    StaticIds.Add(i);
-                    scratchAabb.Add(bb);
-                }
-                StaticTree.Build(scratchAabb.Ptr, StaticIds.Ptr, StaticIds.Length);
-                builtStaticVersion = staticVersion;
-            }
-            DynamicIds.Clear();
+            StaticIds.Clear();
             scratchAabb.Clear();
             for (int i = 0; i < n; i++)
             {
-                if (!bodies[i].IsAlive || !bodies[i].IsDynamic) continue;
+                if (!bodies[i].IsAlive || bodies[i].IsDynamic) continue;
                 var bb = Aabb.Transform(bodies[i].Pose, Shapes[bodies[i].Shape].LocalBounds);
                 Bounds.Ptr[i] = bb;
-                DynamicIds.Add(i);
+                StaticIds.Add(i);
                 scratchAabb.Add(bb);
             }
-            DynamicTree.Build(scratchAabb.Ptr, DynamicIds.Ptr, DynamicIds.Length);
+            StaticTree.Build(scratchAabb.Ptr, StaticIds.Ptr, StaticIds.Length);
+            builtStaticVersion = staticVersion;
+        }
+
+        public readonly void UpdateBounds(int start, int end) => Broadphase.DynamicBounds(Bodies.Ptr, Shapes.Shapes.Ptr, Bounds.Ptr, start, end);
+
+        public void FinishBroadphase()
+        {
+            if (builtDynamicVersion != dynamicVersion)
+            {
+                RebuildDynamicTree();
+                return;
+            }
+            DynamicTree.Refit(Bounds.Ptr);
+            if (DynamicTree.Cost > DynamicTree.BuiltCost * RebuildRatio + 1e-3f) RebuildDynamicTree();
+        }
+
+        public void RebuildBroadphase()
+        {
+            builtStaticVersion = staticVersion - 1;
+            UpdateStaticBroadphase();
+            UpdateBounds(0, Bodies.Length);
+            RebuildDynamicTree();
+        }
+
+        const float RebuildRatio = 1.2f;
+
+        void RebuildDynamicTree()
+        {
+            int n = Bodies.Length;
+            var bodies = Bodies.Ptr;
+            DynamicIds.Clear();
+            for (int i = 0; i < n; i++)
+                if ((bodies[i].Flags & (BodyFlags.Alive | BodyFlags.Dynamic)) == (BodyFlags.Alive | BodyFlags.Dynamic)) DynamicIds.Add(i);
+            DynamicTree.BuildIndexed(Bounds.Ptr, DynamicIds.Ptr, DynamicIds.Length);
             builtDynamicVersion = dynamicVersion;
         }
 

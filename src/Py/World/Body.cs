@@ -46,6 +46,8 @@ namespace Py
         public float GravityFactor;
         public float AngularExpansion;
         public float MaxLinearSpeed;
+        public int SleepTicks;
+        public int SleepIsland;
 
         public static Motion Kinematic => new Motion
         {

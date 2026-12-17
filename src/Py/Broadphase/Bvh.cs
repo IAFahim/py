@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 
 namespace Py
 {
@@ -6,6 +7,8 @@ namespace Py
     {
         public Buf<TreeNode> Nodes;
         public Buf<int> Items;
+        public float BuiltCost;
+        public float Cost;
         Buf<Aabb> scratchBounds;
         Buf<V3> scratchCenters;
         Buf<int> stack;
@@ -30,16 +33,41 @@ namespace Py
 
         public void Build(Aabb* bounds, int* ids, int count)
         {
-            Nodes.Clear();
-            Items.Resize(count);
-            scratchBounds.Resize(count);
-            scratchCenters.Resize(count);
+            Prepare(count);
             for (int i = 0; i < count; i++)
             {
                 Items.Ptr[i] = ids[i];
                 scratchBounds.Ptr[i] = bounds[i];
                 scratchCenters.Ptr[i] = bounds[i].Center;
             }
+            BuildPrepared(count);
+        }
+
+        public void BuildIndexed(Aabb* boundsById, int* ids, int count)
+        {
+            Prepare(count);
+            for (int i = 0; i < count; i++)
+            {
+                int id = ids[i];
+                Items.Ptr[i] = id;
+                scratchBounds.Ptr[i] = boundsById[id];
+                scratchCenters.Ptr[i] = boundsById[id].Center;
+            }
+            BuildPrepared(count);
+        }
+
+        void Prepare(int count)
+        {
+            Nodes.Clear();
+            Items.Resize(count);
+            scratchBounds.Resize(count);
+            scratchCenters.Resize(count);
+        }
+
+        void BuildPrepared(int count)
+        {
+            BuiltCost = 0f;
+            Cost = 0f;
             if (count == 0) return;
             Nodes.Reserve(count * 2 + 1);
             Nodes.Add(default);
@@ -80,6 +108,51 @@ namespace Py
                 stack.Add(mid);
                 stack.Add(depth + 1);
             }
+            BuiltCost = Cost = InternalCost(Nodes.Ptr, Nodes.Length);
+        }
+
+        public void Refit(Aabb* bounds)
+        {
+            Cost = Refit(Nodes.Ptr, Nodes.Length, Items.Ptr, bounds);
+        }
+
+        [SkipLocalsInit]
+        public static float Refit(TreeNode* nodes, int count, int* items, Aabb* bounds)
+        {
+            float cost = 0f;
+            for (int i = count - 1; i >= 0; i--)
+            {
+                ref var n = ref nodes[i];
+                if (n.Count > 0)
+                {
+                    int* it = items + n.First;
+                    var lo = bounds[it[0]].min;
+                    var hi = bounds[it[0]].max;
+                    for (int k = 1; k < n.Count; k++)
+                    {
+                        ref var b = ref bounds[it[k]];
+                        lo = M.Min(lo, b.min);
+                        hi = M.Max(hi, b.max);
+                    }
+                    n.Bounds = new Aabb(lo, hi);
+                }
+                else
+                {
+                    ref var l = ref nodes[n.Left];
+                    ref var r = ref nodes[n.Right];
+                    n.Bounds = new Aabb(M.Min(l.Bounds.min, r.Bounds.min), M.Max(l.Bounds.max, r.Bounds.max));
+                    cost += n.Bounds.SurfaceArea;
+                }
+            }
+            return cost;
+        }
+
+        static float InternalCost(TreeNode* nodes, int count)
+        {
+            float cost = 0f;
+            for (int i = count - 1; i >= 0; i--)
+                if (nodes[i].Count == 0) cost += nodes[i].Bounds.SurfaceArea;
+            return cost;
         }
 
         int Split(int start, int end, Aabb cb)
