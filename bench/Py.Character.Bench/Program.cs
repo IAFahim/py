@@ -1,0 +1,245 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using Py;
+using Py.Character;
+
+namespace Py.Character.Bench;
+
+public static unsafe class Program
+{
+    const float Dt = 1f / 60f;
+
+    sealed class Bench : IDisposable
+    {
+        public World* W;
+        public CharacterSystem* Sys;
+        public CharacterContext* Contexts;
+        public int Workers;
+        public Buf<BasicInput> Inputs;
+        public BasicRules Rules;
+        public int Count;
+        public long Tick;
+        Thread[] threads = Array.Empty<Thread>();
+        Barrier? start, done;
+        volatile bool stop;
+
+        public Bench(int count, int workers)
+        {
+            Workers = workers;
+            Count = count;
+            W = (World*)NativeMemory.AllocZeroed((nuint)sizeof(World));
+            Sys = (CharacterSystem*)NativeMemory.AllocZeroed((nuint)sizeof(CharacterSystem));
+            Contexts = (CharacterContext*)NativeMemory.AllocZeroed((nuint)(sizeof(CharacterContext) * workers));
+            *W = World.Create(count + 4096);
+            *Sys = CharacterSystem.Create(count);
+            for (int i = 0; i < workers; i++) Contexts[i] = CharacterContext.Create(32, i);
+            Inputs = new Buf<BasicInput>(count);
+            Rules = BasicRules.Create(Inputs);
+            var p = StepParams.Default;
+            p.StepHandling = true;
+            p.MaxStepHeight = 0.5f;
+            Rules.Base.StepAndSlope = p;
+
+            int side = (int)MathF.Ceiling(MathF.Sqrt(count));
+            float spacing = 3f;
+            float span = side * spacing;
+            int floor = W->Shapes.AddBox(default, new V3(span * 0.5f + 20f, 0.5f, span * 0.5f + 20f), Q.Identity);
+            W->AddStatic(floor, new Pose(Q.Identity, new V3(0f, -0.5f, 0f)), Filter.Default);
+            float edge = span * 0.5f + 20f;
+            int wallX = W->Shapes.AddBox(default, new V3(0.5f, 3f, edge), Q.Identity);
+            int wallZ = W->Shapes.AddBox(default, new V3(edge, 3f, 0.5f), Q.Identity);
+            W->AddStatic(wallX, new Pose(Q.Identity, new V3(edge, 3f, 0f)), Filter.Default);
+            W->AddStatic(wallX, new Pose(Q.Identity, new V3(-edge, 3f, 0f)), Filter.Default);
+            W->AddStatic(wallZ, new Pose(Q.Identity, new V3(0f, 3f, edge)), Filter.Default);
+            W->AddStatic(wallZ, new Pose(Q.Identity, new V3(0f, 3f, -edge)), Filter.Default);
+            int step = W->Shapes.AddBox(default, new V3(0.6f, 0.15f, 0.6f), Q.Identity);
+            int ramp = W->Shapes.AddBox(default, new V3(1f, 0.3f, 1f), Q.Identity);
+            int pillar = W->Shapes.AddBox(default, new V3(0.25f, 1f, 0.25f), Q.Identity);
+            int crate = W->Shapes.AddBox(default, new V3(0.4f, 0.4f, 0.4f), Q.Identity);
+            int cells = side / 2;
+            for (int gx = 0; gx < cells; gx++)
+                for (int gz = 0; gz < cells; gz++)
+                {
+                    var c = new V3(-span * 0.5f + (gx + 0.5f) * spacing * 2f + 1.5f, 0f, -span * 0.5f + (gz + 0.5f) * spacing * 2f + 1.5f);
+                    switch ((gx * 7 + gz * 3) % 5)
+                    {
+                        case 0: W->AddStatic(step, new Pose(Q.Identity, c + new V3(0f, 0.15f, 0f)), Filter.Default); break;
+                        case 1: W->AddStatic(ramp, new Pose(M.Normalize(M.EulerXyz(new V3(0.35f, 0.5f, 0f))), c), Filter.Default); break;
+                        case 2: W->AddDynamic(crate, new Pose(Q.Identity, c + new V3(0f, 0.4f, 0f)), 2f, Filter.Default); break;
+                        case 3: W->AddStatic(pillar, new Pose(Q.Identity, c + new V3(0f, 1f, 0f)), Filter.Default); break;
+                    }
+                }
+            int capsule = W->Shapes.AddCapsule(new V3(0f, 0.5f, 0f), new V3(0f, 1.5f, 0f), 0.5f);
+            for (int i = 0; i < count; i++)
+            {
+                int x = i % side, z = i / side;
+                var pos = new V3(-span * 0.5f + x * spacing + 0.2f, 0.01f, -span * 0.5f + z * spacing + 0.2f);
+                Sys->Add(ref *W, capsule, new Pose(M.AxisAngle(V3.Up, i * 0.37f), pos), Filter.Default, CharacterProperties.Default);
+                Inputs.Add(default);
+            }
+            Rules.Inputs = Inputs;
+            W->UpdateBroadphase();
+            Sys->EnsureMaps(*W);
+
+            if (workers > 1)
+            {
+                start = new Barrier(workers);
+                done = new Barrier(workers);
+                threads = new Thread[workers - 1];
+                for (int t = 1; t < workers; t++)
+                {
+                    int id = t;
+                    threads[t - 1] = new Thread(() => WorkerLoop(id)) { IsBackground = true };
+                    threads[t - 1].Start();
+                }
+            }
+        }
+
+        static uint Mix(uint h)
+        {
+            h ^= h >> 16;
+            h *= 0x7feb352du;
+            h ^= h >> 15;
+            h *= 0x846ca68bu;
+            h ^= h >> 16;
+            return h;
+        }
+
+        void SetInputs()
+        {
+            uint phase = (uint)(Tick / 40);
+            for (int i = 0; i < Count; i++)
+            {
+                uint h = Mix((uint)i * 0x9e3779b9u ^ phase * 0x85ebca6bu);
+                float a = (h & 0xffff) * (M.Pi * 2f / 65536f);
+                M.SinCos(a, out float sn, out float cs);
+                float mag = ((h >> 16) & 3) == 0 ? 0f : 1f;
+                Inputs.Ptr[i].Move = new V3(sn * mag, 0f, cs * mag);
+                Inputs.Ptr[i].Jump = Tick % 40 == 0 && ((h >> 20) & 15) == 0;
+            }
+        }
+
+        void Range(int worker)
+        {
+            int per = (Count + Workers - 1) / Workers;
+            int s0 = worker * per, s1 = Math.Min(Count, s0 + per);
+            var rules = Rules;
+            for (int i = s0; i < s1; i++)
+            {
+                var s = Sys->StepFor(W, Sys, Contexts + worker, i, Dt);
+                CharacterUpdate.UpdateCharacter(ref rules, ref s);
+            }
+        }
+
+        void WorkerLoop(int id)
+        {
+            while (true)
+            {
+                start!.SignalAndWait();
+                if (stop) return;
+                Range(id);
+                done!.SignalAndWait();
+            }
+        }
+
+        public double CharacterMs, BroadphaseMs, OtherMs;
+
+        public void Step()
+        {
+            long t0 = Stopwatch.GetTimestamp();
+            SetInputs();
+            Sys->BeginTick(*W);
+            long t1 = Stopwatch.GetTimestamp();
+            if (Workers > 1)
+            {
+                start!.SignalAndWait();
+                Range(0);
+                done!.SignalAndWait();
+            }
+            else Range(0);
+            long t2 = Stopwatch.GetTimestamp();
+            Sys->ApplyDeferredOrdered(ref *W, Contexts, Workers);
+            Sys->WriteBack(ref *W);
+            for (int b = 0; b < W->Bodies.Length; b++)
+            {
+                ref var body = ref W->Bodies.Ptr[b];
+                if (!body.IsAlive || !body.IsDynamic || (body.Flags & (BodyFlags.Kinematic | BodyFlags.Character)) != 0) continue;
+                ref var m = ref W->Motions.Ptr[b];
+                m.Linear = new V3(m.Linear.x, 0f, m.Linear.z) * 0.98f;
+                body.Pose.pos += m.Linear * Dt;
+            }
+            long t3 = Stopwatch.GetTimestamp();
+            W->UpdateBroadphase();
+            long t4 = Stopwatch.GetTimestamp();
+            Tick++;
+            double f = 1000.0 / Stopwatch.Frequency;
+            OtherMs += ((t1 - t0) + (t3 - t2)) * f;
+            CharacterMs += (t2 - t1) * f;
+            BroadphaseMs += (t4 - t3) * f;
+        }
+
+        public void ResetTimers() => CharacterMs = BroadphaseMs = OtherMs = 0;
+
+        public (int grounded, float meanSpeed, int bad) Check()
+        {
+            int g = 0, bad = 0;
+            float speed = 0f;
+            for (int i = 0; i < Count; i++)
+            {
+                ref var b = ref Sys->States.Ptr[i];
+                if (b.IsGrounded) g++;
+                speed += M.Length(new V3(b.RelativeVelocity.x, 0f, b.RelativeVelocity.z));
+                var p = b.Pose.pos;
+                if (float.IsNaN(p.x + p.y + p.z) || p.y < -0.05f || p.y > 6f) bad++;
+            }
+            return (g, speed / Count, bad);
+        }
+
+        public void Dispose()
+        {
+            if (Workers > 1)
+            {
+                stop = true;
+                start!.SignalAndWait();
+                foreach (var t in threads) t.Join();
+            }
+            for (int i = 0; i < Workers; i++) Contexts[i].Dispose();
+            Inputs.Dispose();
+            Sys->Dispose();
+            W->Dispose();
+            NativeMemory.Free(Contexts);
+            NativeMemory.Free(Sys);
+            NativeMemory.Free(W);
+        }
+    }
+
+    public static int Main(string[] args)
+    {
+        int count = args.Length > 0 ? int.Parse(args[0]) : 100_000;
+        int frames = args.Length > 1 ? int.Parse(args[1]) : 120;
+        int maxWorkers = Environment.ProcessorCount;
+        Console.WriteLine($"py character bench: {count} characters, {frames} frames, {maxWorkers} cores, {RuntimeInformation.FrameworkDescription}, {RuntimeInformation.ProcessArchitecture}");
+        int exit = 0;
+        foreach (int workers in new[] { 1, maxWorkers })
+        {
+            using var b = new Bench(count, workers);
+            for (int i = 0; i < 60; i++) b.Step();
+            var (g, sp, bad) = b.Check();
+            if (bad > 0 || g < count / 2 || sp < 1f)
+            {
+                Console.WriteLine($"  verification failed: grounded {g}, mean speed {sp:F2}, bad {bad}");
+                exit = 1;
+            }
+            b.ResetTimers();
+            long alloc0 = GC.GetAllocatedBytesForCurrentThread();
+            int gen0 = GC.CollectionCount(0);
+            for (int i = 0; i < frames; i++) b.Step();
+            long alloc = GC.GetAllocatedBytesForCurrentThread() - alloc0;
+            int gcs = GC.CollectionCount(0) - gen0;
+            (g, sp, bad) = b.Check();
+            double ch = b.CharacterMs / frames, bp = b.BroadphaseMs / frames, ot = b.OtherMs / frames;
+            Console.WriteLine($"  {workers} worker(s): characters {ch:F2} ms, broadphase rebuild {bp:F2} ms, other {ot:F2} ms, total {ch + bp + ot:F2} ms per frame; {count / ch * 1000.0 / 1e6:F2} M character updates/s; grounded {g}/{count}, mean speed {sp:F2} m/s, bad {bad}; main-thread alloc {alloc} B, gen0 GCs {gcs}");
+        }
+        return exit;
+    }
+}

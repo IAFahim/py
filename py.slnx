@@ -1,11 +1,16 @@
 <Solution>
+  <Folder Name="/bench/">
+    <Project Path="bench/Py.Character.Bench/Py.Character.Bench.csproj" />
+  </Folder>
   <Folder Name="/src/">
+    <Project Path="src/Py.Character/Py.Character.csproj" />
     <Project Path="src/Py/Py.csproj" />
   </Folder>
   <Folder Name="/benchmarks/">
     <Project Path="benchmarks/Py.Bench/Py.Bench.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Py.Character.Tests/Py.Character.Tests.csproj" />
     <Project Path="tests/Py.Tests/Py.Tests.csproj" />
   </Folder>
 </Solution>
