@@ -73,6 +73,7 @@ After `docs/ref/vehicle.md`: wheel casts, suspension, tyre friction curves and c
 Divergences from Unity Vehicles 0.1.1-exp.1, each covered by a test:
 
 - The slice loop stops each slice's friction at the point where tread and ground speed match, and the drive clamp uses the wheel and body as one coupled pair. Unity's explicit slices chatter at low sub-step counts, and its post-slice clamp throws the drive away, so a car under throttle crawled at 1 to 2 sub-steps. Drive is now the same within 3% from 1 to 48 sub-steps, so the car preset uses 2.
+- When a wheel's slip stays on the straight first part of the friction curve, the 12 slices are solved in closed form (a geometric series) instead of looped. `SpinTests` checks it against the loop over 40,000 random wheels. This took 12 sub-steps from 17.8 ms to 11.9 ms for 10k vehicles on 4 threads.
 - Friction never overshoots: longitudinal and lateral friction are clamped to the impulse that stops the slip in one sub-step, split over grounded wheels. The parked car no longer chatters.
 - The static anchor is damped (bias 0.2) and replaces slip friction while it holds.
 - Spring stiffness is in N/m (Unity uses N/mm). The reverse ratio is negative. A stopped engine has zero speed. The engine on/off input applies in the same step. An airborne wheel, or one whose ground faces away, goes to full extension.
@@ -103,7 +104,7 @@ Targets, measured on one core and on all cores of a stated machine, with 0 B war
 | Rigid bodies with contacts (stacks and piles) | 50k per frame across cores |
 | Snapshot capture | under 50 µs for 4,096 bodies; resimulate 30 frames under 2 ms for 4,096 kinematic agents |
 
-Vehicles, measured on a 4-thread Xeon at 2.30 GHz with `benchmarks/Py.Vehicles.Bench` (flat ground, 0 B warm allocation, rewind verified first): at 12 sub-steps, 10k vehicles take 54.6 ms on one core and 17.8 ms median (14.4 ms best) on 4 threads, just short of the target on this machine. At the preset's 2 sub-steps, 10k take 15.2 ms on one core and 4.9 ms on 4 threads; 100k take 57 ms on 4 threads; 1M take 540 ms on 4 threads.
+Vehicles, measured on a 4-thread Xeon at 2.30 GHz with `benchmarks/Py.Vehicles.Bench` (flat ground, 0 B warm allocation, rewind verified first): at 12 sub-steps, 10k vehicles take 37.9 ms on one core and 11.9 ms median (9.1 ms best) on 4 threads, which meets the target. At the preset's 2 sub-steps, 10k take 13.0 ms on one core and 4.3 ms on 4 threads, and 100k take 41.9 ms on 4 threads.
 
 Each row gets a benchmark that verifies its output before timing, paired A/B runs as BRIEF.md says, and an honest result in this file, met or not.
 

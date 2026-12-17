@@ -11,4 +11,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Py\Py.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Py.Vehicles.Tests" />
+  </ItemGroup>
 </Project>
