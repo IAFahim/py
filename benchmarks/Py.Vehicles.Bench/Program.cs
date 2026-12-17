@@ -12,6 +12,12 @@ namespace Py.Vehicles.Bench
 
         public static int Main(string[] args)
         {
+            int methods = Array.IndexOf(args, "--methods");
+            if (methods >= 0)
+            {
+                return Methods.Run(methods + 1 < args.Length ? args[methods + 1] : "");
+            }
+
             bool verify = Array.IndexOf(args, "--verify") >= 0;
             bool parallel = Array.IndexOf(args, "--parallel") >= 0;
             bool world = Array.IndexOf(args, "--world") >= 0;

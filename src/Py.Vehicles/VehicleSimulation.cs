@@ -33,7 +33,7 @@ namespace Py.Vehicles
         const float MinimumSlipSpeed = 0.2f;
 
         [StructLayout(LayoutKind.Sequential)]
-        struct WheelFrame
+        internal struct WheelFrame
         {
             public V3 Origin;
             public V3 Direction;
@@ -48,6 +48,15 @@ namespace Py.Vehicles
             public float AngularVelocityLimit;
             public float MassForward;
             public float MassRight;
+            public float MotorIncrement;
+            public float BrakeIncrement;
+            public float FrictionToAngular;
+            public float StopScale;
+            public float InputForce;
+            public float Coupling;
+            public float MaxLength;
+            public float RestLoad;
+            public float Steer;
             public int DisableStatic;
         }
 
@@ -100,36 +109,7 @@ namespace Py.Vehicles
             }
 
             Span<WheelFrame> frames = stackalloc WheelFrame[count];
-
-            for (int i = 0; i < count; i++)
-            {
-                CastWheel(ref body, bodyIndex, ref wheels[i], in wheelSpecs[i], ref contacts[i], ref frames[i], ref ground);
-            }
-
-            Control(ref body, ref state, in spec, in input, wheels.Slice(0, count), wheelSpecs.Slice(0, count), contacts.Slice(0, count), frames, table, deltaTime, ref telemetry);
-
-            int grounded = 0;
-            for (int i = 0; i < count; i++)
-            {
-                UpdateFrame(in body, in wheels[i], in wheelSpecs[i], ref frames[i]);
-                grounded += contacts[i].Grounded;
-            }
-
-            if (grounded > 0)
-            {
-                V3 com = body.WorldCenterOfMass;
-                float share = 1f / grounded;
-                for (int i = 0; i < count; i++)
-                {
-                    if (contacts[i].Grounded != 0)
-                    {
-                        ref WheelFrame frame = ref frames[i];
-                        frame.MassForward = body.EffectiveMass(frame.Forward, frame.Tread, com) * share;
-                        frame.MassRight = body.EffectiveMass(frame.Right, frame.Tread, com) * share;
-                    }
-                }
-            }
-
+            Prepare(ref body, bodyIndex, ref state, in spec, in input, wheels.Slice(0, count), wheelSpecs.Slice(0, count), contacts.Slice(0, count), frames, table, ref ground, deltaTime, ref telemetry);
             Solve(ref body, in spec, wheels.Slice(0, count), wheelSpecs.Slice(0, count), contacts.Slice(0, count), frames, gravity, deltaTime);
 
             for (int i = 0; i < count; i++)
@@ -141,19 +121,82 @@ namespace Py.Vehicles
             return telemetry;
         }
 
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static void UpdateFrame(in VehicleBody body, in WheelState wheel, in WheelSpec spec, ref WheelFrame frame)
+        internal static void Prepare<TGround>(
+            ref VehicleBody body,
+            int bodyIndex,
+            ref VehicleState state,
+            in VehicleSpec spec,
+            in VehicleInput input,
+            Span<WheelState> wheels,
+            ReadOnlySpan<WheelSpec> wheelSpecs,
+            Span<WheelContact> contacts,
+            Span<WheelFrame> frames,
+            ReadOnlySpan<float> table,
+            ref TGround ground,
+            float deltaTime,
+            ref VehicleTelemetry telemetry)
+            where TGround : struct, IWheelGround
         {
-            Q steered = body.Rotation * spec.SuspensionRotation * VehicleMath.AroundY(wheel.SteerAngle);
+            int count = frames.Length;
+            for (int i = 0; i < count; i++)
+            {
+                CastWheel(ref body, bodyIndex, ref wheels[i], in wheelSpecs[i], ref contacts[i], ref frames[i], ref ground);
+            }
+
+            Control(ref body, ref state, in spec, in input, wheels, wheelSpecs, contacts, frames, table, deltaTime, ref telemetry);
+
+            int grounded = 0;
+            for (int i = 0; i < count; i++)
+            {
+                ref WheelFrame frame = ref frames[i];
+                ref readonly WheelState wheel = ref wheels[i];
+                if (BitConverter.SingleToInt32Bits(wheel.SteerAngle) != BitConverter.SingleToInt32Bits(frame.Steer))
+                {
+                    ref readonly WheelSpec wheelSpec = ref wheelSpecs[i];
+                    Orient(Steered(in body, in wheelSpec, wheel.SteerAngle), ref frame);
+                    frame.Tread = frame.Origin + frame.Direction * (wheel.SuspensionLength + wheelSpec.Radius);
+                }
+
+                grounded += contacts[i].Grounded;
+            }
+
+            if (grounded > 0)
+            {
+                V3 com = body.WorldCenterOfMass;
+                Q inertiaFrame = body.InertiaFrame;
+                float share = 1f / grounded;
+                for (int i = 0; i < count; i++)
+                {
+                    if (contacts[i].Grounded != 0)
+                    {
+                        ref WheelFrame frame = ref frames[i];
+                        frame.MassForward = body.EffectiveMass(inertiaFrame, frame.Forward, frame.Tread, com) * share;
+                        frame.MassRight = body.EffectiveMass(inertiaFrame, frame.Right, frame.Tread, com) * share;
+                    }
+                }
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static Q Steered(in VehicleBody body, in WheelSpec spec, float steer) =>
+            VehicleMath.TurnY(body.Rotation * spec.SuspensionRotation, steer);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static void Orient(Q steered, ref WheelFrame frame)
+        {
+            VehicleMath.Basis(steered, out frame.Right, out frame.Up, out frame.Forward);
+            frame.Direction = -frame.Up;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static void UpdateFrame(in VehicleBody body, in WheelState wheel, in WheelSpec spec, ref WheelFrame frame)
+        {
             frame.Origin = body.Position + body.Rotation.Rotate(spec.SuspensionPosition);
-            frame.Direction = steered.Rotate(V3.Down);
-            frame.Forward = steered.Rotate(V3.Forward);
-            frame.Right = steered.Rotate(V3.Right);
-            frame.Up = steered.Rotate(V3.Up);
+            Orient(Steered(in body, in spec, wheel.SteerAngle), ref frame);
             frame.Tread = frame.Origin + frame.Direction * (wheel.SuspensionLength + spec.Radius);
         }
 
-        static void CastWheel<TGround>(
+        internal static void CastWheel<TGround>(
             ref VehicleBody body,
             int bodyIndex,
             ref WheelState wheel,
@@ -166,7 +209,10 @@ namespace Py.Vehicles
             contact = default;
             contact.Body = -1;
             frame = default;
-            UpdateFrame(in body, in wheel, in spec, ref frame);
+            Q steered = Steered(in body, in spec, wheel.SteerAngle);
+            frame.Origin = body.Position + body.Rotation.Rotate(spec.SuspensionPosition);
+            frame.Steer = wheel.SteerAngle;
+            Orient(steered, ref frame);
 
             float radius = spec.Radius < 1e-6f ? 1e-6f : spec.Radius;
             float inertia = spec.Mass * radius * radius;
@@ -183,7 +229,7 @@ namespace Py.Vehicles
             {
                 Origin = frame.Origin,
                 Direction = frame.Direction,
-                Rotation = body.Rotation * spec.SuspensionRotation * VehicleMath.AroundY(wheel.SteerAngle),
+                Rotation = steered,
                 Length = castLength,
                 Radius = radius,
                 Width = spec.Width,
@@ -218,7 +264,7 @@ namespace Py.Vehicles
             frame.SubstepLength = wheel.SuspensionLength;
         }
 
-        static void Control(
+        internal static void Control(
             ref VehicleBody body,
             ref VehicleState state,
             in VehicleSpec spec,
@@ -510,7 +556,7 @@ namespace Py.Vehicles
             return true;
         }
 
-        static void AutoShift(ref VehicleState state, in VehicleSpec spec, in VehicleInput input, float speed, float wheelRadius, ReadOnlySpan<float> table, ref VehicleTelemetry telemetry)
+        internal static void AutoShift(ref VehicleState state, in VehicleSpec spec, in VehicleInput input, float speed, float wheelRadius, ReadOnlySpan<float> table, ref VehicleTelemetry telemetry)
         {
             if (state.Gear == 0)
             {
@@ -580,7 +626,7 @@ namespace Py.Vehicles
             }
         }
 
-        static void Solve(
+        internal static void Solve(
             ref VehicleBody body,
             in VehicleSpec spec,
             Span<WheelState> wheels,
@@ -597,10 +643,33 @@ namespace Py.Vehicles
             float sliceTime = h / LongitudinalSlices;
             float staticThreshold = spec.VirtualScale * 0.2f;
             float virtualScale = spec.VirtualScale;
+            V3 com = body.WorldCenterOfMass;
+            Q inertiaFrame = body.InertiaFrame;
+
+            for (int i = 0; i < wheels.Length; i++)
+            {
+                ref readonly WheelSpec wheelSpec = ref wheelSpecs[i];
+                ref WheelContact contact = ref contacts[i];
+                ref WheelFrame frame = ref frames[i];
+                float radius = wheelSpec.Radius;
+                float inertiaTimesSlice = frame.InverseInertia * sliceTime;
+                frame.MotorIncrement = contact.MotorTorque * inertiaTimesSlice;
+                frame.BrakeIncrement = contact.BrakeTorque * inertiaTimesSlice;
+                frame.FrictionToAngular = radius * inertiaTimesSlice;
+                frame.StopScale = frame.FrictionToAngular > 0f ? 1f / (radius * frame.FrictionToAngular) : float.PositiveInfinity;
+                frame.InputForce = contact.BrakeTorque > 0f ? contact.BrakeTorque / radius : MathF.Abs(contact.MotorTorque) / radius;
+                frame.Coupling = (frame.MassForward > 0f ? 1f / frame.MassForward : 0f) + radius * radius * frame.InverseInertia;
+                frame.MaxLength = wheelSpec.SuspensionMaxLength > 0f ? wheelSpec.SuspensionMaxLength : 0f;
+                frame.RestLoad = 0f;
+                if (contact.Grounded != 0 && !(wheelSpec.SuspensionMaxLength > 0f))
+                {
+                    float restLoad = body.EffectiveMass(inertiaFrame, frame.Direction, frame.Tread, com) * M.Dot(gravity, frame.Direction);
+                    frame.RestLoad = restLoad < 0f ? 0f : restLoad;
+                }
+            }
 
             for (int substep = 0; substep < substeps; substep++)
             {
-                V3 com = body.WorldCenterOfMass;
 
                 for (int i = 0; i < wheels.Length; i++)
                 {
@@ -625,7 +694,7 @@ namespace Py.Vehicles
                         V3 suspensionVelocity = body.PointVelocity(frame.Origin, com) + gravityVelocity - contact.GroundVelocity;
                         float previous = frame.SubstepLength;
                         float length = previous + M.Dot(suspensionVelocity, contact.Normal) * h;
-                        float maxLength = wheelSpec.SuspensionMaxLength > 0f ? wheelSpec.SuspensionMaxLength : 0f;
+                        float maxLength = frame.MaxLength;
                         length = M.Clamp(length, 0f, maxLength);
                         frame.SubstepLength = length;
                         float force = (maxLength - length) * wheelSpec.SpringStiffness - (length - previous) * inverseH * wheelSpec.SpringDamping;
@@ -640,12 +709,7 @@ namespace Py.Vehicles
 
                         if (!(wheelSpec.SuspensionMaxLength > 0f))
                         {
-                            float effectiveMass = body.EffectiveMass(frame.Direction, frame.Tread, com);
-                            load = effectiveMass * M.Dot(gravity, frame.Direction);
-                            if (load < 0f)
-                            {
-                                load = 0f;
-                            }
+                            load = frame.RestLoad;
                         }
                     }
                     else
@@ -662,10 +726,8 @@ namespace Py.Vehicles
                     wheel.SlipLateral = grounded ? M.Atan2(contact.SpeedLateral, clampedForward) * (1f / M.HalfPi) : 0f;
                     float frictionY = (wheel.SlipLateral >= 0f ? -1f : 1f) * curve.Evaluate(MathF.Abs(wheel.SlipLateral)) * gripLoad;
 
-                    float inertiaTimesSlice = frame.InverseInertia * sliceTime;
-                    float motorIncrement = contact.MotorTorque * inertiaTimesSlice;
-                    float brakeIncrement = contact.BrakeTorque * inertiaTimesSlice;
-                    float frictionToAngular = radius * inertiaTimesSlice;
+                    float motorIncrement = frame.MotorIncrement;
+                    float frictionToAngular = frame.FrictionToAngular;
                     float slipSpeed = absSpeedX < MinimumSlipSpeed ? MinimumSlipSpeed : absSpeedX;
                     if (contact.SpeedLongitudinal < 0f)
                     {
@@ -680,7 +742,6 @@ namespace Py.Vehicles
                     float tailForce = curveValid ? curve.TailGrip * gripLoad : 0f;
                     float riseSlope = curveValid ? peakForce / peakSpeed : 0f;
                     float fallSlope = curveValid ? (tailForce - peakForce) / (tailSpeed - peakSpeed) : 0f;
-                    float sliceStopScale = frictionToAngular > 0f ? 1f / (radius * frictionToAngular) : float.PositiveInfinity;
                     float driveDelta = (wheel.AngularVelocity + motorIncrement * LongitudinalSlices) * radius - contact.SpeedLongitudinal;
                     float angularVelocity = wheel.AngularVelocity;
                     bool braking = contact.BrakeTorque > 0f;
@@ -689,7 +750,7 @@ namespace Py.Vehicles
                     spin.Radius = radius;
                     spin.SpeedLongitudinal = contact.SpeedLongitudinal;
                     spin.MotorIncrement = motorIncrement;
-                    spin.BrakeIncrement = brakeIncrement;
+                    spin.BrakeIncrement = frame.BrakeIncrement;
                     spin.FrictionToAngular = frictionToAngular;
                     spin.PeakSpeed = peakSpeed;
                     spin.TailSpeed = tailSpeed;
@@ -697,7 +758,7 @@ namespace Py.Vehicles
                     spin.TailForce = tailForce;
                     spin.RiseSlope = riseSlope;
                     spin.FallSlope = fallSlope;
-                    spin.StopScale = sliceStopScale;
+                    spin.StopScale = frame.StopScale;
                     spin.Grounded = grounded;
                     spin.Braking = braking;
                     spin.CurveValid = curveValid;
@@ -705,7 +766,7 @@ namespace Py.Vehicles
 
                     wheel.SlipLongitudinal = grounded ? (angularVelocity * radius - contact.SpeedLongitudinal) * inverseSlipSpeed : 0f;
 
-                    float inputForce = braking ? contact.BrakeTorque / radius : MathF.Abs(contact.MotorTorque) / radius;
+                    float inputForce = frame.InputForce;
                     float stopX;
                     if (braking)
                     {
@@ -713,7 +774,7 @@ namespace Py.Vehicles
                     }
                     else
                     {
-                        float coupling = (frame.MassForward > 0f ? 1f / frame.MassForward : 0f) + radius * radius * frame.InverseInertia;
+                        float coupling = frame.Coupling;
                         stopX = coupling > 0f ? MathF.Abs(driveDelta) * inverseH / coupling : float.PositiveInfinity;
                     }
                     if (stopX < inputForce)
@@ -808,7 +869,7 @@ namespace Py.Vehicles
                 }
 
                 body.ApplyLinearImpulse(linear);
-                body.ApplyAngularImpulse(angular);
+                body.ApplyAngularImpulse(inertiaFrame, angular);
             }
         }
 

@@ -25,12 +25,20 @@ namespace Py.Vehicles
         public readonly V3 PointVelocity(V3 worldPoint, V3 worldCenterOfMass) =>
             LinearVelocity + M.Cross(AngularVelocity, worldPoint - worldCenterOfMass);
 
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public readonly V3 MultiplyInverseInertia(V3 worldVector)
+        public readonly Q InertiaFrame
         {
-            Q frame = Rotation * InertiaRotation;
-            V3 local = frame.InverseRotate(worldVector);
-            return frame.Rotate(local * InverseInertia);
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            get => Rotation * InertiaRotation;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public readonly V3 MultiplyInverseInertia(V3 worldVector) => MultiplyInverseInertia(InertiaFrame, worldVector);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public readonly V3 MultiplyInverseInertia(Q inertiaFrame, V3 worldVector)
+        {
+            V3 local = inertiaFrame.InverseRotate(worldVector);
+            return inertiaFrame.Rotate(local * InverseInertia);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -46,16 +54,26 @@ namespace Py.Vehicles
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public void ApplyAngularImpulse(Q inertiaFrame, V3 worldAngularImpulse)
+        {
+            AngularVelocity += MultiplyInverseInertia(inertiaFrame, worldAngularImpulse);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void ApplyImpulse(V3 impulse, V3 worldPoint, V3 worldCenterOfMass)
         {
             ApplyLinearImpulse(impulse);
             ApplyAngularImpulse(M.Cross(worldPoint - worldCenterOfMass, impulse));
         }
 
-        public readonly float EffectiveMass(V3 direction, V3 worldPoint, V3 worldCenterOfMass)
+        public readonly float EffectiveMass(V3 direction, V3 worldPoint, V3 worldCenterOfMass) =>
+            EffectiveMass(InertiaFrame, direction, worldPoint, worldCenterOfMass);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public readonly float EffectiveMass(Q inertiaFrame, V3 direction, V3 worldPoint, V3 worldCenterOfMass)
         {
             V3 arm = M.Cross(worldPoint - worldCenterOfMass, direction);
-            float inverse = InverseMass + M.Dot(arm, MultiplyInverseInertia(arm));
+            float inverse = InverseMass + M.Dot(arm, MultiplyInverseInertia(inertiaFrame, arm));
             return inverse > 0f ? 1f / inverse : 0f;
         }
 

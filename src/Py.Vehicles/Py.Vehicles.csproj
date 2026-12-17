@@ -13,5 +13,6 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Py.Vehicles.Tests" />
+    <InternalsVisibleTo Include="Py.Vehicles.Bench" />
   </ItemGroup>
 </Project>
