@@ -43,9 +43,13 @@ world.UpdateBroadphase();
 VehicleWorld.Step(in world, bodyIds, chassis, specs, states, inputs, wheels, wheelSpecs, contacts, telemetry, table, dt, start, end);
 VehicleWorld.Store(in world, bodyIds, chassis, specs, start, end);
 VehicleWorld.ApplyReactions(ref world, contacts);
+world.FixedDelta = dt;
+world.Step();
 ```
 
 `Step` reads the world only, so ranges can run on separate threads against the same world. `Store` writes each chassis velocity back to its `Motion`. `ApplyReactions` then adds the opposite of every wheel impulse to the body it stands on as a `Push`, in wheel index order, so results do not depend on thread count. Static and kinematic ground takes no push; kinematic ground still carries the car through its point velocity.
+
+`world.Step()` then applies those pushes at its start, solves contacts between the chassis and other bodies, and integrates. Set `world.FixedDelta` to the vehicle `dt`. The explicit `UpdateBroadphase` is only needed before the first frame, because `world.Step()` ends with one. Gravity is integrated in each solver substep, so a car at rest ends a frame with a small downward chassis velocity (1.5 times gravity times the substep length with the default 4 substeps); its position does not drift.
 
 Wheels cast as rays (`WheelShapes.Ray`) or as a shape from `WheelShapes.AddRoundWheel` (a sphere). `WheelShapes.AddWheel` makes a cylinder; avoid a single huge triangle or quad as ground under it until core covers that case. Casts use the wheel's `Filter`, skip the chassis itself, and ignore triggers and materials that do not collide.
 
@@ -57,7 +61,7 @@ Wheels cast as rays (`WheelShapes.Ray`) or as a shape from `WheelShapes.AddRound
 
 ## Tests and benchmark
 
-- `tests/Py.Vehicles.Tests`: `ReferenceTests` (the 26 behaviours of the reference), `DrivingTests`, `DeterminismTests` (rewind, order, parallel, zero warm allocation, random inputs), `WorldTests`, `SpinTests` (closed-form slices against the loop), `LaneTests` (the lane solver against the scalar one for 1 to 8 wheels and 1 to 12 sub-steps, `Lanes.Atan2` against `M.Atan2`, the angle wrap against `%`, all bit for bit) and `HookTests` (landing and lifting events, surface ids, the grip table, disabled vehicles).
-- `benchmarks/Py.Vehicles.Bench`: `--count N`, `--frames N`, `--substeps N`, `--parallel`, `--verify` (rewind check before timing), `--world` (step against a core `World` with a per-phase split; add `--round` for sphere wheel casts), `--methods [filter]` (nanoseconds and bytes per call for every simulation method, median of 41 rounds after warm-up). Results are in PLAN.md item 7.
+- `tests/Py.Vehicles.Tests`: `ReferenceTests` (the 26 behaviours of the reference), `DrivingTests`, `DeterminismTests` (rewind, order, parallel, zero warm allocation, random inputs), `WorldTests`, `SpinTests` (closed-form slices against the loop), `WorldStepTests` (a car on static ground, driving, pushing a free crate and parked on a free platform under `World.Step`), `LaneTests` (the lane solver against the scalar one for 1 to 8 wheels and 1 to 12 sub-steps, `Lanes.Atan2` against `M.Atan2`, the angle wrap against `%`, all bit for bit) and `HookTests` (landing and lifting events, surface ids, the grip table, disabled vehicles).
+- `benchmarks/Py.Vehicles.Bench`: `--count N`, `--frames N`, `--substeps N`, `--parallel`, `--verify` (rewind check before timing), `--world` (step against a core `World` with a per-phase split; add `--round` for sphere wheel casts and `--solver` to finish each frame with `World.Step` instead of the test integrator), `--methods [filter]` (nanoseconds and bytes per call for every simulation method, median of 41 rounds after warm-up). Results are in PLAN.md item 7.
 
 `VehicleDigest.Of` hashes the body, vehicle state and wheel state bits on four independent lanes with a multiply-xor mix and a murmur finish, about 18 ns per car.
