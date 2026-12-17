@@ -98,4 +98,37 @@ public unsafe class SimdTests
             }
         }
     }
+
+    [Fact]
+    public void PackSortsCandidatesAndDropsSelf()
+    {
+        const int count = 37;
+        var bounds = new Aabb[64];
+        for (int i = 0; i < bounds.Length; i++) bounds[i] = new Aabb(new V3(i, 2f * i, 3f * i), new V3(i + 1f, 2f * i + 1f, 3f * i + 1f));
+        var ids = new Buf<int>(4);
+        var packed = new Buf<float>(4);
+        uint x = 0x1234567u;
+        for (int i = 0; i < count; i++)
+        {
+            x = x * 1664525u + 1013904223u;
+            ids.Add((int)(x >> 26));
+        }
+        ids.Add(7);
+        fixed (Aabb* wb = bounds) CandidateBlocks.Pack(ref ids, ref packed, wb, 7);
+        for (int i = 0; i < ids.Length; i++)
+        {
+            int b = ids.Ptr[i];
+            Assert.NotEqual(7, b);
+            if (i > 0) Assert.True(ids.Ptr[i - 1] <= b);
+            float* q = packed.Ptr + (i >> 2) * CandidateBlocks.Stride + (i & 3);
+            Assert.Equal(bounds[b].min.x, q[0]);
+            Assert.Equal(bounds[b].min.y, q[4]);
+            Assert.Equal(bounds[b].min.z, q[8]);
+            Assert.Equal(bounds[b].max.x, q[12]);
+            Assert.Equal(bounds[b].max.y, q[16]);
+            Assert.Equal(bounds[b].max.z, q[20]);
+        }
+        ids.Dispose();
+        packed.Dispose();
+    }
 }

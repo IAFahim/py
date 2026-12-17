@@ -14,10 +14,18 @@ namespace Py.Character
         public static void Pack(ref Buf<int> bodies, ref Buf<float> bounds, Aabb* worldBounds, int self)
         {
             int n = 0;
+            int* ids = bodies.Ptr;
             for (int i = 0; i < bodies.Length; i++)
             {
-                int body = bodies.Ptr[i];
-                if (body != self) bodies.Ptr[n++] = body;
+                int body = ids[i];
+                if (body == self) continue;
+                int j = n++;
+                while (j > 0 && ids[j - 1] > body)
+                {
+                    ids[j] = ids[j - 1];
+                    j--;
+                }
+                ids[j] = body;
             }
             bodies.Length = n;
             bounds.Resize(((n + Lanes - 1) >> 2) * Stride);
