@@ -45,6 +45,7 @@ namespace Py.Bench
         public static int Main(string[] args)
         {
             if (args.Length > 0 && args[0] == "solver") return SolverBench.Run(args);
+            if (args.Length > 0 && (args[0] == "rays" || args[0] == "agents" || args[0] == "snapshot")) return ScaleBench.Run(args);
             int side = 708;
             var verts = new V3[side * side];
             for (int z = 0; z < side; z++)

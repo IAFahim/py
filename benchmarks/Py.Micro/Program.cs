@@ -211,6 +211,36 @@ namespace Py.Micro
         public ulong DigestWorkers4() => w.Digest(4);
 
         [Benchmark]
+        public long Layout()
+        {
+            World.SnapshotLayout l;
+            w.Layout(&l);
+            return l.Total;
+        }
+
+        [Benchmark]
+        public void CaptureRange()
+        {
+            World.SnapshotLayout l;
+            w.Layout(&l);
+            World.CaptureRange(&l, buf, 0, l.Total);
+        }
+
+        [Benchmark]
+        public ulong HashRange()
+        {
+            World.SnapshotLayout l;
+            w.Layout(&l);
+            ulong* acc = stackalloc ulong[PyHash.Lanes];
+            for (int j = 0; j < PyHash.Lanes; j++) acc[j] = 0;
+            World.HashRange(&l, 0, (l.Total + 63) >> 6, acc);
+            return acc[0];
+        }
+
+        [Benchmark]
+        public void RestBounds() => Broadphase.RestBounds(w.Bodies.Ptr, w.Shapes.Shapes.Ptr, w.Bounds.Ptr, 0, w.Bodies.Length);
+
+        [Benchmark]
         public void Step() => w.Step();
     }
 
@@ -437,6 +467,43 @@ namespace Py.Micro
 
         [Benchmark(OperationsPerInvoke = 65536)]
         public ulong HashPerByte() => PyHash.Of(data, 65536);
+
+        [Benchmark(OperationsPerInvoke = 65536)]
+        public ulong BlocksScalarPerByte() => Blocks(0);
+
+        [Benchmark(OperationsPerInvoke = 65536)]
+        public ulong Blocks128PerByte() => Blocks(1);
+
+        [Benchmark(OperationsPerInvoke = 65536)]
+        public ulong Blocks256PerByte() => Blocks(2);
+
+        [Benchmark(OperationsPerInvoke = 65536)]
+        public ulong Blocks512PerByte() => Blocks(3);
+
+        [Benchmark(OperationsPerInvoke = 65536)]
+        public ulong BlocksNeonPerByte() => Blocks(4);
+
+        [Benchmark]
+        public ulong SmallHash()
+        {
+            ulong* acc = stackalloc ulong[PyHash.Lanes];
+            PyHash.Start(acc);
+            PyHash.Tail(acc, data, 63, 0);
+            return PyHash.Finish(acc, 63) ^ PyHash.Mix(PyHash.Init(3) ^ PyHash.Secret(5));
+        }
+
+        ulong Blocks(int path)
+        {
+            ulong* acc = stackalloc ulong[PyHash.Lanes];
+            PyHash.Start(acc);
+            if (path == 0) PyHash.BlocksScalar(acc, data, 1024, 0);
+            else if (path == 1 && System.Runtime.Intrinsics.X86.Sse2.IsSupported) PyHash.Blocks128(acc, data, 1024, 0);
+            else if (path == 2 && System.Runtime.Intrinsics.X86.Avx2.IsSupported) PyHash.Blocks256(acc, data, 1024, 0);
+            else if (path == 3 && System.Runtime.Intrinsics.X86.Avx512F.IsSupported) PyHash.Blocks512(acc, data, 1024, 0);
+            else if (path == 4 && System.Runtime.Intrinsics.Arm.AdvSimd.IsSupported) PyHash.BlocksNeon(acc, data, 1024, 0);
+            else PyHash.Blocks(acc, data, 1024, 0);
+            return acc[0];
+        }
 
         [Benchmark(OperationsPerInvoke = 1024)]
         public int TrailingZeros()
