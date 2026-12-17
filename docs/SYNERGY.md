@@ -192,7 +192,7 @@ Sent to the py lead, character and vehicle sessions on 2026-12-17. Where py `mai
 | Batched casts with ground point velocity | `CastRay`, `CastShape` with collectors; batching planned | SA's `SupportProbe` and the vehicle wheels read them |
 | Kinematic targets, joint motors and limits | planned (PLAN 2.5, 2.6) | SA `JointDrive` targets and bond grants feed them |
 
-Measured cost of the struct layout (section 8): four rows into py-shaped `Body` and `Motion` arrays take about 28 ns per body at 1M and 4M bodies, against about 1 to 3 ns per row when the targets are separate columns. Each row walks a whole struct per body. If the hot fields (inverse mass, filter, mode, external force, velocity) become columns, every binding gets the column speed; until then the bridges work on the structs as they are.
+Measured cost of the struct layout (section 8): four rows into py-shaped `Body` and `Motion` arrays take about 28 ns per body at 1M and 4M bodies, against about 1 to 3 ns per row when the targets are separate columns. Each row walks a whole struct per body. The py lead keeps `Body` and `Motion` as the authoring layout, like Unity's split between rigid bodies and motion data, and has `World.Step` gather dense solver arrays (velocity, inverse mass and inertia, pose) by dynamic id each step. So the rows write into `Body` and `Motion` between steps and the solver reads its own columns. The 28 ns is the binding cost on the structs; the gated rows' dirty bits can tell `Step` which motions to gather again.
 
 ## 7. What bond adds
 
@@ -219,12 +219,45 @@ Measured cost of the struct layout (section 8): four rows into py-shaped `Body` 
 
 Warm allocation is 0 B. The ranges are separate runs on a shared machine.
 
-## 9. Status
+## 9. Characters (`Py.Character`)
+
+The character controller keeps one `CharacterState` per character in `CharacterSystem.States` (a `Buf<CharacterState>`), next to the character's body in the world. Its links:
+
+| Link | Field or call in `Py.Character` | How it binds |
+|---|---|---|
+| Gi push, tl `Force`, wind | `CharacterState.ExternalAcceleration` (world space, m/s²), added to `RelativeVelocity` after `ControlVelocity` for any rules, then cleared | a Bond.Bind add row writes it in place each frame, stride `sizeof(CharacterState)`, before the character update runs, never during it |
+| SA root motion and kinematic targets | `ICharacterRules.ControlVelocity` (struct rules); `CharacterControl.GetLinearVelocityForMovePosition(dt, delta)` turns a delta into a velocity | the game's rules struct reads SA's root motion column; no binding row needed |
+| sv mass, speed, step height | `CharacterProperties.Mass`, `StepParams.MaxStepHeight`, `MaxGroundedSlopeDotProduct` | gated lane rows, written only when the sv value changes |
+| tl and SA reading grounding | `CharacterState.IsGrounded`, `HasBecomeGrounded`, `HasBecomeUngrounded`, `GroundHit` (`Body`, `Position`, `Normal`, `Material`), `GroundingUp` | landing becomes a tl pulse and a bond edge; `GroundHit.Material` picks footstep and friction data in SA |
+| Moving platforms | `BodyMath.BodyPointVelocity(in World, body, point)`, `TrackedTransform.PointVelocity(point, dt)` | a tl kinematic path moves the platform; the character follows through its parent |
+| Hits | `CharacterContext.Hits` (`CharacterHit`), `CharacterSystem.Stateful` (enter, stay, exit) | enter and exit become `ContactEnter` and `ContactLeave` edges, the same as rigid bodies |
+| Pushing other bodies | `CharacterContext.Deferred` (`DeferredImpulse`), applied in character order | stays inside py; bond sees the result as ordinary body motion |
+
+Characters have no digest of their own yet, so for rewind the py bridge captures `CharacterSystem.States` with the world. Ragdoll joints, batched support probes for SA, per-collider enable bits and trigger events belong to py core and come with its joints and events.
+
+## 10. Vehicles (`Py.Vehicles`)
+
+Vehicles run as a batch over flat spans: `VehicleBatch.Step` takes `VehicleSpec`, `VehicleState`, `VehicleInput`, `VehicleBody`, `WheelState`, `WheelSpec`, `WheelContact` and `VehicleTelemetry` spans, and the ground comes in through a struct `IWheelGround`. Every vehicle is an index, so the binding rows reach them the same way they reach bodies.
+
+| Link | Field or call in `Py.Vehicles` | How it binds |
+|---|---|---|
+| Player or AI input from tl | `VehicleInput.Throttle`, `Brake`, `Steering`, `Handbrake` | lane rows from tl columns, stride `sizeof(VehicleInput)`; the shift and engine toggles are flag rows |
+| sv tuning (engine torque, brake torque, speed limit, drag) | `VehicleSpec.EngineMaxTorque`, `MaxBrakeTorque`, `SpeedLimit`, `DragCoefficient` | gated lane rows, so a nitro or damage stat writes only when it changes |
+| Turning a vehicle off | `VehicleSpec.Disabled` | a flag row from a tl span or an sv flag |
+| Surface friction from the ground | `WheelContact.Surface`, `WheelGroundHit.Surface`, per-wheel `WheelSpec.Friction` (`FrictionCurve`) | a table lookup from surface to friction curve; Bond.Bind has no row for copying a struct out of a table yet, so the game's `IWheelGround` does it for now |
+| Gi zones (mud, ice, water) | the same surface id, or `DragCoefficient` | a Gi value lane picks the surface or scales drag |
+| Wheel events to tl and SA | `WheelContact.Events` (`Landed`, `Lifted`), `VehicleTelemetry.Events` (`ShiftedUp`, `ShiftedDown`, `EngineStarted`, `EngineStopped`) | become tl pulses (landing shake, gear sounds) and bond edges |
+| Push back onto the ground | `VehicleBatch.ApplyReactions` with a struct `IImpulseSink` | a sink that writes py pushes; deterministic in contact order |
+| Rewind | `VehicleDigest` over the vehicle spans | the py bridge folds it into py's digest, so a vehicle desync shows up as py |
+
+## 11. Status
 
 | Item | Where | State |
 |---|---|---|
-| This map | py `docs/SYNERGY.md` | written, checked against py `26c34ee` |
+| This map | py `docs/SYNERGY.md` | written, checked against py `b76efb9` (core, characters, vehicles) |
 | Hooks in py core | py lead | sent; filters, modes, pushes and user ids are in; events, snapshots and joints are planned |
 | Bond.Bind with tests and benchmark | bond branch `exp/bond-bind` | built: 14 tests against slow forms, vector and portable builds, numbers above |
 | Py ports and edge kinds | bond | planned, a separate pull request because it touches the op and edge enums |
 | Py.Bond bridge | bond | after py's events and snapshots land |
+| Character external force | py `Py.Character` | in: `ExternalAcceleration` |
+| Table lookup row (surface to friction curve) | bond `Bond.Bind` | not built; the game's `IWheelGround` covers it for now |
