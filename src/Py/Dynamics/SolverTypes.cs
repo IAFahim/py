@@ -17,12 +17,8 @@ namespace Py
 
     struct SolverBody
     {
-        public V3 V;
-        public V3 W;
         public M3 InvI;
         public float InvMass;
-        public V3 Dp;
-        public V3 Th;
         public V3 Com;
         public Q Rot;
         public Q Rot0;
@@ -31,47 +27,6 @@ namespace Py
         public float Gravity;
         public int Body;
         public byte Moves;
-    }
-
-    struct ContactConstraint
-    {
-        public int A;
-        public int B;
-        public int First;
-        public int Count;
-        public int Manifold;
-        public V3 N;
-        public V3 T1;
-        public V3 T2;
-        public float Friction;
-        public float Restitution;
-        public Soft Soft;
-    }
-
-    struct SolverPoint
-    {
-        public V3 AngA;
-        public V3 AngB;
-        public V3 DwA;
-        public V3 DwB;
-        public V3 T1A;
-        public V3 T1B;
-        public V3 T1dA;
-        public V3 T1dB;
-        public V3 T2A;
-        public V3 T2B;
-        public V3 T2dA;
-        public V3 T2dB;
-        public float NMass;
-        public float T1Mass;
-        public float T2Mass;
-        public float Sep;
-        public float RelVel;
-        public float Nimp;
-        public float T1imp;
-        public float T2imp;
-        public float MaxN;
-        public float TotalN;
     }
 
     struct PairInfo

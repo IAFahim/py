@@ -10,7 +10,7 @@ namespace Py
 
         public readonly Manifold GetManifold(int i) => dyn.Manifolds.Ptr[i];
 
-        public readonly int ContactPointCount => dyn.Points.Length;
+        public readonly int ContactPointCount => dyn.PointCount;
 
         public void Step()
         {
@@ -28,20 +28,19 @@ namespace Py
             var contactSoft = Soft.Make(hz, Solver.ContactDampingOr, h);
             var staticSoft = Soft.Make(2f * hz, Solver.ContactDampingOr, h);
             var jointSoft = Soft.Make(M.Min(Solver.JointHertzOr, 0.5f / h), Solver.JointDampingOr, h);
-            PrepareContacts(contactSoft, staticSoft);
+            PrepareContacts();
             PrepareJoints(h);
-            float pushout = Solver.PushoutOr;
+            var sp = SoftFor(contactSoft, staticSoft, h, Solver.PushoutOr);
             for (int s = 0; s < subs; s++)
             {
                 IntegrateGravity(h);
                 WarmStartJoints();
                 WarmStartContacts();
                 SolveJoints(h, jointSoft, true);
-                SolveContacts(h, pushout, true);
+                SolveContacts(sp, true);
                 IntegratePositions(h);
                 SolveJoints(h, jointSoft, false);
-                SolveContacts(h, pushout, false);
-                AccumulateTotals();
+                SolveContacts(sp, false);
                 AccumulateJointTotals();
             }
             ApplyRestitution(Solver.RestitutionThresholdOr);
@@ -88,6 +87,9 @@ namespace Py
             dyn.SolverMap.Resize(n);
             dyn.SolverBodies.Clear();
             dyn.SolverBodies.Add(new SolverBody { Rot = Q.Identity, Rot0 = Q.Identity, Body = -1 });
+            dyn.States.Resize(n + 1);
+            var st = dyn.States.Ptr;
+            st[0] = default;
             var bodies = Bodies.Ptr;
             var motions = Motions.Ptr;
             var map = dyn.SolverMap.Ptr;
@@ -109,10 +111,11 @@ namespace Py
                     Body = i,
                     Moves = (byte)(frozen || (kin && (b.Flags & BodyFlags.Character) != 0) ? 0 : 1)
                 };
+                var state = default(BodyState);
                 if (!frozen)
                 {
-                    sb.V = m.Linear;
-                    sb.W = inertia * m.Angular;
+                    state.V = m.Linear;
+                    state.W = inertia * m.Angular;
                 }
                 if (!kin && !frozen)
                 {
@@ -121,37 +124,43 @@ namespace Py
                     sb.InvLocal = m.InvInertia;
                     sb.InvI = Mat.WorldInverseInertia(inertia, m.InvInertia);
                 }
-                map[i] = dyn.SolverBodies.Add(sb);
+                state.InvMass = sb.InvMass;
+                int k = dyn.SolverBodies.Add(sb);
+                st[k] = state;
+                map[i] = k;
             }
         }
 
         void IntegrateGravity(float h)
         {
             var sb = dyn.SolverBodies.Ptr;
+            var st = dyn.States.Ptr;
             int n = dyn.SolverBodies.Length;
             for (int i = 1; i < n; i++)
             {
-                ref var b = ref sb[i];
-                if (b.Gravity != 0f) b.V += Gravity * (b.Gravity * h);
+                float g = sb[i].Gravity;
+                if (g != 0f) st[i].V += Gravity * (g * h);
             }
         }
 
         void IntegratePositions(float h)
         {
             var sb = dyn.SolverBodies.Ptr;
+            var st = dyn.States.Ptr;
             int n = dyn.SolverBodies.Length;
             for (int i = 1; i < n; i++)
             {
                 ref var b = ref sb[i];
                 if (b.Moves == 0) continue;
-                var dp = b.V * h;
-                var dth = b.W * h;
+                ref var s = ref st[i];
+                var dp = s.V * h;
+                var dth = s.W * h;
                 b.Com += dp;
-                b.Dp += dp;
-                b.Th += dth;
-                if (M.LengthSq(b.W) > 0f)
+                s.Dp += dp;
+                s.Th += dth;
+                if (M.LengthSq(s.W) > 0f)
                 {
-                    b.Rot = M.Integrate(b.Rot, b.W, h);
+                    b.Rot = M.Integrate(b.Rot, s.W, h);
                     if (b.InvMass > 0f) b.InvI = Mat.WorldInverseInertia(b.Rot * b.InertiaRot, b.InvLocal);
                 }
             }
@@ -160,6 +169,7 @@ namespace Py
         void WriteBack()
         {
             var sb = dyn.SolverBodies.Ptr;
+            var st = dyn.States.Ptr;
             int n = dyn.SolverBodies.Length;
             var bodies = Bodies.Ptr;
             var motions = Motions.Ptr;
@@ -172,9 +182,9 @@ namespace Py
                 b.Pose.rot = s.Rot;
                 b.Pose.pos = s.Com - s.Rot * m.CenterOfMass.pos;
                 if ((b.Flags & BodyFlags.Kinematic) != 0) continue;
-                m.Linear = s.V;
+                m.Linear = st[i].V;
                 var inertia = s.Rot * m.CenterOfMass.rot;
-                m.Angular = M.Conjugate(inertia) * s.W;
+                m.Angular = M.Conjugate(inertia) * st[i].W;
             }
         }
 

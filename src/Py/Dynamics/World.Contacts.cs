@@ -5,24 +5,118 @@ namespace Py
 {
     public unsafe partial struct World
     {
-        void PrepareContacts(Soft contactSoft, Soft staticSoft)
+        public const int MaxColors = 64;
+
+        public readonly int ColorCount => dyn.ColorCount;
+
+        public readonly int ColorLaneCount(int color) => dyn.ColorLanes.Ptr[color];
+
+        internal bool ScalarSolver
         {
-            dyn.Constraints.Clear();
-            dyn.Points.Clear();
+            readonly get => dyn.Scalar;
+            set => dyn.Scalar = value;
+        }
+
+        internal readonly int ColoringConflicts()
+        {
+            int conflicts = 0;
+            var start = dyn.ColorStart.Ptr;
+            var lanes = dyn.ColorLanes.Ptr;
+            var blocks = dyn.Blocks.Ptr;
+            for (int c = 0; c < dyn.ColorCount; c++)
+            {
+                for (int i = 0; i < lanes[c]; i++)
+                {
+                    var bi = blocks + start[c] + (i >> 2);
+                    for (int j = i + 1; j < lanes[c]; j++)
+                    {
+                        var bj = blocks + start[c] + (j >> 2);
+                        int ai = bi->A[i & 3], bbi = bi->B[i & 3], aj = bj->A[j & 3], bbj = bj->B[j & 3];
+                        bool mai = bi->MA[i & 3] > 0f, mbi = bi->MB[i & 3] > 0f, maj = bj->MA[j & 3] > 0f, mbj = bj->MB[j & 3] > 0f;
+                        if ((mai && ((maj && ai == aj) || (mbj && ai == bbj))) || (mbi && ((maj && bbi == aj) || (mbj && bbi == bbj)))) conflicts++;
+                    }
+                }
+            }
+            return conflicts;
+        }
+
+        void ColorContacts()
+        {
+            int mc = dyn.Manifolds.Length;
+            int nb = dyn.SolverBodies.Length;
+            dyn.BodyColors.Resize(nb);
+            var colors = dyn.BodyColors.Ptr;
+            for (int i = 0; i < nb; i++) colors[i] = 0;
+            dyn.Slots.Resize(mc);
+            dyn.ColorLanes.Resize(MaxColors + 1);
+            dyn.ColorStart.Resize(MaxColors + 2);
+            var slots = dyn.Slots.Ptr;
+            var lanes = dyn.ColorLanes.Ptr;
+            for (int c = 0; c <= MaxColors; c++) lanes[c] = 0;
             var sb = dyn.SolverBodies.Ptr;
+            var map = dyn.SolverMap.Ptr;
+            var ms = dyn.Manifolds.Ptr;
+            int used = 0;
+            for (int m = 0; m < mc; m++)
+            {
+                int a = map[ms[m].BodyA], b = map[ms[m].BodyB];
+                bool ma = sb[a].InvMass > 0f, mb = sb[b].InvMass > 0f;
+                ulong taken = (ma ? colors[a] : 0ul) | (mb ? colors[b] : 0ul);
+                int c = taken == ulong.MaxValue ? MaxColors : M.TrailingZeros(~taken);
+                if (c < MaxColors)
+                {
+                    ulong bit = 1ul << c;
+                    if (ma) colors[a] |= bit;
+                    if (mb) colors[b] |= bit;
+                    if (c >= used) used = c + 1;
+                }
+                slots[m] = (c << 24) | lanes[c]++;
+            }
+            int blocks = 0;
+            var start = dyn.ColorStart.Ptr;
+            for (int c = 0; c <= MaxColors; c++)
+            {
+                start[c] = blocks;
+                blocks += (lanes[c] + 3) >> 2;
+            }
+            start[MaxColors + 1] = blocks;
+            dyn.ColorCount = used;
+            dyn.Blocks.Resize(blocks);
+            dyn.RelVel.Resize(blocks * 16);
+            for (int m = 0; m < mc; m++)
+            {
+                int s = slots[m];
+                int c = s >> 24;
+                slots[m] = start[c] * 4 + (s & 0xffffff);
+            }
+            var bp = dyn.Blocks.Ptr;
+            for (int c = 0; c <= MaxColors; c++)
+            {
+                int n = lanes[c];
+                if ((n & 3) == 0) continue;
+                var last = bp + start[c] + (n >> 2);
+                for (int l = n & 3; l < 4; l++) ContactSolver.ZeroLane(last, l);
+            }
+        }
+
+        void PrepareContacts()
+        {
+            ColorContacts();
+            var sb = dyn.SolverBodies.Ptr;
+            var st = dyn.States.Ptr;
             var map = dyn.SolverMap.Ptr;
             var bodies = Bodies.Ptr;
             var warm = WarmContacts.Ptr;
+            var blocks = dyn.Blocks.Ptr;
+            var relVel = dyn.RelVel.Ptr;
+            var slots = dyn.Slots.Ptr;
             int warmCount = WarmContacts.Length;
             int cursor = 0;
+            int points = 0;
             for (int p = 0; p < dyn.PairInfos.Length; p++)
             {
                 ref var info = ref dyn.PairInfos.Ptr[p];
-                if (info.ConstraintCount == 0)
-                {
-                    info.FirstConstraint = dyn.Constraints.Length;
-                    continue;
-                }
+                if (info.ConstraintCount == 0) continue;
                 int a = info.A, b = info.B;
                 while (cursor < warmCount && (warm[cursor].BodyA < a || (warm[cursor].BodyA == a && warm[cursor].BodyB < b))) cursor++;
                 int warmEnd = cursor;
@@ -34,220 +128,185 @@ namespace Py
                 int ia = map[a], ib = map[b];
                 ref var A = ref sb[ia];
                 ref var B = ref sb[ib];
-                var soft = A.InvMass == 0f || B.InvMass == 0f ? staticSoft : contactSoft;
-                int firstManifold = info.FirstConstraint;
-                info.FirstConstraint = dyn.Constraints.Length;
+                ref var SA = ref st[ia];
+                ref var SB = ref st[ib];
                 for (int k = 0; k < info.ConstraintCount; k++)
                 {
-                    int mi = firstManifold + k;
+                    int mi = info.FirstConstraint + k;
                     ref var m = ref dyn.Manifolds.Ptr[mi];
+                    int slot = slots[mi];
+                    var c = blocks + (slot >> 2);
+                    int l = slot & 3;
+                    var rv = relVel + (slot >> 2) * 16;
                     var n = m.Normal;
                     M.OrthonormalBasis(n, out var t1, out var t2);
-                    var c = new ContactConstraint
+                    c->A[l] = ia;
+                    c->B[l] = ib;
+                    c->Nx[l] = n.x;
+                    c->Ny[l] = n.y;
+                    c->Nz[l] = n.z;
+                    c->T1x[l] = t1.x;
+                    c->T1y[l] = t1.y;
+                    c->T1z[l] = t1.z;
+                    c->MA[l] = A.InvMass;
+                    c->MB[l] = B.InvMass;
+                    StoreSym(c->IA, l, A.InvI);
+                    StoreSym(c->IB, l, B.InvI);
+                    c->Friction[l] = friction;
+                    c->Restitution[l] = restitution;
+                    points += m.Count;
+                    for (int q = 0; q < 4; q++)
                     {
-                        A = ia,
-                        B = ib,
-                        First = dyn.Points.Length,
-                        Count = m.Count,
-                        Manifold = mi,
-                        N = n,
-                        T1 = t1,
-                        T2 = t2,
-                        Friction = friction,
-                        Restitution = restitution,
-                        Soft = soft
-                    };
-                    for (int q = 0; q < m.Count; q++)
-                    {
+                        int s = q * 4 + l;
+                        if (q >= m.Count)
+                        {
+                            ContactSolver.ZeroPoint(c, s);
+                            rv[s] = 0f;
+                            continue;
+                        }
                         var cp = Contacts.Get(m, q);
                         var pb = cp.Position;
                         var pa = pb + n * cp.Distance;
                         var rA = ia == 0 ? default : pa - A.Com;
                         var rB = ib == 0 ? default : pb - B.Com;
-                        var sp = new SolverPoint { Sep = cp.Distance };
-                        sp.AngA = M.Cross(rA, n);
-                        sp.AngB = M.Cross(rB, n);
-                        sp.DwA = A.InvI * sp.AngA;
-                        sp.DwB = B.InvI * sp.AngB;
-                        float kn = A.InvMass + B.InvMass + M.Dot(sp.AngA, sp.DwA) + M.Dot(sp.AngB, sp.DwB);
-                        sp.NMass = kn > 0f ? 1f / kn : 0f;
-                        sp.T1A = M.Cross(rA, t1);
-                        sp.T1B = M.Cross(rB, t1);
-                        sp.T1dA = A.InvI * sp.T1A;
-                        sp.T1dB = B.InvI * sp.T1B;
-                        float k1 = A.InvMass + B.InvMass + M.Dot(sp.T1A, sp.T1dA) + M.Dot(sp.T1B, sp.T1dB);
-                        sp.T1Mass = k1 > 0f ? 1f / k1 : 0f;
-                        sp.T2A = M.Cross(rA, t2);
-                        sp.T2B = M.Cross(rB, t2);
-                        sp.T2dA = A.InvI * sp.T2A;
-                        sp.T2dB = B.InvI * sp.T2B;
-                        float k2 = A.InvMass + B.InvMass + M.Dot(sp.T2A, sp.T2dA) + M.Dot(sp.T2B, sp.T2dB);
-                        sp.T2Mass = k2 > 0f ? 1f / k2 : 0f;
-                        sp.RelVel = M.Dot(n, A.V - B.V) + M.Dot(A.W, sp.AngA) - M.Dot(B.W, sp.AngB);
+                        c->RAx[s] = rA.x;
+                        c->RAy[s] = rA.y;
+                        c->RAz[s] = rA.z;
+                        c->RBx[s] = rB.x;
+                        c->RBy[s] = rB.y;
+                        c->RBz[s] = rB.z;
+                        c->Sep[s] = cp.Distance;
+                        var angA = M.Cross(rA, n);
+                        var angB = M.Cross(rB, n);
+                        c->NMass[s] = InvK(A, B, angA, angB);
+                        c->T1Mass[s] = InvK(A, B, M.Cross(rA, t1), M.Cross(rB, t1));
+                        c->T2Mass[s] = InvK(A, B, M.Cross(rA, t2), M.Cross(rB, t2));
+                        rv[s] = M.Dot(n, SA.V - SB.V) + M.Dot(SA.W, angA) - M.Dot(SB.W, angB);
+                        float ni = 0f, f1 = 0f, f2 = 0f;
                         for (int w = cursor; w < warmEnd; w++)
                         {
                             ref var e = ref warm[w];
                             if (e.Feature != cp.Feature || e.KeyA != m.KeyA || e.KeyB != m.KeyB) continue;
-                            sp.Nimp = e.Normal;
-                            sp.T1imp = M.Dot(e.Friction, t1);
-                            sp.T2imp = M.Dot(e.Friction, t2);
+                            ni = e.Normal;
+                            f1 = M.Dot(e.Friction, t1);
+                            f2 = M.Dot(e.Friction, t2);
                             break;
                         }
-                        dyn.Points.Add(sp);
+                        c->Nimp[s] = ni;
+                        c->T1imp[s] = f1;
+                        c->T2imp[s] = f2;
+                        c->MaxN[s] = 0f;
+                        c->TotalN[s] = 0f;
                     }
-                    dyn.Constraints.Add(c);
                 }
                 cursor = warmEnd;
             }
+            dyn.PointCount = points;
         }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static void StoreSym(float* i, int l, in M3 m)
+        {
+            i[l] = m.c0.x;
+            i[4 + l] = m.c1.x;
+            i[8 + l] = m.c2.x;
+            i[12 + l] = m.c1.y;
+            i[16 + l] = m.c2.y;
+            i[20 + l] = m.c2.z;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static float InvK(in SolverBody A, in SolverBody B, V3 angA, V3 angB)
+        {
+            float k = A.InvMass + B.InvMass + M.Dot(angA, A.InvI * angA) + M.Dot(angB, B.InvI * angB);
+            return k > 0f ? 1f / k : 0f;
+        }
+
+        static SoftParams SoftFor(Soft contact, Soft stiff, float h, float pushout) => new SoftParams
+        {
+            BiasRate = contact.BiasRate,
+            MassScale = contact.MassScale,
+            ImpulseScale = contact.ImpulseScale,
+            StiffBiasRate = stiff.BiasRate,
+            StiffMassScale = stiff.MassScale,
+            StiffImpulseScale = stiff.ImpulseScale,
+            InvH = 1f / h,
+            Pushout = pushout
+        };
 
         void WarmStartContacts()
         {
-            var sb = dyn.SolverBodies.Ptr;
-            var cs = dyn.Constraints.Ptr;
-            var ps = dyn.Points.Ptr;
-            int n = dyn.Constraints.Length;
-            for (int i = 0; i < n; i++)
+            var blocks = dyn.Blocks.Ptr;
+            var st = dyn.States.Ptr;
+            var start = dyn.ColorStart.Ptr;
+            var lanes = dyn.ColorLanes.Ptr;
+#if NET
+            if (!dyn.Scalar && ContactSolver.SimdSupported)
             {
-                ref var c = ref cs[i];
-                ref var A = ref sb[c.A];
-                ref var B = ref sb[c.B];
-                for (int q = 0; q < c.Count; q++)
-                {
-                    ref var p = ref ps[c.First + q];
-                    p.MaxN = 0f;
-                    var P = c.N * p.Nimp + c.T1 * p.T1imp + c.T2 * p.T2imp;
-                    A.V += P * A.InvMass;
-                    A.W += p.DwA * p.Nimp + p.T1dA * p.T1imp + p.T2dA * p.T2imp;
-                    B.V -= P * B.InvMass;
-                    B.W -= p.DwB * p.Nimp + p.T1dB * p.T1imp + p.T2dB * p.T2imp;
-                }
+                for (int c = 0; c < dyn.ColorCount; c++) ContactSolver.WarmStartBlocks(blocks, start[c], start[c + 1], st);
+                ContactSolver.WarmStartLanes(blocks + start[MaxColors], 0, lanes[MaxColors], st);
+                return;
             }
+#endif
+            for (int c = 0; c < dyn.ColorCount; c++) ContactSolver.WarmStartLanes(blocks + start[c], 0, lanes[c], st);
+            ContactSolver.WarmStartLanes(blocks + start[MaxColors], 0, lanes[MaxColors], st);
         }
 
-        void SolveContacts(float h, float pushout, bool useBias)
+        void SolveContacts(in SoftParams sp, bool useBias)
         {
-            var sb = dyn.SolverBodies.Ptr;
-            var cs = dyn.Constraints.Ptr;
-            var ps = dyn.Points.Ptr;
-            int n = dyn.Constraints.Length;
-            float invH = 1f / h;
-            for (int i = 0; i < n; i++)
+            var blocks = dyn.Blocks.Ptr;
+            var st = dyn.States.Ptr;
+            var start = dyn.ColorStart.Ptr;
+            var lanes = dyn.ColorLanes.Ptr;
+#if NET
+            if (!dyn.Scalar && ContactSolver.SimdSupported)
             {
-                ref var c = ref cs[i];
-                ref var A = ref sb[c.A];
-                ref var B = ref sb[c.B];
-                var vA = A.V;
-                var wA = A.W;
-                var vB = B.V;
-                var wB = B.W;
-                float mA = A.InvMass, mB = B.InvMass;
-                var nrm = c.N;
-                float dpn = M.Dot(nrm, A.Dp - B.Dp);
-                for (int q = 0; q < c.Count; q++)
-                {
-                    ref var p = ref ps[c.First + q];
-                    var dv = vA - vB;
-                    float maxF = c.Friction * p.Nimp;
-                    float v1 = M.Dot(c.T1, dv) + M.Dot(wA, p.T1A) - M.Dot(wB, p.T1B);
-                    float v2 = M.Dot(c.T2, dv) + M.Dot(wA, p.T2A) - M.Dot(wB, p.T2B);
-                    float n1 = p.T1imp - p.T1Mass * v1;
-                    float n2 = p.T2imp - p.T2Mass * v2;
-                    float l2 = n1 * n1 + n2 * n2;
-                    if (l2 > maxF * maxF)
-                    {
-                        float s = l2 > 0f ? maxF / MathF.Sqrt(l2) : 0f;
-                        n1 *= s;
-                        n2 *= s;
-                    }
-                    float d1 = n1 - p.T1imp, d2 = n2 - p.T2imp;
-                    p.T1imp = n1;
-                    p.T2imp = n2;
-                    var P = c.T1 * d1 + c.T2 * d2;
-                    vA += P * mA;
-                    wA += p.T1dA * d1 + p.T2dA * d2;
-                    vB -= P * mB;
-                    wB -= p.T1dB * d1 + p.T2dB * d2;
-                }
-                for (int q = 0; q < c.Count; q++)
-                {
-                    ref var p = ref ps[c.First + q];
-                    float s = p.Sep + dpn + M.Dot(A.Th, p.AngA) - M.Dot(B.Th, p.AngB);
-                    float bias = 0f, ms = 1f, isc = 0f;
-                    if (s > 0f) bias = s * invH;
-                    else if (useBias)
-                    {
-                        bias = M.Max(c.Soft.BiasRate * s, -pushout);
-                        ms = c.Soft.MassScale;
-                        isc = c.Soft.ImpulseScale;
-                    }
-                    float vn = M.Dot(nrm, vA - vB) + M.Dot(wA, p.AngA) - M.Dot(wB, p.AngB);
-                    float imp = -p.NMass * ms * (vn + bias) - isc * p.Nimp;
-                    float next = M.Max(p.Nimp + imp, 0f);
-                    imp = next - p.Nimp;
-                    p.Nimp = next;
-                    p.MaxN = M.Max(p.MaxN, imp);
-                    vA += nrm * (imp * mA);
-                    wA += p.DwA * imp;
-                    vB -= nrm * (imp * mB);
-                    wB -= p.DwB * imp;
-                }
-                A.V = vA;
-                A.W = wA;
-                B.V = vB;
-                B.W = wB;
+                for (int c = 0; c < dyn.ColorCount; c++) ContactSolver.SolveBlocks(blocks, start[c], start[c + 1], st, sp, useBias);
+                ContactSolver.SolveLanes(blocks + start[MaxColors], 0, lanes[MaxColors], st, sp, useBias);
+                return;
             }
-            sb[0] = new SolverBody { Rot = Q.Identity, Rot0 = Q.Identity, Body = -1 };
-        }
-
-        void AccumulateTotals()
-        {
-            var ps = dyn.Points.Ptr;
-            for (int i = 0; i < dyn.Points.Length; i++) ps[i].TotalN += ps[i].Nimp;
+#endif
+            for (int c = 0; c < dyn.ColorCount; c++) ContactSolver.SolveLanes(blocks + start[c], 0, lanes[c], st, sp, useBias);
+            ContactSolver.SolveLanes(blocks + start[MaxColors], 0, lanes[MaxColors], st, sp, useBias);
         }
 
         void ApplyRestitution(float threshold)
         {
-            var sb = dyn.SolverBodies.Ptr;
-            var cs = dyn.Constraints.Ptr;
-            var ps = dyn.Points.Ptr;
-            for (int i = 0; i < dyn.Constraints.Length; i++)
+            var blocks = dyn.Blocks.Ptr;
+            var st = dyn.States.Ptr;
+            var start = dyn.ColorStart.Ptr;
+            var lanes = dyn.ColorLanes.Ptr;
+            var rv = dyn.RelVel.Ptr;
+            for (int c = 0; c <= MaxColors; c++)
             {
-                ref var c = ref cs[i];
-                if (c.Restitution <= 0f) continue;
-                ref var A = ref sb[c.A];
-                ref var B = ref sb[c.B];
-                for (int q = 0; q < c.Count; q++)
+                if (c == dyn.ColorCount) c = MaxColors;
+                for (int li = 0; li < lanes[c]; li++)
                 {
-                    ref var p = ref ps[c.First + q];
-                    if (p.RelVel > -threshold || p.MaxN <= 0f) continue;
-                    float vn = M.Dot(c.N, A.V - B.V) + M.Dot(A.W, p.AngA) - M.Dot(B.W, p.AngB);
-                    float imp = -p.NMass * (vn + c.Restitution * p.RelVel);
-                    float next = M.Max(p.Nimp + imp, 0f);
-                    imp = next - p.Nimp;
-                    p.Nimp = next;
-                    p.TotalN += imp;
-                    A.V += c.N * (imp * A.InvMass);
-                    A.W += p.DwA * imp;
-                    B.V -= c.N * (imp * B.InvMass);
-                    B.W -= p.DwB * imp;
+                    int blk = start[c] + (li >> 2);
+                    ContactSolver.RestitutionLane(blocks + blk, li & 3, rv + blk * 16, st, threshold);
                 }
             }
-            sb[0] = new SolverBody { Rot = Q.Identity, Rot0 = Q.Identity, Body = -1 };
         }
 
         void StoreWarm()
         {
             dyn.WarmNext.Clear();
-            var cs = dyn.Constraints.Ptr;
-            var ps = dyn.Points.Ptr;
-            for (int i = 0; i < dyn.Constraints.Length; i++)
+            var blocks = dyn.Blocks.Ptr;
+            var slots = dyn.Slots.Ptr;
+            int mc = dyn.Manifolds.Length;
+            dyn.WarmNext.Reserve(dyn.PointCount);
+            for (int i = 0; i < mc; i++)
             {
-                ref var c = ref cs[i];
-                ref var m = ref dyn.Manifolds.Ptr[c.Manifold];
-                for (int q = 0; q < c.Count; q++)
+                ref var m = ref dyn.Manifolds.Ptr[i];
+                int slot = slots[i];
+                var c = blocks + (slot >> 2);
+                int l = slot & 3;
+                var n = new V3(c->Nx[l], c->Ny[l], c->Nz[l]);
+                var t1 = new V3(c->T1x[l], c->T1y[l], c->T1z[l]);
+                var t2 = M.Cross(n, t1);
+                for (int q = 0; q < m.Count; q++)
                 {
-                    ref var p = ref ps[c.First + q];
+                    int s = q * 4 + l;
                     dyn.WarmNext.Add(new WarmContact
                     {
                         BodyA = m.BodyA,
@@ -255,12 +314,23 @@ namespace Py
                         KeyA = m.KeyA,
                         KeyB = m.KeyB,
                         Feature = Contacts.Get(m, q).Feature,
-                        Normal = p.Nimp,
-                        Friction = c.T1 * p.T1imp + c.T2 * p.T2imp
+                        Normal = c->Nimp[s],
+                        Friction = t1 * c->T1imp[s] + t2 * c->T2imp[s]
                     });
                 }
             }
             (WarmContacts, dyn.WarmNext) = (dyn.WarmNext, WarmContacts);
+        }
+
+        readonly float ManifoldImpulse(int manifold)
+        {
+            int slot = dyn.Slots.Ptr[manifold];
+            var c = dyn.Blocks.Ptr + (slot >> 2);
+            int l = slot & 3;
+            int count = dyn.Manifolds.Ptr[manifold].Count;
+            float impulse = 0f;
+            for (int q = 0; q < count; q++) impulse += c->TotalN[q * 4 + l];
+            return impulse;
         }
     }
 }

@@ -158,7 +158,7 @@ namespace Py
             dyn.Manifolds.Clear();
             dyn.PairInfos.Clear();
             var bodies = Bodies.Ptr;
-            var sb = dyn.SolverBodies.Ptr;
+            var sb = dyn.States.Ptr;
             var map = dyn.SolverMap.Ptr;
             var motions = Motions.Ptr;
             float touch = Solver.TouchDistanceOr;

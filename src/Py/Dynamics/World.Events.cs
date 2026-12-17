@@ -7,8 +7,6 @@ namespace Py
         void BuildEvents()
         {
             dyn.TouchingNext.Clear();
-            var ps = dyn.Points.Ptr;
-            var cs = dyn.Constraints.Ptr;
             for (int p = 0; p < dyn.PairInfos.Length; p++)
             {
                 ref var info = ref dyn.PairInfos.Ptr[p];
@@ -16,11 +14,7 @@ namespace Py
                 if (info.Trigger == 0)
                 {
                     float impulse = 0f;
-                    for (int c = info.FirstConstraint; c < info.FirstConstraint + info.ConstraintCount; c++)
-                    {
-                        ref var cc = ref cs[c];
-                        for (int q = 0; q < cc.Count; q++) impulse += ps[cc.First + q].TotalN;
-                    }
+                    for (int c = info.FirstConstraint; c < info.FirstConstraint + info.ConstraintCount; c++) impulse += ManifoldImpulse(c);
                     info.Impulse = impulse;
                     if (impulse > 0f) info.Touching = 1;
                 }
