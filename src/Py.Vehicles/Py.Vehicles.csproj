@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;netstandard2.1</TargetFrameworks>
+    <RootNamespace>Py.Vehicles</RootNamespace>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Version>$(PyVersion)</Version>
+    <PackageId>Py.Vehicles</PackageId>
+    <Authors>IAFahim</Authors>
+    <Description>Deterministic raycast vehicles for py: wheel casts, suspension, tyre friction, engine, gearbox, steering and aero.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Py\Py.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Py.Vehicles.Tests" />
+  </ItemGroup>
+</Project>

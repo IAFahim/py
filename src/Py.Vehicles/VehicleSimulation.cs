@@ -1,0 +1,910 @@
+using System;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+
+namespace Py.Vehicles
+{
+    internal struct WheelSpin
+    {
+        public float Radius;
+        public float SpeedLongitudinal;
+        public float MotorIncrement;
+        public float BrakeIncrement;
+        public float FrictionToAngular;
+        public float PeakSpeed;
+        public float TailSpeed;
+        public float PeakForce;
+        public float TailForce;
+        public float RiseSlope;
+        public float FallSlope;
+        public float StopScale;
+        public bool Grounded;
+        public bool Braking;
+        public bool CurveValid;
+    }
+
+    public static class VehicleSimulation
+    {
+        public const int MaxWheelsPerVehicle = 32;
+        public const int LongitudinalSlices = 12;
+        const float StaticFrictionAngularVelocity = 0.5f;
+        const float StaticAnchorBias = 0.2f;
+        const float AirDensityHalf = 0.6125f;
+        const float MinimumSlipSpeed = 0.2f;
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct WheelFrame
+        {
+            public V3 Origin;
+            public V3 Direction;
+            public V3 Forward;
+            public V3 Right;
+            public V3 Up;
+            public V3 Tread;
+            public V3 SuspensionStepImpulse;
+            public V3 FrictionStepImpulse;
+            public float SubstepLength;
+            public float InverseInertia;
+            public float AngularVelocityLimit;
+            public float MassForward;
+            public float MassRight;
+            public int DisableStatic;
+        }
+
+        public static VehicleTelemetry Step<TGround>(
+            ref VehicleBody body,
+            int bodyIndex,
+            ref VehicleState state,
+            in VehicleSpec spec,
+            in VehicleInput input,
+            Span<WheelState> wheels,
+            ReadOnlySpan<WheelSpec> wheelSpecs,
+            Span<WheelContact> contacts,
+            ReadOnlySpan<float> table,
+            ref TGround ground,
+            V3 gravity,
+            float deltaTime)
+            where TGround : struct, IWheelGround
+        {
+            VehicleTelemetry telemetry = default;
+            int count = wheels.Length;
+            if (count > MaxWheelsPerVehicle)
+            {
+                count = MaxWheelsPerVehicle;
+            }
+
+            if (wheelSpecs.Length < count)
+            {
+                count = wheelSpecs.Length;
+            }
+
+            if (contacts.Length < count)
+            {
+                count = contacts.Length;
+            }
+
+            if (spec.Disabled != 0)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    contacts[i] = default;
+                    contacts[i].Body = -1;
+                }
+
+                return telemetry;
+            }
+
+            if (!(deltaTime > 0f))
+            {
+                return telemetry;
+            }
+
+            Span<WheelFrame> frames = stackalloc WheelFrame[count];
+
+            for (int i = 0; i < count; i++)
+            {
+                CastWheel(ref body, bodyIndex, ref wheels[i], in wheelSpecs[i], ref contacts[i], ref frames[i], ref ground);
+            }
+
+            Control(ref body, ref state, in spec, in input, wheels.Slice(0, count), wheelSpecs.Slice(0, count), contacts.Slice(0, count), frames, table, deltaTime, ref telemetry);
+
+            int grounded = 0;
+            for (int i = 0; i < count; i++)
+            {
+                UpdateFrame(in body, in wheels[i], in wheelSpecs[i], ref frames[i]);
+                grounded += contacts[i].Grounded;
+            }
+
+            if (grounded > 0)
+            {
+                V3 com = body.WorldCenterOfMass;
+                float share = 1f / grounded;
+                for (int i = 0; i < count; i++)
+                {
+                    if (contacts[i].Grounded != 0)
+                    {
+                        ref WheelFrame frame = ref frames[i];
+                        frame.MassForward = body.EffectiveMass(frame.Forward, frame.Tread, com) * share;
+                        frame.MassRight = body.EffectiveMass(frame.Right, frame.Tread, com) * share;
+                    }
+                }
+            }
+
+            Solve(ref body, in spec, wheels.Slice(0, count), wheelSpecs.Slice(0, count), contacts.Slice(0, count), frames, gravity, deltaTime);
+
+            for (int i = 0; i < count; i++)
+            {
+                ref WheelState wheel = ref wheels[i];
+                wheel.RotationAngle = (wheel.RotationAngle + wheel.AngularVelocity * deltaTime) % M.TwoPi;
+            }
+
+            return telemetry;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static void UpdateFrame(in VehicleBody body, in WheelState wheel, in WheelSpec spec, ref WheelFrame frame)
+        {
+            Q steered = body.Rotation * spec.SuspensionRotation * VehicleMath.AroundY(wheel.SteerAngle);
+            frame.Origin = body.Position + body.Rotation.Rotate(spec.SuspensionPosition);
+            frame.Direction = steered.Rotate(V3.Down);
+            frame.Forward = steered.Rotate(V3.Forward);
+            frame.Right = steered.Rotate(V3.Right);
+            frame.Up = steered.Rotate(V3.Up);
+            frame.Tread = frame.Origin + frame.Direction * (wheel.SuspensionLength + spec.Radius);
+        }
+
+        static void CastWheel<TGround>(
+            ref VehicleBody body,
+            int bodyIndex,
+            ref WheelState wheel,
+            in WheelSpec spec,
+            ref WheelContact contact,
+            ref WheelFrame frame,
+            ref TGround ground)
+            where TGround : struct, IWheelGround
+        {
+            contact = default;
+            contact.Body = -1;
+            frame = default;
+            UpdateFrame(in body, in wheel, in spec, ref frame);
+
+            float radius = spec.Radius < 1e-6f ? 1e-6f : spec.Radius;
+            float inertia = spec.Mass * radius * radius;
+            frame.InverseInertia = inertia < 1e-6f ? 1e6f : 1f / inertia;
+
+            float castLength = spec.SuspensionMaxLength;
+            float minimumCast = radius * 0.05f;
+            if (castLength < minimumCast)
+            {
+                castLength = minimumCast;
+            }
+
+            WheelCast cast = new WheelCast
+            {
+                Origin = frame.Origin,
+                Direction = frame.Direction,
+                Rotation = body.Rotation * spec.SuspensionRotation * VehicleMath.AroundY(wheel.SteerAngle),
+                Length = castLength,
+                Radius = radius,
+                Width = spec.Width,
+                Filter = spec.Filter,
+                Shape = spec.Shape,
+                IgnoreBody = bodyIndex,
+            };
+
+            if (ground.CastWheel(in cast, out WheelGroundHit hit) && M.Dot(hit.Normal, frame.Up) > 0f)
+            {
+                contact.Grounded = 1;
+                contact.Point = hit.Point;
+                contact.Normal = hit.Normal;
+                contact.Body = hit.Body;
+                contact.GroundVelocity = hit.BodyVelocity;
+                contact.Surface = hit.Surface;
+                wheel.SuspensionLength = M.Clamp(hit.Distance, 0f, spec.SuspensionMaxLength > 0f ? spec.SuspensionMaxLength : 0f);
+            }
+            else
+            {
+                wheel.SuspensionLength = spec.SuspensionMaxLength > 0f ? spec.SuspensionMaxLength : 0f;
+            }
+
+            if (contact.Grounded != wheel.Grounded)
+            {
+                contact.Events = contact.Grounded != 0 ? WheelEvents.Landed : WheelEvents.Lifted;
+                wheel.Grounded = contact.Grounded;
+            }
+
+            frame.Tread = frame.Origin + frame.Direction * (wheel.SuspensionLength + spec.Radius);
+            frame.SubstepLength = wheel.SuspensionLength;
+        }
+
+        static void Control(
+            ref VehicleBody body,
+            ref VehicleState state,
+            in VehicleSpec spec,
+            in VehicleInput input,
+            Span<WheelState> wheels,
+            ReadOnlySpan<WheelSpec> wheelSpecs,
+            Span<WheelContact> contacts,
+            Span<WheelFrame> frames,
+            ReadOnlySpan<float> table,
+            float deltaTime,
+            ref VehicleTelemetry telemetry)
+        {
+            V3 localVelocity = body.Rotation.InverseRotate(body.LinearVelocity);
+            float forwardSpeed = localVelocity.z;
+
+            float sensitivityBlend = spec.SteerSensitivityReferenceSpeed > 0f
+                ? M.Saturate(MathF.Abs(forwardSpeed) / spec.SteerSensitivityReferenceSpeed)
+                : 0f;
+            float targetSteering = M.Lerp(
+                spec.SteerSensitivityLowSpeed * input.Steering,
+                spec.SteerSensitivityHighSpeed * input.Steering,
+                sensitivityBlend);
+            state.SteeringPosition = spec.SteerSpeed > 0f
+                ? VehicleMath.StepTowards(state.SteeringPosition, targetSteering, spec.SteerSpeed * deltaTime)
+                : targetSteering;
+
+            int drivenCount = 0;
+            float motorShareSum = 0f;
+            bool minimum = spec.EngineSpeedSource == EngineSpeedSource.Minimum;
+            bool maximum = spec.EngineSpeedSource == EngineSpeedSource.Maximum;
+            float referenceAngularVelocity = 0f;
+            float referenceMagnitude = minimum ? float.PositiveInfinity : -1f;
+            float referenceRadius = 0f;
+            V3 referenceGroundVelocity = default;
+
+            for (int i = 0; i < wheels.Length; i++)
+            {
+                ref readonly WheelSpec wheelSpec = ref wheelSpecs[i];
+                if (!(wheelSpec.MotorShare > 0f))
+                {
+                    continue;
+                }
+
+                drivenCount++;
+                motorShareSum += wheelSpec.MotorShare;
+                float angularVelocity = wheels[i].AngularVelocity;
+                float magnitude = MathF.Abs(angularVelocity);
+                if (maximum ? magnitude > referenceMagnitude : minimum ? magnitude < referenceMagnitude : false)
+                {
+                    referenceMagnitude = magnitude;
+                    referenceAngularVelocity = angularVelocity;
+                    referenceRadius = wheelSpec.Radius;
+                    referenceGroundVelocity = contacts[i].GroundVelocity;
+                }
+                else if (!minimum && !maximum)
+                {
+                    referenceAngularVelocity += angularVelocity;
+                    referenceRadius += wheelSpec.Radius;
+                    referenceGroundVelocity += contacts[i].GroundVelocity;
+                }
+            }
+
+            if (!minimum && !maximum && drivenCount > 0)
+            {
+                float inverse = 1f / drivenCount;
+                referenceAngularVelocity *= inverse;
+                referenceRadius *= inverse;
+                referenceGroundVelocity *= inverse;
+            }
+
+            telemetry.WheelSpeed = referenceAngularVelocity * referenceRadius;
+            V3 bodyForward = body.Rotation.Rotate(V3.Forward);
+            telemetry.RelativeForwardSpeed = forwardSpeed - M.Dot(referenceGroundVelocity, bodyForward);
+
+            float swapThreshold = 0.3f * spec.VirtualScale;
+            if (spec.SwapThrottleAndBrakeInReverse
+                && (telemetry.RelativeForwardSpeed < -swapThreshold || state.GearRatio < 0f)
+                && telemetry.WheelSpeed < swapThreshold)
+            {
+                telemetry.ThrottlePosition = input.Brake;
+                telemetry.BrakePosition = input.Throttle;
+            }
+            else
+            {
+                telemetry.ThrottlePosition = input.Throttle;
+                telemetry.BrakePosition = input.Brake;
+            }
+
+            if (input.ToggleEngine)
+            {
+                SetEngine(ref state, state.EngineRunning == 0, ref telemetry);
+            }
+
+            if (state.EngineRunning == 0 && spec.EngineStartsOnThrottle && telemetry.ThrottlePosition > 0f)
+            {
+                SetEngine(ref state, true, ref telemetry);
+            }
+
+            bool connected = state.GearRatio != 0f && drivenCount > 0;
+            if (state.EngineRunning == 0)
+            {
+                state.EngineAngularVelocity = 0f;
+            }
+            else if (connected)
+            {
+                state.EngineAngularVelocity = referenceAngularVelocity * state.GearRatio;
+            }
+
+            float engineFraction = spec.EngineMaxAngularVelocity > 0f
+                ? M.Saturate(state.EngineAngularVelocity / spec.EngineMaxAngularVelocity)
+                : 0f;
+            float throttle = state.EngineRunning != 0 && telemetry.ThrottlePosition > 0f ? telemetry.ThrottlePosition : 0f;
+            telemetry.EngineTorque = SampleCurve(table, spec.TorqueCurveStart, spec.TorqueCurveCount, engineFraction) * spec.EngineMaxTorque * throttle;
+
+            if (!connected && spec.EngineInertia > 0f)
+            {
+                state.EngineAngularVelocity += telemetry.EngineTorque / spec.EngineInertia * deltaTime;
+            }
+
+            state.EngineAngularVelocity = M.Clamp(state.EngineAngularVelocity, 0f, spec.EngineMaxAngularVelocity);
+
+            if (spec.AutomaticTransmission)
+            {
+                AutoShift(ref state, in spec, in input, telemetry.RelativeForwardSpeed, referenceRadius, table, ref telemetry);
+            }
+            else if (input.ShiftUp)
+            {
+                ShiftInto(ref state, in spec, state.Gear + 1, table, ref telemetry);
+            }
+            else if (input.ShiftDown)
+            {
+                ShiftInto(ref state, in spec, state.Gear - 1, table, ref telemetry);
+            }
+
+            connected = state.GearRatio != 0f && drivenCount > 0;
+            float transmissionTorque = state.GearRatio * telemetry.EngineTorque;
+            int disableStatic = MathF.Abs(transmissionTorque) > 0.01f ? 1 : 0;
+            float speedLimit = spec.SpeedLimit;
+
+            for (int i = 0; i < wheels.Length; i++)
+            {
+                ref readonly WheelSpec wheelSpec = ref wheelSpecs[i];
+                ref WheelState wheel = ref wheels[i];
+                ref WheelContact contact = ref contacts[i];
+                ref WheelFrame frame = ref frames[i];
+
+                if (wheelSpec.MaxSteerAngle != 0f)
+                {
+                    float steer = state.SteeringPosition * wheelSpec.MaxSteerAngle;
+                    if (wheelSpec.Ackermann != 0f)
+                    {
+                        float side = wheelSpec.SuspensionPosition.x < 0f ? -1f : 1f;
+                        if (side == M.Sign(steer))
+                        {
+                            float fraction = MathF.Abs(steer) / MathF.Abs(wheelSpec.MaxSteerAngle);
+                            steer *= M.Lerp(1f, 1f + wheelSpec.Ackermann, fraction);
+                        }
+                    }
+
+                    wheel.SteerAngle = steer;
+                }
+
+                frame.DisableStatic = disableStatic;
+                contact.MotorTorque = connected && wheelSpec.MotorShare != 0f && motorShareSum > 0f
+                    ? wheelSpec.MotorShare / motorShareSum * transmissionTorque
+                    : 0f;
+
+                float brake = telemetry.BrakePosition * spec.MaxBrakeTorque * wheelSpec.BrakeShare;
+                float handbrake = input.Handbrake * spec.MaxBrakeTorque * wheelSpec.HandbrakeShare;
+                float brakeTorque = brake > handbrake ? brake : handbrake;
+                if (MathF.Abs(contact.MotorTorque) <= 1e-6f && wheelSpec.SpinResistanceTorque > brakeTorque)
+                {
+                    brakeTorque = wheelSpec.SpinResistanceTorque;
+                }
+
+                contact.BrakeTorque = brakeTorque > 0f ? brakeTorque : 0f;
+                if (contact.BrakeTorque != 0f)
+                {
+                    contact.MotorTorque = 0f;
+                }
+
+                float wheelLimit = speedLimit > 0f && wheelSpec.Radius > 0f ? speedLimit / wheelSpec.Radius : float.PositiveInfinity;
+                float powertrainLimit = connected && wheelSpec.MotorShare != 0f
+                    ? spec.EngineMaxAngularVelocity / MathF.Abs(state.GearRatio)
+                    : float.PositiveInfinity;
+                frame.AngularVelocityLimit = wheelLimit < powertrainLimit ? wheelLimit : powertrainLimit;
+            }
+
+            if (spec.DragCoefficient > 0f || spec.DownforceCoefficient > 0f)
+            {
+                V3 area = new V3(
+                    spec.Dimensions.y * spec.Dimensions.z,
+                    spec.Dimensions.x * spec.Dimensions.z,
+                    spec.Dimensions.x * spec.Dimensions.y);
+                V3 com = body.WorldCenterOfMass;
+                if (spec.DragCoefficient > 0f)
+                {
+                    float c = -AirDensityHalf * spec.DragCoefficient;
+                    V3 localDrag = new V3(
+                        c * area.x * localVelocity.x * MathF.Abs(localVelocity.x),
+                        c * area.y * localVelocity.y * MathF.Abs(localVelocity.y),
+                        c * area.z * localVelocity.z * MathF.Abs(localVelocity.z)) * deltaTime;
+                    V3 point = body.Position + body.Rotation.Rotate(body.CenterOfMass + spec.DragOffset);
+                    body.ApplyImpulse(body.Rotation.Rotate(localDrag), point, com);
+                }
+
+                if (spec.DownforceCoefficient > 0f)
+                {
+                    V3 impulse = body.Rotation.Rotate(V3.Up) * (-AirDensityHalf * spec.DownforceCoefficient * area.y * localVelocity.z * localVelocity.z * deltaTime);
+                    V3 point = body.Position + body.Rotation.Rotate(body.CenterOfMass + spec.DownforceOffset);
+                    body.ApplyImpulse(impulse, point, com);
+                }
+            }
+        }
+
+        static void SetEngine(ref VehicleState state, bool running, ref VehicleTelemetry telemetry)
+        {
+            if (running && state.EngineRunning == 0)
+            {
+                state.EngineRunning = 1;
+                telemetry.Events |= VehicleEvents.EngineStarted;
+            }
+            else if (!running && state.EngineRunning != 0)
+            {
+                state.EngineRunning = 0;
+                state.EngineAngularVelocity = 0f;
+                telemetry.Events |= VehicleEvents.EngineStopped;
+            }
+        }
+
+        public static float SampleCurve(ReadOnlySpan<float> table, int start, int count, float x)
+        {
+            if (count <= 0)
+            {
+                return 1f;
+            }
+
+            if (count == 1)
+            {
+                return table[start];
+            }
+
+            float position = M.Saturate(x) * (count - 1);
+            int index = (int)position;
+            if (index >= count - 1)
+            {
+                return table[start + count - 1];
+            }
+
+            float t = position - index;
+            return M.Lerp(table[start + index], table[start + index + 1], t);
+        }
+
+        public static bool ShiftInto(ref VehicleState state, in VehicleSpec spec, int gear, ReadOnlySpan<float> table, ref VehicleTelemetry telemetry)
+        {
+            int current = state.Gear;
+            if (gear == current)
+            {
+                return false;
+            }
+
+            float ratio;
+            if (gear == 0)
+            {
+                ratio = 0f;
+            }
+            else if (gear > 0)
+            {
+                if (gear > spec.ForwardGearCount)
+                {
+                    return false;
+                }
+
+                ratio = table[spec.ForwardGearStart + gear - 1] * spec.FinalDriveRatio;
+            }
+            else
+            {
+                if (-gear > spec.ReverseGearCount)
+                {
+                    return false;
+                }
+
+                ratio = table[spec.ReverseGearStart - gear - 1] * spec.FinalDriveRatio;
+            }
+
+            state.GearRatio = ratio;
+            state.Gear = gear;
+            telemetry.Events |= gear > current ? VehicleEvents.ShiftedUp : VehicleEvents.ShiftedDown;
+            return true;
+        }
+
+        static void AutoShift(ref VehicleState state, in VehicleSpec spec, in VehicleInput input, float speed, float wheelRadius, ReadOnlySpan<float> table, ref VehicleTelemetry telemetry)
+        {
+            if (state.Gear == 0)
+            {
+                float threshold = 0.4f * spec.VirtualScale;
+                if (speed > -threshold && input.Throttle > 0f)
+                {
+                    ShiftInto(ref state, in spec, 1, table, ref telemetry);
+                }
+                else if (speed < threshold && input.Brake > 0f)
+                {
+                    ShiftInto(ref state, in spec, -1, table, ref telemetry);
+                }
+
+                return;
+            }
+
+            if (state.GearRatio == 0f)
+            {
+                return;
+            }
+
+            float inverseRatio = 1f / state.GearRatio;
+            float upSpeed = spec.ShiftUpAngularVelocity * inverseRatio * wheelRadius;
+            float downSpeed = spec.ShiftDownAngularVelocity * inverseRatio * wheelRadius;
+
+            if (state.Gear > 0)
+            {
+                if (speed >= upSpeed)
+                {
+                    ShiftInto(ref state, in spec, state.Gear + 1, table, ref telemetry);
+                }
+                else if (speed < downSpeed)
+                {
+                    if (state.Gear == 1)
+                    {
+                        if (input.Throttle == 0f && speed < spec.VirtualScale && state.EngineAngularVelocity <= spec.EngineIdleAngularVelocity)
+                        {
+                            ShiftInto(ref state, in spec, 0, table, ref telemetry);
+                        }
+                    }
+                    else
+                    {
+                        ShiftInto(ref state, in spec, state.Gear - 1, table, ref telemetry);
+                    }
+                }
+            }
+            else
+            {
+                if (speed <= upSpeed)
+                {
+                    ShiftInto(ref state, in spec, state.Gear - 1, table, ref telemetry);
+                }
+                else if (speed > downSpeed)
+                {
+                    if (state.Gear == -1)
+                    {
+                        if (input.Brake == 0f && speed > -spec.VirtualScale)
+                        {
+                            ShiftInto(ref state, in spec, 0, table, ref telemetry);
+                        }
+                    }
+                    else
+                    {
+                        ShiftInto(ref state, in spec, state.Gear + 1, table, ref telemetry);
+                    }
+                }
+            }
+        }
+
+        static void Solve(
+            ref VehicleBody body,
+            in VehicleSpec spec,
+            Span<WheelState> wheels,
+            ReadOnlySpan<WheelSpec> wheelSpecs,
+            Span<WheelContact> contacts,
+            Span<WheelFrame> frames,
+            V3 gravity,
+            float deltaTime)
+        {
+            int substeps = spec.Substeps < 1 ? 1 : spec.Substeps;
+            float h = deltaTime / substeps;
+            float inverseH = 1f / h;
+            V3 gravityVelocity = gravity * h;
+            float sliceTime = h / LongitudinalSlices;
+            float staticThreshold = spec.VirtualScale * 0.2f;
+            float virtualScale = spec.VirtualScale;
+
+            for (int substep = 0; substep < substeps; substep++)
+            {
+                V3 com = body.WorldCenterOfMass;
+
+                for (int i = 0; i < wheels.Length; i++)
+                {
+                    ref readonly WheelSpec wheelSpec = ref wheelSpecs[i];
+                    ref WheelState wheel = ref wheels[i];
+                    ref WheelContact contact = ref contacts[i];
+                    ref WheelFrame frame = ref frames[i];
+                    bool grounded = contact.Grounded != 0;
+                    FrictionCurve curve = wheelSpec.Friction;
+                    float radius = wheelSpec.Radius;
+
+                    V3 treadVelocity = body.PointVelocity(frame.Tread, com) - contact.GroundVelocity;
+                    V3 planar = M.ProjectOnPlane(treadVelocity, contact.Normal);
+                    contact.SpeedLongitudinal = M.Dot(planar, frame.Forward);
+                    contact.SpeedLateral = M.Dot(planar, frame.Right);
+                    float absSpeedX = MathF.Abs(contact.SpeedLongitudinal);
+                    float absSpeedY = MathF.Abs(contact.SpeedLateral);
+
+                    float load = 0f;
+                    if (grounded)
+                    {
+                        V3 suspensionVelocity = body.PointVelocity(frame.Origin, com) + gravityVelocity - contact.GroundVelocity;
+                        float previous = frame.SubstepLength;
+                        float length = previous + M.Dot(suspensionVelocity, contact.Normal) * h;
+                        float maxLength = wheelSpec.SuspensionMaxLength > 0f ? wheelSpec.SuspensionMaxLength : 0f;
+                        length = M.Clamp(length, 0f, maxLength);
+                        frame.SubstepLength = length;
+                        float force = (maxLength - length) * wheelSpec.SpringStiffness - (length - previous) * inverseH * wheelSpec.SpringDamping;
+                        if (force < 0f)
+                        {
+                            force = 0f;
+                        }
+
+                        frame.SuspensionStepImpulse = contact.Normal * (force * h);
+                        contact.SuspensionImpulse += frame.SuspensionStepImpulse;
+                        load = force;
+
+                        if (!(wheelSpec.SuspensionMaxLength > 0f))
+                        {
+                            float effectiveMass = body.EffectiveMass(frame.Direction, frame.Tread, com);
+                            load = effectiveMass * M.Dot(gravity, frame.Direction);
+                            if (load < 0f)
+                            {
+                                load = 0f;
+                            }
+                        }
+                    }
+                    else
+                    {
+                        frame.SuspensionStepImpulse = default;
+                        contact.SuspensionImpulse = default;
+                    }
+
+                    float maxFrictionX = curve.MaximumGrip(MathF.Abs(wheel.SlipLongitudinal)) * load;
+                    float maxFrictionY = curve.MaximumGrip(MathF.Abs(wheel.SlipLateral)) * load;
+
+                    float clampedForward = absSpeedX < virtualScale ? virtualScale : absSpeedX;
+                    wheel.SlipLateral = grounded ? M.Atan2(contact.SpeedLateral, clampedForward) * (1f / M.HalfPi) : 0f;
+                    float frictionY = (wheel.SlipLateral >= 0f ? -1f : 1f) * curve.Evaluate(MathF.Abs(wheel.SlipLateral)) * load;
+
+                    float inertiaTimesSlice = frame.InverseInertia * sliceTime;
+                    float motorIncrement = contact.MotorTorque * inertiaTimesSlice;
+                    float brakeIncrement = contact.BrakeTorque * inertiaTimesSlice;
+                    float frictionToAngular = radius * inertiaTimesSlice;
+                    float slipSpeed = absSpeedX < MinimumSlipSpeed ? MinimumSlipSpeed : absSpeedX;
+                    if (contact.SpeedLongitudinal < 0f)
+                    {
+                        slipSpeed = -slipSpeed;
+                    }
+
+                    float inverseSlipSpeed = 1f / slipSpeed;
+                    bool curveValid = curve.PeakSlip > 0f && curve.TailSlip > curve.PeakSlip;
+                    float peakSpeed = curve.PeakSlip * MathF.Abs(slipSpeed);
+                    float tailSpeed = curve.TailSlip * MathF.Abs(slipSpeed);
+                    float peakForce = curveValid ? curve.PeakGrip * load : 0f;
+                    float tailForce = curveValid ? curve.TailGrip * load : 0f;
+                    float riseSlope = curveValid ? peakForce / peakSpeed : 0f;
+                    float fallSlope = curveValid ? (tailForce - peakForce) / (tailSpeed - peakSpeed) : 0f;
+                    float sliceStopScale = frictionToAngular > 0f ? 1f / (radius * frictionToAngular) : float.PositiveInfinity;
+                    float driveDelta = (wheel.AngularVelocity + motorIncrement * LongitudinalSlices) * radius - contact.SpeedLongitudinal;
+                    float angularVelocity = wheel.AngularVelocity;
+                    bool braking = contact.BrakeTorque > 0f;
+
+                    WheelSpin spin;
+                    spin.Radius = radius;
+                    spin.SpeedLongitudinal = contact.SpeedLongitudinal;
+                    spin.MotorIncrement = motorIncrement;
+                    spin.BrakeIncrement = brakeIncrement;
+                    spin.FrictionToAngular = frictionToAngular;
+                    spin.PeakSpeed = peakSpeed;
+                    spin.TailSpeed = tailSpeed;
+                    spin.PeakForce = peakForce;
+                    spin.TailForce = tailForce;
+                    spin.RiseSlope = riseSlope;
+                    spin.FallSlope = fallSlope;
+                    spin.StopScale = sliceStopScale;
+                    spin.Grounded = grounded;
+                    spin.Braking = braking;
+                    spin.CurveValid = curveValid;
+                    float frictionX = Spin(in spin, ref angularVelocity, true);
+
+                    wheel.SlipLongitudinal = grounded ? (angularVelocity * radius - contact.SpeedLongitudinal) * inverseSlipSpeed : 0f;
+
+                    float inputForce = braking ? contact.BrakeTorque / radius : MathF.Abs(contact.MotorTorque) / radius;
+                    float stopX;
+                    if (braking)
+                    {
+                        stopX = MathF.Abs(angularVelocity * radius - contact.SpeedLongitudinal) * frame.MassForward * inverseH;
+                    }
+                    else
+                    {
+                        float coupling = (frame.MassForward > 0f ? 1f / frame.MassForward : 0f) + radius * radius * frame.InverseInertia;
+                        stopX = coupling > 0f ? MathF.Abs(driveDelta) * inverseH / coupling : float.PositiveInfinity;
+                    }
+                    if (stopX < inputForce)
+                    {
+                        inputForce = stopX;
+                    }
+
+                    frictionX = M.Clamp(frictionX, -inputForce, inputForce);
+                    float stopY = absSpeedY * frame.MassRight * inverseH;
+                    frictionY = M.Clamp(frictionY, -stopY, stopY);
+
+                    wheel.SlipLongitudinal = M.Clamp(wheel.SlipLongitudinal, -1f, 1f);
+                    wheel.SlipLateral = M.Clamp(wheel.SlipLateral, -1f, 1f);
+
+                    float limit = frame.AngularVelocityLimit;
+                    if (limit < float.PositiveInfinity && limit > 0f)
+                    {
+                        angularVelocity = M.Clamp(angularVelocity, -limit, limit);
+                        if (grounded)
+                        {
+                            float overspeed = absSpeedX - limit * radius;
+                            if (overspeed > 0f)
+                            {
+                                frictionX += load * overspeed * (contact.SpeedLongitudinal >= 0f ? -1f : 1f);
+                            }
+                        }
+                    }
+
+                    wheel.AngularVelocity = angularVelocity;
+
+                    if (frame.DisableStatic == 0
+                        && grounded
+                        && absSpeedX < staticThreshold
+                        && absSpeedY < staticThreshold
+                        && contact.MotorTorque == 0f
+                        && MathF.Abs(angularVelocity) < StaticFrictionAngularVelocity)
+                    {
+                        if (wheel.StaticAnchorSet == 0)
+                        {
+                            wheel.StaticAnchorSet = 1;
+                            wheel.StaticAnchor = frame.Tread;
+                        }
+                        else
+                        {
+                            wheel.StaticAnchor += M.ProjectOnPlane(contact.GroundVelocity * h, frame.Up);
+                        }
+
+                        V3 drift = M.ProjectOnPlane(wheel.StaticAnchor - frame.Tread, frame.Up) * (StaticAnchorBias * inverseH);
+                        V3 correction = drift - M.ProjectOnPlane(treadVelocity, frame.Up);
+                        frictionX = M.Dot(correction, frame.Forward) * frame.MassForward * inverseH;
+                        frictionY = M.Dot(correction, frame.Right) * frame.MassRight * inverseH;
+                    }
+                    else
+                    {
+                        wheel.StaticAnchorSet = 0;
+                    }
+
+                    frictionX = M.Clamp(frictionX, -maxFrictionX, maxFrictionX);
+                    frictionY = M.Clamp(frictionY, -maxFrictionY, maxFrictionY);
+
+                    float circle = M.Saturate(MathF.Abs(wheel.SlipLongitudinal) / curve.PeakSlip) * wheelSpec.FrictionCircleStrength;
+                    frictionY *= 1f - circle * circle * circle;
+
+                    frame.FrictionStepImpulse = (frame.Forward * frictionX + frame.Right * frictionY) * h;
+                    contact.FrictionImpulse += frame.FrictionStepImpulse;
+                }
+
+                V3 linear = default;
+                V3 angular = default;
+                for (int i = 0; i < wheels.Length; i++)
+                {
+                    ref readonly WheelSpec wheelSpec = ref wheelSpecs[i];
+                    ref WheelFrame frame = ref frames[i];
+                    ref WheelContact contact = ref contacts[i];
+                    int pair = wheelSpec.AxlePair;
+                    if ((uint)pair < (uint)wheels.Length
+                        && wheelSpec.AntiRollStiffness > 0f
+                        && wheelSpec.SuspensionMaxLength > 0f
+                        && contact.Grounded != 0
+                        && contacts[pair].Grounded != 0)
+                    {
+                        float difference = frames[pair].SubstepLength - frame.SubstepLength;
+                        V3 antiRoll = contact.Normal * (difference * wheelSpec.AntiRollStiffness * 0.5f * h);
+                        frame.SuspensionStepImpulse += antiRoll;
+                        contact.SuspensionImpulse += antiRoll;
+                    }
+
+                    linear += frame.SuspensionStepImpulse;
+                    angular += M.Cross(frame.Origin - com, frame.SuspensionStepImpulse);
+                    linear += frame.FrictionStepImpulse;
+                    angular += M.Cross(frame.Tread - com, frame.FrictionStepImpulse);
+                }
+
+                body.ApplyLinearImpulse(linear);
+                body.ApplyAngularImpulse(angular);
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static float Spin(in WheelSpin spin, ref float angularVelocity, bool closedForm)
+        {
+            float frictionX = 0f;
+            const float inverseSlices = 1f / LongitudinalSlices;
+            int slicesLeft = LongitudinalSlices;
+            if (closedForm && spin.Grounded && spin.CurveValid)
+            {
+                float rate = spin.RiseSlope * spin.FrictionToAngular * spin.Radius;
+                float side = angularVelocity > 0f ? 1f : angularVelocity < 0f ? -1f : 0f;
+                if (rate > 0f && rate <= 1f && (!spin.Braking || side != 0f))
+                {
+                    float keep = 1f - rate;
+                    float push = spin.Braking ? 0f : spin.MotorIncrement * spin.Radius;
+                    float pull = spin.Braking ? side * spin.BrakeIncrement * spin.Radius : 0f;
+                    float first = angularVelocity * spin.Radius + push - spin.SpeedLongitudinal;
+                    float settle = (push - pull) / rate;
+                    bool inside = MathF.Abs(first) <= spin.PeakSpeed && MathF.Abs(settle) <= spin.PeakSpeed;
+                    if (inside && spin.Braking)
+                    {
+                        float margin = spin.BrakeIncrement * spin.Radius;
+                        float a = (spin.SpeedLongitudinal + keep * first) * side;
+                        float b = (spin.SpeedLongitudinal + keep * settle) * side;
+                        inside = a > margin && b > margin;
+                    }
+
+                    if (inside)
+                    {
+                        float keep2 = keep * keep;
+                        float keep4 = keep2 * keep2;
+                        float keep8 = keep4 * keep4;
+                        float keepLast = keep8 * keep2 * keep;
+                        float keepAll = keepLast * keep;
+                        float sum = settle * LongitudinalSlices + (first - settle) * ((1f - keepAll) / rate);
+                        frictionX = spin.RiseSlope * sum * inverseSlices;
+                        float last = settle + (first - settle) * keepLast;
+                        angularVelocity = (spin.SpeedLongitudinal + keep * last - pull) / spin.Radius;
+                        slicesLeft = 0;
+                    }
+                }
+            }
+
+            for (int slice = 0; slice < slicesLeft; slice++)
+            {
+                float sliceStart = angularVelocity;
+                float sliceForce = 0f;
+                if (!spin.Braking)
+                {
+                    angularVelocity += spin.MotorIncrement;
+                }
+
+                if (spin.Grounded)
+                {
+                    float speedDelta = angularVelocity * spin.Radius - spin.SpeedLongitudinal;
+                    float absDelta = MathF.Abs(speedDelta);
+                    sliceForce = absDelta <= spin.PeakSpeed
+                        ? absDelta * spin.RiseSlope
+                        : absDelta >= spin.TailSpeed ? spin.TailForce : spin.PeakForce + (absDelta - spin.PeakSpeed) * spin.FallSlope;
+                    float sliceStop = absDelta * spin.StopScale;
+                    if (sliceForce > sliceStop)
+                    {
+                        sliceForce = sliceStop;
+                    }
+
+                    sliceForce *= M.Sign(speedDelta);
+                    angularVelocity -= sliceForce * spin.FrictionToAngular;
+                    frictionX += sliceForce * inverseSlices;
+                }
+
+                if (spin.Braking)
+                {
+                    if (angularVelocity > 0f)
+                    {
+                        angularVelocity = angularVelocity > spin.BrakeIncrement ? angularVelocity - spin.BrakeIncrement : 0f;
+                    }
+                    else if (angularVelocity < 0f)
+                    {
+                        angularVelocity = angularVelocity < -spin.BrakeIncrement ? angularVelocity + spin.BrakeIncrement : 0f;
+                    }
+                }
+
+                if (angularVelocity == sliceStart)
+                {
+                    frictionX += sliceForce * inverseSlices * (slicesLeft - 1 - slice);
+                    break;
+                }
+            }
+            return frictionX;
+        }
+
+        public static void WheelPose(in VehicleBody body, in WheelSpec spec, in WheelState wheel, out V3 position, out Q rotation)
+        {
+            Q steered = body.Rotation * spec.SuspensionRotation * VehicleMath.AroundY(wheel.SteerAngle);
+            position = body.Position + body.Rotation.Rotate(spec.SuspensionPosition) + steered.Rotate(V3.Down) * wheel.SuspensionLength;
+            rotation = steered * M.AxisAngle(V3.Right, wheel.RotationAngle);
+        }
+    }
+}

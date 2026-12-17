@@ -67,6 +67,23 @@ After `docs/ref/character.md`: properties, update steps in order, grounding, ste
 
 After `docs/ref/vehicle.md`: wheel casts, suspension, tyre friction curves and combined slip, sub-steps, anti-roll bars, slope anchor, engine, gearbox, Ackermann steering, drag and downforce, netcode state. Fix the two Unity bugs the spec names (zero forward speed divides by zero; anti-roll direction). Then the 26 tests in that file.
 
+- [x] `src/Py.Vehicles`: wheel ray and shape casts, spring and damper suspension, sub-steps, 12 longitudinal slices, piecewise friction curve, friction circle, anti-roll bars, static anchor, engine torque curve, automatic and manual gearbox with reverse, Ackermann, drag and downforce, speed and rev limiters. Notes in [docs/vehicles.md](docs/vehicles.md).
+- [x] Both Unity bugs fixed: lateral slip clamps the forward speed to the virtual scale, and the anti-roll impulse acts along the contact normal.
+- [x] Stepping against `World`: casts with `Filter`, triggers and non-solid materials skipped, ground point velocity from dynamic and kinematic bodies, reactions sent as `World.AddPush` in index order. Range API for threads; parallel and serial runs give the same digest.
+- [x] Rollback state is `VehicleBody`, `VehicleState` and `WheelState`; rewind and resimulate gives the same digest.
+- [x] The 26 behaviours of the reference, 29 tests in `ReferenceTests`, plus driving, determinism, world, spin and hook tests: 61 pass, 1 skipped.
+- [x] Hooks for bridges: per-wheel `Surface` (ground material id) and `Landed`/`Lifted` events on `WheelContact`, grounded state kept in `WheelState` for rollback, and `VehicleSpec.Disabled`.
+- [ ] Cylinder wheels: `CastShape` of a cylinder against a box returns wrong fractions (sphere, capsule and box are correct). The test `CylinderWheelsSettleLikeRayWheels` is skipped until core fixes it; use ray or sphere wheels until then.
+- [ ] Unity adapter and a Burst compile check (item 8).
+
+Divergences from Unity Vehicles 0.1.1-exp.1, each covered by a test:
+
+- The slice loop stops each slice's friction at the point where tread and ground speed match, and the drive clamp uses the wheel and body as one coupled pair. Unity's explicit slices chatter at low sub-step counts, and its post-slice clamp throws the drive away, so a car under throttle crawled at 1 to 2 sub-steps. Drive is now the same within 3% from 1 to 48 sub-steps, so the car preset uses 2.
+- When a wheel's slip stays on the straight first part of the friction curve, the 12 slices are solved in closed form (a geometric series) instead of looped. `SpinTests` checks it against the loop over 40,000 random wheels. This took 12 sub-steps from 17.8 ms to 11.9 ms for 10k vehicles on 4 threads.
+- Friction never overshoots: longitudinal and lateral friction are clamped to the impulse that stops the slip in one sub-step, split over grounded wheels. The parked car no longer chatters.
+- The static anchor is damped (bias 0.2) and replaces slip friction while it holds.
+- Spring stiffness is in N/m (Unity uses N/mm). The reverse ratio is negative. A stopped engine has zero speed. The engine on/off input applies in the same step. An airborne wheel, or one whose ground faces away, goes to full extension.
+
 ## 5. Movement beyond walking
 
 Each is a test scene in .NET first:
@@ -98,6 +115,8 @@ Targets, measured on one core and on all cores of a stated machine, with 0 B war
 | Vehicles (4 wheels, 12 sub-steps) | 10k per frame across cores |
 | Rigid bodies with contacts (stacks and piles) | 50k per frame across cores |
 | Snapshot capture | under 50 µs for 4,096 bodies; resimulate 30 frames under 2 ms for 4,096 kinematic agents |
+
+Vehicles, measured on a 4-thread Xeon at 2.30 GHz with `benchmarks/Py.Vehicles.Bench` (flat ground, 0 B warm allocation, rewind verified first): at 12 sub-steps, 10k vehicles take 37.9 ms on one core and 11.9 ms median (9.1 ms best) on 4 threads, which meets the target. At the preset's 2 sub-steps, 10k take 13.0 ms on one core and 4.3 ms on 4 threads, and 100k take 41.9 ms on 4 threads.
 
 Each row gets a benchmark that verifies its output before timing, paired A/B runs as BRIEF.md says, and an honest result in this file, met or not.
 
