@@ -316,6 +316,7 @@ public static unsafe class Program
         inst.PhaseCalls = 0;
         inst.ResetTimers();
         for (int i = 0; i < frames; i++) inst.Step();
+        long gathers = inst.Contexts[0].RegionGathers;
         if (plain.Digest() != inst.Digest())
         {
             Console.WriteLine("  verification failed: instrumented pipeline diverged from UpdateCharacter");
@@ -335,6 +336,8 @@ public static unsafe class Program
         for (int k = 0; k < Phases.Count; k++) Console.WriteLine($"  {Phases.Names[k],-40} {ns[k],10:F1} {ns[k] / sum,8:P1}");
         Console.WriteLine($"  {"sum",-40} {sum,10:F1}");
         Console.WriteLine($"  {"uninstrumented UpdateCharacter",-40} {plain.CharacterMs * 1e6 / ((double)frames * count),10:F1}");
+        Console.WriteLine($"  digest {plain.Digest():X16}");
+        Console.WriteLine($"  region gathers per character update {(double)gathers / ((double)(frames + 60) * count):F2}");
         return 0;
     }
 }

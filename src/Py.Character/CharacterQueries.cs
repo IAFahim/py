@@ -120,6 +120,9 @@ namespace Py.Character
             var origin = bb.Center;
             var inv = new V3(1f / input.Translation.x, 1f / input.Translation.y, 1f / input.Translation.z);
             ref var ctx = ref *s.Context;
+            ref var cast = ref w.Shapes.Shapes.Ptr[input.Shape];
+            bool round = SweepFilter.IsRound(cast.Type);
+            var moving = round ? SweepFilter.From(cast, input.Start) : default;
             int n = ctx.Candidates.Length;
             int* bodies = ctx.Candidates.Ptr;
             float* q = ctx.CandidateBounds.Ptr;
@@ -131,6 +134,11 @@ namespace Py.Character
                     if ((mask & 1) == 0) continue;
                     int body = bodies[k * CandidateBlocks.Lanes + l];
                     ref var other = ref w.Bodies.Ptr[body];
+                    if (round)
+                    {
+                        ref var target = ref w.Shapes.Shapes.Ptr[other.Shape];
+                        if (SweepFilter.IsRound(target.Type) && !SweepFilter.MayHit(moving, input.Translation, SweepFilter.From(target, other.Pose))) continue;
+                    }
                     if (!Narrow.CastShape(w.Shapes, input.Shape, input.Start, input.Translation, other.Shape, other.Pose, 1f, out float f, out var p, out var nrm, out int sk)) continue;
                     c.Add(new CastHit { Fraction = f, Position = p, Normal = nrm, Body = body, SubKey = sk, Material = other.Material });
                 }

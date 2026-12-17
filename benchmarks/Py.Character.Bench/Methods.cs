@@ -26,6 +26,9 @@ public static class Methods
     public static readonly BodyVelocity[] VB = new BodyVelocity[N];
     public static readonly BodyMass[] MA = new BodyMass[N];
     public static readonly BodyMass[] MB = new BodyMass[N];
+    internal static readonly Shape[] Caps = new Shape[N];
+    internal static readonly RoundSegment[] S0 = new RoundSegment[N];
+    internal static readonly RoundSegment[] S1 = new RoundSegment[N];
     static float sink;
     static int failures;
 
@@ -71,6 +74,10 @@ public static class Methods
             VA[i] = new BodyVelocity { Linear = RandV(4f), Angular = RandV(2f) };
             VB[i] = new BodyVelocity { Linear = RandV(4f), Angular = RandV(2f) };
             MA[i] = new BodyMass { Frame = new Pose(RandQ(), RandV(0.3f)), InvMass = 0.5f + Rand(), InvInertia = new V3(0.5f + Rand(), 0.5f + Rand(), 0.5f + Rand()) };
+            bool sphere = Rand() < 0.2f;
+            Caps[i] = new Shape { Type = sphere ? ShapeType.Sphere : ShapeType.Capsule, A = sphere ? default : new V3(0f, -0.5f, 0f), B = sphere ? default : new V3(0f, 0.5f, 0f), Radius = 0.2f + Rand() * 0.4f };
+            S0[i] = SweepFilter.From(Caps[i], P0[i]);
+            S1[i] = SweepFilter.From(Caps[i], P1[i]);
             MB[i] = new BodyMass { Frame = new Pose(RandQ(), RandV(0.3f)), InvMass = 0.5f + Rand(), InvInertia = new V3(0.5f + Rand(), 0.5f + Rand(), 0.5f + Rand()) };
         }
     }
@@ -91,6 +98,8 @@ public static class Methods
         for (int i = 0; i < N; i++)
         {
             V3 a = A[i], b = B[i], u = U[i], n = Nn[i];
+            Expect("SweepFilter.From", NearV(S0[i].Center, P0[i].pos, 1e-5f) && S0[i].Radius == Caps[i].Radius, i);
+            Expect("SweepFilter.MayHit", SweepFilter.MayHit(S0[i], default, S0[i]), i);
             var p = CharacterMath.ProjectOnVector(a, b);
             Expect("ProjectOnVector", M.Length(M.Cross(p, b)) <= 1e-3f * (1f + M.Length(a)) && MathF.Abs(M.Dot(a - p, b)) <= 1e-3f * (1f + M.Length(a) * M.Length(b)), i);
             var ro = CharacterMath.ReorientVectorOnPlaneAlongDirection(a, n, V3.Up);
@@ -183,6 +192,9 @@ public static class Methods
     struct ApplyImpulse : IOp { public float Run(int i) { var v = VA[i]; BodyMath.ApplyImpulse(ref v, MA[i], P0[i], B[i], C[i]); return v.Angular.x; } }
     struct SolveImpulses : IOp { public float Run(int i) { BodyMath.SolveCollisionImpulses(VA[i], VB[i], MA[i], MB[i], P0[i], P1[i], C[i], U[i], out var a, out var b); return a.x + b.y; } }
 
+    struct SweepFrom : IOp { public float Run(int i) => SweepFilter.From(Caps[i], P0[i]).Center.x; }
+    struct SweepMayHit : IOp { public float Run(int i) => SweepFilter.MayHit(S0[i], B[i] * 0.3f, S1[i]) ? 1f : 0f; }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     static float Pass<T>(ref T op) where T : struct, IOp
     {
@@ -255,6 +267,8 @@ public static class Methods
         Measure<PointVelocity>("BodyMath.PointVelocity");
         Measure<ApplyImpulse>("BodyMath.ApplyImpulse");
         Measure<SolveImpulses>("BodyMath.SolveCollisionImpulses");
+        Measure<SweepFrom>("SweepFilter.From");
+        Measure<SweepMayHit>("SweepFilter.MayHit");
         Console.WriteLine($"  sink {sink:G3}");
         return 0;
     }

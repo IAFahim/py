@@ -46,6 +46,8 @@ Checked against the performance rules in AGENTS.md on 2026-12-17 (pull request 8
 | BodyMath.PointVelocity | 52.7 | 0 |
 | BodyMath.ApplyImpulse | 63.9 | 0 |
 | BodyMath.SolveCollisionImpulses | 190.0 | 0 |
+| SweepFilter.From | 19.4 | 0 |
+| SweepFilter.MayHit | 92.6 | 0 |
 
 The inputs are random rotations, so branches mispredict more than in play. The slerp and look-rotation costs are mostly `M.Slerp` (`Acos` plus three `Sin`) and `M.FromBasis`, which are in core.
 
@@ -68,6 +70,18 @@ The inputs are random rotations, so branches mispredict more than in play. The s
 | RecordDeferred | 11.3 |
 
 The query kernels (`CharacterQueries.CastAll`, `DistanceAll`, `RaycastClosest`, `CastClosestObstruction`, `FilterForMove`, `SortCastHits`) and the `CharacterDefaults` hooks are measured inside these phases. `CandidateBlocks` masks are verified bit for bit against the scalar path in `SimdTests` and are visible in the profile.
+
+## Character-vs-character cast filter
+
+`Py.Character.Bench phases` now prints region gathers per update (1.00) and the digest. Counting narrowphase calls showed 3.57 cast calls per update of which 1.47 hit, and 1.75 of the misses were against other characters' capsules: their boxes overlap the swept box, but the round shapes are clearly apart.
+
+`SweepFilter.MayHit` is a conservative test for sphere and capsule pairs. It projects onto the plane across the target's axis, takes the distance from the target to the moving centre's path, and subtracts the moving segment's projected half length, which is a lower bound on the true distance. It rejects only when that bound exceeds both radii plus 1 mm and a relative slack, so it never drops a hit that `Narrow.CastShape` would find. `SweepFilterTests` checks this on 200,000 random pairs, including poses up to 2 km from the origin on each axis and grazing contacts, and the scene digest is unchanged.
+
+- Narrow cast calls per update: 3.57 to 1.89; misses on capsules 1.75 to 0.07; hits unchanged at 1.47.
+- 10k characters, 1 worker: 21.4 to 20.2 ms per frame (three interleaved runs each).
+- 100k characters: within run-to-run noise. At that density the region query and the tree rebuild dominate.
+
+On x86 the block masks now use `minps` and `maxps`. Their definition, `a < b ? a : b` and `a > b ? a : b` with the second operand returned for NaN and for equal zeros, matches the scalar `M.Min` and `M.Max` bit for bit, so `SimdTests` still compare equal. ARM keeps the compare and select form, because `fmin` and `fmax` propagate NaN and order the zeros differently.
 
 ## Per-tick system work (scene bench "other" timer, 100k characters)
 
