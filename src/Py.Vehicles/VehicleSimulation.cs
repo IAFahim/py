@@ -23,7 +23,7 @@ namespace Py.Vehicles
         public bool CurveValid;
     }
 
-    public static class VehicleSimulation
+    public static partial class VehicleSimulation
     {
         public const int MaxWheelsPerVehicle = 32;
         public const int LongitudinalSlices = 12;
@@ -119,10 +119,43 @@ namespace Py.Vehicles
             for (int i = 0; i < count; i++)
             {
                 ref WheelState wheel = ref wheels[i];
-                wheel.RotationAngle = (wheel.RotationAngle + wheel.AngularVelocity * deltaTime) % M.TwoPi;
+                wheel.RotationAngle = WrapAngle(wheel.RotationAngle + wheel.AngularVelocity * deltaTime);
             }
 
             return telemetry;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static float WrapAngle(float angle)
+        {
+            const float turn = M.TwoPi;
+            const float twoTurns = 2f * M.TwoPi;
+            if (angle >= 0f)
+            {
+                if (angle < turn)
+                {
+                    return angle;
+                }
+
+                if (angle < twoTurns)
+                {
+                    return angle - turn;
+                }
+            }
+            else
+            {
+                if (angle > -turn)
+                {
+                    return angle;
+                }
+
+                if (angle < -turn && angle > -twoTurns)
+                {
+                    return angle + turn;
+                }
+            }
+
+            return angle % turn;
         }
 
         internal static void Prepare<TGround>(
@@ -630,27 +663,17 @@ namespace Py.Vehicles
             }
         }
 
-        internal static void Solve(
-            ref VehicleBody body,
-            in VehicleSpec spec,
-            Span<WheelState> wheels,
+        internal static void SolveConstants(
+            in VehicleBody body,
             ReadOnlySpan<WheelSpec> wheelSpecs,
             Span<WheelContact> contacts,
             Span<WheelFrame> frames,
             V3 gravity,
-            float deltaTime)
+            float sliceTime,
+            V3 com,
+            Q inertiaFrame)
         {
-            int substeps = spec.Substeps < 1 ? 1 : spec.Substeps;
-            float h = deltaTime / substeps;
-            float inverseH = 1f / h;
-            V3 gravityVelocity = gravity * h;
-            float sliceTime = h / LongitudinalSlices;
-            float staticThreshold = spec.VirtualScale * 0.2f;
-            float virtualScale = spec.VirtualScale;
-            V3 com = body.WorldCenterOfMass;
-            Q inertiaFrame = body.InertiaFrame;
-
-            for (int i = 0; i < wheels.Length; i++)
+            for (int i = 0; i < frames.Length; i++)
             {
                 ref readonly WheelSpec wheelSpec = ref wheelSpecs[i];
                 ref WheelContact contact = ref contacts[i];
@@ -678,6 +701,29 @@ namespace Py.Vehicles
                     frame.RestLoad = restLoad < 0f ? 0f : restLoad;
                 }
             }
+
+        }
+
+        internal static void SolveScalar(
+            ref VehicleBody body,
+            in VehicleSpec spec,
+            Span<WheelState> wheels,
+            ReadOnlySpan<WheelSpec> wheelSpecs,
+            Span<WheelContact> contacts,
+            Span<WheelFrame> frames,
+            V3 gravity,
+            float deltaTime)
+        {
+            int substeps = spec.Substeps < 1 ? 1 : spec.Substeps;
+            float h = deltaTime / substeps;
+            float inverseH = 1f / h;
+            V3 gravityVelocity = gravity * h;
+            float sliceTime = h / LongitudinalSlices;
+            float staticThreshold = spec.VirtualScale * 0.2f;
+            float virtualScale = spec.VirtualScale;
+            V3 com = body.WorldCenterOfMass;
+            Q inertiaFrame = body.InertiaFrame;
+            SolveConstants(in body, wheelSpecs, contacts, frames, gravity, sliceTime, com, inertiaFrame);
 
             for (int substep = 0; substep < substeps; substep++)
             {

@@ -12,8 +12,8 @@ All data is unmanaged structs in flat arrays. A vehicle owns the wheel range `[F
 | `WheelSpec` | config | mount pose, radius, suspension travel, spring and damper (N/m), friction curves, axle pair and anti-roll, motor, brake and handbrake shares, cast `Filter` and `Shape` |
 | `VehicleInput` | per tick | throttle, brake, steering, handbrake, shift up or down, engine toggle |
 | `VehicleState` | rollback | steering position, engine speed, gear ratio, gear, engine running |
-| `WheelState` | rollback | steer angle, angular velocity, rotation angle, suspension length, slips, static anchor, grounded last step |
-| `WheelContact` | output | grounded, hit body, `Surface` (the ground body's material id), `Grip` (the surface grip used), `Events` (`Landed`, `Lifted`), point, normal, ground velocity, suspension and friction impulses, motor and brake torque |
+| `WheelState` | rollback, 40 bytes | steer angle, angular velocity, rotation angle, suspension length, slips, static anchor, anchor set and grounded last step as bytes |
+| `WheelContact` | output, 92 bytes | grounded, hit body, `Surface` (the ground body's material id), `Grip` (the surface grip used), `Events` (`Landed`, `Lifted`), point, normal, ground velocity, suspension and friction impulses, motor and brake torque |
 | `VehicleTelemetry` | output | engine torque, speeds, brake position, events |
 | table (`float[]`) | config | torque curve and gear ratios, sampled with `SampleCurve` |
 
@@ -29,6 +29,8 @@ Hosts and bridges write tunables between steps: `VehicleInput` for throttle, bra
 2. Control: engine on or off, throttle and brake (swapped in reverse), steering towards input, engine torque from the curve, gearbox, per-wheel motor and brake torque, speed and rev limits, drag and downforce.
 3. Effective mass per grounded wheel along forward and right, split over grounded wheels.
 4. Solve, `Substeps` times: suspension spring and damper, lateral slip and friction, 12 longitudinal slices of wheel spin against tyre friction, clamps that stop friction at zero slip, static anchor at rest, friction circle, anti-roll bars, then one impulse on the chassis.
+
+The solve keeps the body velocity fixed within a sub-step, so wheels are independent there. With 2 or more sub-steps and 2 or more wheels, `Solve` gathers the wheels into groups of four and runs each sub-step on SIMD lanes (`WheelLanes.cs`, `VehicleSimulation.Lanes.cs`): `Vector128<float>` on .NET 8 and later, which is SSE or AVX on x86 and NEON on ARM, and a plain four-float struct on netstandard2.1 for Unity and Burst. Each lane does the same IEEE operations in the same order as the scalar code, with no fused multiply-add, branches turned into selects, and `Lanes.Atan2` copying `M.Atan2`. The wheel spin slices stay scalar per wheel. The impulse sum runs in wheel order, so the lane solver, the scalar solver and both builds give the same bits. One sub-step uses the scalar solver, where gathering costs more than it saves.
 
 The car preset uses 2 sub-steps. Drive and stopping are the same within a few percent from 1 to 48 sub-steps; stiffer springs may want more.
 
@@ -55,5 +57,7 @@ Wheels cast as rays (`WheelShapes.Ray`) or as a shape from `WheelShapes.AddRound
 
 ## Tests and benchmark
 
-- `tests/Py.Vehicles.Tests`: `ReferenceTests` (the 26 behaviours of the reference), `DrivingTests`, `DeterminismTests` (rewind, order, parallel, zero warm allocation, random inputs), `WorldTests`, `SpinTests` (closed-form slices against the loop) and `HookTests` (landing and lifting events, surface ids, the grip table, disabled vehicles).
-- `benchmarks/Py.Vehicles.Bench`: `--count N`, `--frames N`, `--substeps N`, `--parallel`, `--verify` (rewind check before timing), `--world` (step against a core `World` with a per-phase split; add `--round` for sphere wheel casts). Results are in PLAN.md item 7.
+- `tests/Py.Vehicles.Tests`: `ReferenceTests` (the 26 behaviours of the reference), `DrivingTests`, `DeterminismTests` (rewind, order, parallel, zero warm allocation, random inputs), `WorldTests`, `SpinTests` (closed-form slices against the loop), `LaneTests` (the lane solver against the scalar one for 1 to 8 wheels and 1 to 12 sub-steps, `Lanes.Atan2` against `M.Atan2`, the angle wrap against `%`, all bit for bit) and `HookTests` (landing and lifting events, surface ids, the grip table, disabled vehicles).
+- `benchmarks/Py.Vehicles.Bench`: `--count N`, `--frames N`, `--substeps N`, `--parallel`, `--verify` (rewind check before timing), `--world` (step against a core `World` with a per-phase split; add `--round` for sphere wheel casts), `--methods [filter]` (nanoseconds and bytes per call for every simulation method, median of 41 rounds after warm-up). Results are in PLAN.md item 7.
+
+`VehicleDigest.Of` hashes the body, vehicle state and wheel state bits on four independent lanes with a multiply-xor mix and a murmur finish, about 18 ns per car.

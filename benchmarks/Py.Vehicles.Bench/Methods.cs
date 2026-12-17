@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Threading;
 using Py.Vehicles.Testing;
 
 namespace Py.Vehicles.Bench
@@ -172,7 +173,15 @@ namespace Py.Vehicles.Bench
             }
 
             Span<double> samples = stackalloc double[Rounds];
-            for (int warm = 0; warm < 30; warm++)
+            long warmUntil = Stopwatch.GetTimestamp() + Stopwatch.Frequency / 2;
+            for (int warm = 0; warm < 30 || Stopwatch.GetTimestamp() < warmUntil; warm++)
+            {
+                op.Reset();
+                op.Run();
+            }
+
+            Thread.Sleep(250);
+            for (int warm = 0; warm < 10; warm++)
             {
                 op.Reset();
                 op.Run();
