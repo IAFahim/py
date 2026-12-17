@@ -13,13 +13,13 @@ All data is unmanaged structs in flat arrays. A vehicle owns the wheel range `[F
 | `VehicleInput` | per tick | throttle, brake, steering, handbrake, shift up or down, engine toggle |
 | `VehicleState` | rollback | steering position, engine speed, gear ratio, gear, engine running |
 | `WheelState` | rollback | steer angle, angular velocity, rotation angle, suspension length, slips, static anchor, grounded last step |
-| `WheelContact` | output | grounded, hit body, `Surface` (the ground body's material id), `Events` (`Landed`, `Lifted`), point, normal, ground velocity, suspension and friction impulses, motor and brake torque |
+| `WheelContact` | output | grounded, hit body, `Surface` (the ground body's material id), `Grip` (the surface grip used), `Events` (`Landed`, `Lifted`), point, normal, ground velocity, suspension and friction impulses, motor and brake torque |
 | `VehicleTelemetry` | output | engine torque, speeds, brake position, events |
 | table (`float[]`) | config | torque curve and gear ratios, sampled with `SampleCurve` |
 
 Rollback state is `VehicleBody` (or the world's `Pose` and `Motion`), `VehicleState` and `WheelState`. Restoring those three and replaying the same inputs gives the same `VehicleDigest`.
 
-Hosts and bridges write tunables between steps: `VehicleInput` for throttle, brake and steering; `VehicleSpec` for engine torque, drag and `Disabled`; `WheelSpec` for grip curves, spring rates and the cast `Filter`; the chassis `Motion` for mass. A bridge can map `WheelContact.Surface` to a friction curve and write it into the wheel's `WheelSpec` before the next step.
+Hosts and bridges write tunables between steps: `VehicleInput` for throttle, brake and steering; `VehicleSpec` for engine torque, drag and `Disabled`; `WheelSpec` for grip curves, spring rates and the cast `Filter`; the chassis `Motion` for mass. Surface grip has two routes. The simple one is the `surfaceGrip` table passed to `VehicleWorld.Step`: one factor per material id (1 is dry road, 0.25 ice), scaling every tyre force on that ground, with an empty table meaning 1 everywhere. For a different curve shape per surface, a bridge maps `WheelContact.Surface` to a `FrictionCurve` and writes it into the wheel's `WheelSpec` before the next step. A custom `IWheelGround` sets `WheelGroundHit.GripLoss` (0 keeps full grip).
 
 ## Stepping
 
@@ -45,7 +45,7 @@ VehicleWorld.ApplyReactions(ref world, contacts);
 
 `Step` reads the world only, so ranges can run on separate threads against the same world. `Store` writes each chassis velocity back to its `Motion`. `ApplyReactions` then adds the opposite of every wheel impulse to the body it stands on as a `Push`, in wheel index order, so results do not depend on thread count. Static and kinematic ground takes no push; kinematic ground still carries the car through its point velocity.
 
-Wheels cast as rays (`WheelShapes.Ray`) or as a shape from `WheelShapes.AddRoundWheel` (a sphere). `WheelShapes.AddWheel` makes a cylinder, which waits on a core cast fix. Casts use the wheel's `Filter`, skip the chassis itself, and ignore triggers and materials that do not collide.
+Wheels cast as rays (`WheelShapes.Ray`) or as a shape from `WheelShapes.AddRoundWheel` (a sphere). `WheelShapes.AddWheel` makes a cylinder; avoid a single huge triangle or quad as ground under it until core covers that case. Casts use the wheel's `Filter`, skip the chassis itself, and ignore triggers and materials that do not collide.
 
 `Motion.Angular` is read in the inertia frame: world angular velocity is `(pose.rot * CenterOfMass.rot) * Angular`.
 
@@ -55,5 +55,5 @@ Wheels cast as rays (`WheelShapes.Ray`) or as a shape from `WheelShapes.AddRound
 
 ## Tests and benchmark
 
-- `tests/Py.Vehicles.Tests`: `ReferenceTests` (the 26 behaviours of the reference), `DrivingTests`, `DeterminismTests` (rewind, order, parallel, zero warm allocation, random inputs), `WorldTests`, `SpinTests` (closed-form slices against the loop) and `HookTests` (landing and lifting events, surface ids, disabled vehicles).
+- `tests/Py.Vehicles.Tests`: `ReferenceTests` (the 26 behaviours of the reference), `DrivingTests`, `DeterminismTests` (rewind, order, parallel, zero warm allocation, random inputs), `WorldTests`, `SpinTests` (closed-form slices against the loop) and `HookTests` (landing and lifting events, surface ids, the grip table, disabled vehicles).
 - `benchmarks/Py.Vehicles.Bench`: `--count N`, `--frames N`, `--substeps N`, `--parallel`, `--verify` (rewind check before timing). Results are in PLAN.md item 7.

@@ -101,6 +101,7 @@ namespace Py.Vehicles
         public int Body;
         public int Grounded;
         public uint Surface;
+        public float Grip;
         public WheelEvents Events;
     }
 
@@ -224,6 +225,7 @@ namespace Py.Vehicles
         public float Distance;
         public int Body;
         public uint Surface;
+        public float GripLoss;
     }
 
     public interface IWheelGround

@@ -89,5 +89,58 @@ namespace Py.Vehicles.Tests
 
             Assert.True(fleet.Telemetry[1].EngineTorque > 0f);
         }
+
+        static float BrakingDistance(float grip)
+        {
+            using WorldFleet fleet = new WorldFleet(1);
+            ushort ice = fleet.World.AddMaterial(new Material { Response = CollisionResponse.Collide });
+            fleet.World.BodyRef(fleet.Ground).Material = ice;
+            fleet.SurfaceGrip = new float[ice + 1];
+            for (int i = 0; i <= ice; i++)
+            {
+                fleet.SurfaceGrip[i] = 1f;
+            }
+
+            fleet.SurfaceGrip[ice] = grip;
+            fleet.Specs[0].DragCoefficient = 0f;
+            fleet.Specs[0].DownforceCoefficient = 0f;
+            fleet.Specs[0].MaxBrakeTorque = 40000f;
+            for (int f = 0; f < 60; f++)
+            {
+                fleet.Step(Dt);
+            }
+
+            ref Motion motion = ref fleet.Motion(0);
+            V3 forward = fleet.Body(0).Pose.rot * V3.Forward;
+            motion.Linear = forward * 20f;
+            for (int w = 0; w < 4; w++)
+            {
+                fleet.Wheels[w].AngularVelocity = 20f / fleet.WheelSpecs[w].Radius;
+            }
+
+            V3 start = fleet.Body(0).Pose.pos;
+            fleet.Inputs[0].Brake = 1f;
+            for (int f = 0; f < 1200 && M.Dot(fleet.Motion(0).Linear, forward) > 0.05f; f++)
+            {
+                fleet.Step(Dt);
+            }
+
+            for (int w = 0; w < 4; w++)
+            {
+                Assert.Equal(grip, fleet.Contacts[w].Grip, 4);
+            }
+
+            return M.Dot(fleet.Body(0).Pose.pos - start, forward);
+        }
+
+        [Fact]
+        public void TheSurfaceGripTableScalesTyreFriction()
+        {
+            float dry = BrakingDistance(1f);
+            float ice = BrakingDistance(0.25f);
+            float expected = 20f * 20f / (2f * 9.81f);
+            Assert.InRange(dry, expected * 0.8f, expected * 1.3f);
+            Assert.InRange(ice / dry, 4f * 0.85f, 4f * 1.15f);
+        }
     }
 }
