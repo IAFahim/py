@@ -11,4 +11,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Py\Py.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\..\tools\Py.Golden\Crowd.cs" Link="Crowd.cs" />
+  </ItemGroup>
 </Project>

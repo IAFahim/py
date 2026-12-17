@@ -205,7 +205,112 @@ namespace Py.Micro
         public ulong Digest() => w.Digest();
 
         [Benchmark]
+        public void CaptureWorkers4() => w.Capture(buf, 4);
+
+        [Benchmark]
+        public ulong DigestWorkers4() => w.Digest(4);
+
+        [Benchmark]
+        public long Layout()
+        {
+            World.SnapshotLayout l;
+            w.Layout(&l);
+            return l.Total;
+        }
+
+        [Benchmark]
+        public void CaptureRange()
+        {
+            World.SnapshotLayout l;
+            w.Layout(&l);
+            World.CaptureRange(&l, buf, 0, l.Total);
+        }
+
+        [Benchmark]
+        public ulong HashRange()
+        {
+            World.SnapshotLayout l;
+            w.Layout(&l);
+            ulong* acc = stackalloc ulong[PyHash.Lanes];
+            for (int j = 0; j < PyHash.Lanes; j++) acc[j] = 0;
+            World.HashRange(&l, 0, (l.Total + 63) >> 6, acc);
+            return acc[0];
+        }
+
+        [Benchmark]
+        public void RestBounds() => Broadphase.RestBounds(w.Bodies.Ptr, w.Shapes.Shapes.Ptr, w.Bounds.Ptr, 0, w.Bodies.Length);
+
+        [Benchmark]
         public void Step() => w.Step();
+    }
+
+    [MemoryDiagnoser]
+    public unsafe class StaticSnapshotBench
+    {
+        World w;
+        byte* buf;
+
+        [GlobalSetup]
+        public void Setup()
+        {
+            w = Scenes.Pile(4096, true);
+            int post = w.Shapes.AddBox(V3.Zero, new V3(0.4f, 2f, 0.4f), Q.Identity);
+            for (int i = 0; i < 20000; i++) w.AddStatic(post, new Pose(Q.Identity, new V3((i % 141) * 2.5f - 176f, 2f, (i / 141) * 2.5f - 176f)), Filter.Default);
+            for (int i = 0; i < 60; i++) w.Step();
+            buf = (byte*)NativeMemory.AlignedAlloc((nuint)w.SnapshotSize, 64);
+            w.Capture(buf);
+        }
+
+        [GlobalCleanup]
+        public void Cleanup()
+        {
+            w.Dispose();
+            NativeMemory.AlignedFree(buf);
+        }
+
+        [Benchmark]
+        public void Restore() => w.Restore(buf);
+    }
+
+    [MemoryDiagnoser]
+    public unsafe class TreeBuildBench
+    {
+        [Params(4096, 65536)]
+        public int N;
+
+        Bvh tree;
+        Aabb* bounds;
+        int* ids;
+
+        [GlobalSetup]
+        public void Setup()
+        {
+            tree = Bvh.Create(N);
+            bounds = (Aabb*)NativeMemory.AlignedAlloc((nuint)(N * sizeof(Aabb)), 64);
+            ids = (int*)NativeMemory.AlignedAlloc((nuint)(N * sizeof(int)), 64);
+            ulong s = 0x9E3779B97F4A7C15ul;
+            float side = MathF.Sqrt(N) * 1.3f;
+            for (int i = 0; i < N; i++)
+            {
+                s ^= s << 13;
+                s ^= s >> 7;
+                s ^= s << 17;
+                var c = new V3((s >> 40) * (side / 16777216f), ((s >> 20) & 0xFFFFF) * (6f / 1048576f), (s & 0xFFFFF) * (side / 1048576f));
+                bounds[i] = new Aabb(c - new V3(0.7f), c + new V3(0.7f));
+                ids[i] = i;
+            }
+        }
+
+        [GlobalCleanup]
+        public void Cleanup()
+        {
+            tree.Dispose();
+            NativeMemory.AlignedFree(bounds);
+            NativeMemory.AlignedFree(ids);
+        }
+
+        [Benchmark]
+        public void Build() => tree.BuildIndexed(bounds, ids, N);
     }
 
     [MemoryDiagnoser]
@@ -361,7 +466,44 @@ namespace Py.Micro
         public void Cleanup() => NativeMemory.AlignedFree(data);
 
         [Benchmark(OperationsPerInvoke = 65536)]
-        public ulong Fnv1aPerByte() => World.Fnv1a(World.FnvOffset, data, 65536);
+        public ulong HashPerByte() => PyHash.Of(data, 65536);
+
+        [Benchmark(OperationsPerInvoke = 65536)]
+        public ulong BlocksScalarPerByte() => Blocks(0);
+
+        [Benchmark(OperationsPerInvoke = 65536)]
+        public ulong Blocks128PerByte() => Blocks(1);
+
+        [Benchmark(OperationsPerInvoke = 65536)]
+        public ulong Blocks256PerByte() => Blocks(2);
+
+        [Benchmark(OperationsPerInvoke = 65536)]
+        public ulong Blocks512PerByte() => Blocks(3);
+
+        [Benchmark(OperationsPerInvoke = 65536)]
+        public ulong BlocksNeonPerByte() => Blocks(4);
+
+        [Benchmark]
+        public ulong SmallHash()
+        {
+            ulong* acc = stackalloc ulong[PyHash.Lanes];
+            PyHash.Start(acc);
+            PyHash.Tail(acc, data, 63, 0);
+            return PyHash.Finish(acc, 63) ^ PyHash.Mix(PyHash.Init(3) ^ PyHash.Secret(5));
+        }
+
+        ulong Blocks(int path)
+        {
+            ulong* acc = stackalloc ulong[PyHash.Lanes];
+            PyHash.Start(acc);
+            if (path == 0) PyHash.BlocksScalar(acc, data, 1024, 0);
+            else if (path == 1 && System.Runtime.Intrinsics.X86.Sse2.IsSupported) PyHash.Blocks128(acc, data, 1024, 0);
+            else if (path == 2 && System.Runtime.Intrinsics.X86.Avx2.IsSupported) PyHash.Blocks256(acc, data, 1024, 0);
+            else if (path == 3 && System.Runtime.Intrinsics.X86.Avx512F.IsSupported) PyHash.Blocks512(acc, data, 1024, 0);
+            else if (path == 4 && System.Runtime.Intrinsics.Arm.AdvSimd.IsSupported) PyHash.BlocksNeon(acc, data, 1024, 0);
+            else PyHash.Blocks(acc, data, 1024, 0);
+            return acc[0];
+        }
 
         [Benchmark(OperationsPerInvoke = 1024)]
         public int TrailingZeros()

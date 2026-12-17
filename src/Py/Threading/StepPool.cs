@@ -76,6 +76,8 @@ namespace Py
         public const int Solve = 8;
         public const int Relax = 9;
         public const int WriteBack = 10;
+        public const int Capture = 11;
+        public const int Digest = 12;
     }
 
     public unsafe struct StepShared
@@ -103,6 +105,9 @@ namespace Py
         public int Tail;
         public SoftParams Soft;
         public bool Simd;
+        public World.SnapshotLayout* Snapshot;
+        public byte* SnapshotDst;
+        public ulong* DigestParts;
 
         public static void Run(StepShared* s, int phase, int id)
         {
@@ -133,6 +138,16 @@ namespace Py
                     break;
                 case StepPhase.WriteBack:
                     StepKernels.WriteBack(s->Bodies, s->Motions, s->SolverBodies, s->States, 1 + lo, 1 + hi);
+                    break;
+                case StepPhase.Capture:
+                    World.CaptureRange(s->Snapshot, s->SnapshotDst, (long)lo << 6, (long)hi << 6);
+                    break;
+                case StepPhase.Digest:
+                    {
+                        ulong* acc = s->DigestParts + id * PyHash.Lanes;
+                        for (int j = 0; j < PyHash.Lanes; j++) acc[j] = 0;
+                        World.HashRange(s->Snapshot, lo, hi, acc);
+                    }
                     break;
                 case StepPhase.WarmStart:
                 case StepPhase.Solve:

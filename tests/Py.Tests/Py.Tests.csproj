@@ -17,6 +17,15 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Py\Py.csproj" Condition="'$(PyNetStandard)' != 'true'" />
+    <ProjectReference Include="..\..\src\Py.Character\Py.Character.csproj" Condition="'$(PyNetStandard)' != 'true'" />
+    <ProjectReference Include="..\..\src\Py.Vehicles\Py.Vehicles.csproj" Condition="'$(PyNetStandard)' != 'true'" />
     <ProjectReference Include="..\..\src\Py\Py.csproj" SetTargetFramework="TargetFramework=netstandard2.1" Condition="'$(PyNetStandard)' == 'true'" />
+    <ProjectReference Include="..\..\src\Py.Character\Py.Character.csproj" SetTargetFramework="TargetFramework=netstandard2.1" Condition="'$(PyNetStandard)' == 'true'" />
+    <ProjectReference Include="..\..\src\Py.Vehicles\Py.Vehicles.csproj" SetTargetFramework="TargetFramework=netstandard2.1" Condition="'$(PyNetStandard)' == 'true'" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\..\tools\Py.Golden\Scenarios.cs" Link="Golden\Scenarios.cs" />
+    <Compile Include="..\..\tools\Py.Golden\Crowd.cs" Link="Golden\Crowd.cs" />
+    <Content Include="Golden\*.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
