@@ -5,6 +5,8 @@ namespace Py.Vehicles.Testing
 {
     public sealed class WorldFleet : IDisposable
     {
+        public const uint GroundLayer = 1u;
+        public const uint CarLayer = 2u;
         public World World;
         public readonly int Count;
         public readonly int Ground;
@@ -20,7 +22,7 @@ namespace Py.Vehicles.Testing
         public readonly float[] Table;
         public float[] SurfaceGrip = Array.Empty<float>();
 
-        public WorldFleet(int count, bool shapeWheels = false, bool cylinderWheels = false, float spacing = 6f, float height = 0.75f, bool addGround = true)
+        public WorldFleet(int count, bool shapeWheels = false, bool cylinderWheels = false, float spacing = 6f, float height = 0.75f, bool addGround = true, bool wheelsHitGroundOnly = false)
         {
             World = World.Create(count + 16);
             Count = count;
@@ -28,7 +30,7 @@ namespace Py.Vehicles.Testing
             if (addGround)
             {
                 int plane = World.Shapes.AddBox(new V3(0f, -0.5f, 0f), new V3(2000f, 0.5f, 2000f), Q.Identity);
-                Ground = World.AddStatic(plane, Pose.Identity, Filter.Default);
+                Ground = World.AddStatic(plane, Pose.Identity, new Filter(GroundLayer, 0xffffffffu));
             }
 
             int chassisShape = World.Shapes.AddBox(V3.Zero, VehiclePresets.CarSize * 0.5f, Q.Identity);
@@ -53,10 +55,14 @@ namespace Py.Vehicles.Testing
                 for (int w = 0; w < VehiclePresets.CarWheelCount; w++)
                 {
                     WheelSpecs[first + w].Shape = wheelShape;
+                    if (wheelsHitGroundOnly)
+                    {
+                        WheelSpecs[first + w].Filter = new Filter(GroundLayer, GroundLayer);
+                    }
                 }
 
                 V3 position = new V3((v % side) * spacing, height, (v / side) * spacing * 2f);
-                int id = World.AddDynamic(chassisShape, new Pose(Q.Identity, position), VehiclePresets.CarMass, Filter.Default);
+                int id = World.AddDynamic(chassisShape, new Pose(Q.Identity, position), VehiclePresets.CarMass, new Filter(CarLayer, 0xffffffffu));
                 World.MotionRef(id).CenterOfMass = new Pose(Q.Identity, VehiclePresets.CarCenterOfMass);
                 World.MotionRef(id).LinearDamping = 0f;
                 World.MotionRef(id).AngularDamping = 0f;
@@ -73,19 +79,7 @@ namespace Py.Vehicles.Testing
             World.UpdateBroadphase();
             if (parallel)
             {
-                int chunks = 8;
-                int size = (Count + chunks - 1) / chunks;
-                World world = World;
-                float[] grip = SurfaceGrip;
-                System.Threading.Tasks.Parallel.For(0, chunks, c =>
-                {
-                    int start = c * size;
-                    int end = Math.Min(Count, start + size);
-                    if (start < end)
-                    {
-                        VehicleWorld.Step(in world, BodyIds, Chassis, Specs, States, Inputs, Wheels, WheelSpecs, Contacts, Telemetry, Table, grip, deltaTime, start, end);
-                    }
-                });
+                StepParallel(deltaTime);
             }
             else
             {
@@ -95,6 +89,23 @@ namespace Py.Vehicles.Testing
             VehicleWorld.Store(in World, BodyIds, Chassis, Specs, 0, Count);
             VehicleWorld.ApplyReactions(ref World, Contacts);
             IntegrateAll(ref World, deltaTime);
+        }
+
+        void StepParallel(float deltaTime)
+        {
+            int chunks = Environment.ProcessorCount * 4;
+            int size = (Count + chunks - 1) / chunks;
+            World world = World;
+            float[] grip = SurfaceGrip;
+            System.Threading.Tasks.Parallel.For(0, chunks, c =>
+            {
+                int start = c * size;
+                int end = Math.Min(Count, start + size);
+                if (start < end)
+                {
+                    VehicleWorld.Step(in world, BodyIds, Chassis, Specs, States, Inputs, Wheels, WheelSpecs, Contacts, Telemetry, Table, grip, deltaTime, start, end);
+                }
+            });
         }
 
         public static void IntegrateAll(ref World world, float deltaTime)
