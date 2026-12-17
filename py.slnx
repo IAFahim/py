@@ -1,8 +1,13 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Py/Py.csproj" />
+    <Project Path="src/Py.Vehicles/Py.Vehicles.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Py.Tests/Py.Tests.csproj" />
+    <Project Path="tests/Py.Vehicles.Tests/Py.Vehicles.Tests.csproj" />
+  </Folder>
+  <Folder Name="/benchmarks/">
+    <Project Path="benchmarks/Py.Vehicles.Bench/Py.Vehicles.Bench.csproj" />
   </Folder>
 </Solution>

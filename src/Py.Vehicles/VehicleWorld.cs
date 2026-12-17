@@ -1,0 +1,228 @@
+using System;
+using System.Runtime.CompilerServices;
+
+namespace Py.Vehicles
+{
+    public static class WheelShapes
+    {
+        public const int Ray = -1;
+        public const int DefaultSides = 6;
+        public const float DefaultBevel = 0.05f;
+
+        public static int AddWheel(ref ShapeStore shapes, float radius, float width, int sides = DefaultSides, float bevel = DefaultBevel)
+        {
+            float half = width * 0.5f;
+            float rounding = M.Min(bevel, M.Min(radius, half) * 0.5f);
+            return shapes.AddCylinder(V3.Zero, M.AxisAngle(V3.Forward, M.HalfPi), radius, half, sides, rounding);
+        }
+
+        public static int AddRoundWheel(ref ShapeStore shapes, float radius) => shapes.AddSphere(V3.Zero, radius);
+    }
+
+    public unsafe struct WorldGround : IWheelGround
+    {
+        public World World;
+
+        public WorldGround(in World world)
+        {
+            World = world;
+        }
+
+        public bool CastWheel(in WheelCast cast, out WheelGroundHit hit)
+        {
+            hit = default;
+            V3 point;
+            V3 normal;
+            int body;
+            float distance;
+            if (cast.Shape < 0)
+            {
+                float reach = cast.Length + cast.Radius;
+                var input = new RayInput(cast.Origin, cast.Origin + cast.Direction * reach, cast.Filter, cast.IgnoreBody);
+                var collector = new SolidRayCollector(World.Materials.Ptr);
+                if (!World.CastRay(input, ref collector))
+                {
+                    return false;
+                }
+
+                point = collector.Hit.Position;
+                normal = collector.Hit.Normal;
+                body = collector.Hit.Body;
+                distance = collector.Hit.Fraction * reach - cast.Radius;
+                if (distance < 0f)
+                {
+                    distance = 0f;
+                }
+            }
+            else
+            {
+                var input = new CastInput(cast.Shape, new Pose(cast.Rotation, cast.Origin), cast.Direction * cast.Length, cast.Filter, cast.IgnoreBody);
+                var collector = new SolidCastCollector(World.Materials.Ptr);
+                if (!World.CastShape(input, ref collector))
+                {
+                    return false;
+                }
+
+                point = collector.Hit.Position;
+                normal = collector.Hit.Normal;
+                body = collector.Hit.Body;
+                distance = collector.Hit.Fraction * cast.Length;
+            }
+
+            hit.Point = point;
+            hit.Normal = normal;
+            hit.Body = body;
+            hit.Distance = distance;
+            hit.BodyVelocity = VehicleWorld.PointVelocity(in World, body, point);
+            return true;
+        }
+    }
+
+    public unsafe struct SolidRayCollector : ICollector<RayHit>
+    {
+        public RayHit Hit;
+        readonly Material* materials;
+        float max;
+        int count;
+
+        public SolidRayCollector(Material* materials)
+        {
+            Hit = default;
+            this.materials = materials;
+            max = 1f;
+            count = 0;
+        }
+
+        public readonly bool EarlyOutOnFirstHit => false;
+        public readonly float MaxFraction => max;
+        public readonly int Count => count;
+
+        public bool Add(in RayHit hit)
+        {
+            if (hit.Fraction > max || (count > 0 && hit.Fraction == max && hit.Body >= Hit.Body)) return false;
+            if (!VehicleWorld.IsSolid(materials[hit.Material].Response)) return false;
+            max = hit.Fraction;
+            Hit = hit;
+            count = 1;
+            return true;
+        }
+    }
+
+    public unsafe struct SolidCastCollector : ICollector<CastHit>
+    {
+        public CastHit Hit;
+        readonly Material* materials;
+        float max;
+        int count;
+
+        public SolidCastCollector(Material* materials)
+        {
+            Hit = default;
+            this.materials = materials;
+            max = 1f;
+            count = 0;
+        }
+
+        public readonly bool EarlyOutOnFirstHit => false;
+        public readonly float MaxFraction => max;
+        public readonly int Count => count;
+
+        public bool Add(in CastHit hit)
+        {
+            if (hit.Fraction > max || (count > 0 && hit.Fraction == max && hit.Body >= Hit.Body)) return false;
+            if (!VehicleWorld.IsSolid(materials[hit.Material].Response)) return false;
+            max = hit.Fraction;
+            Hit = hit;
+            count = 1;
+            return true;
+        }
+    }
+
+    public static class VehicleWorld
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static bool IsSolid(CollisionResponse response) =>
+            response == CollisionResponse.Collide || response == CollisionResponse.CollideRaiseEvents;
+
+        public static V3 PointVelocity(in World world, int body, V3 point)
+        {
+            if ((uint)body >= (uint)world.BodyCount) return V3.Zero;
+            ref Body b = ref world.BodyRef(body);
+            if (!b.IsAlive || !b.IsDynamic) return V3.Zero;
+            ref Motion m = ref world.MotionRef(body);
+            Q inertia = b.Pose.rot * m.CenterOfMass.rot;
+            V3 com = b.Pose.Apply(m.CenterOfMass.pos);
+            return m.Linear + M.Cross(inertia * m.Angular, point - com);
+        }
+
+        public static void Load(in World world, ReadOnlySpan<int> bodies, Span<VehicleBody> chassis, int start, int end)
+        {
+            for (int v = start; v < end; v++)
+            {
+                int id = bodies[v];
+                chassis[v] = VehicleBody.Load(world.BodyRef(id).Pose, world.MotionRef(id));
+            }
+        }
+
+        public static void Store(in World world, ReadOnlySpan<int> bodies, ReadOnlySpan<VehicleBody> chassis, int start, int end)
+        {
+            for (int v = start; v < end; v++)
+            {
+                chassis[v].Store(ref world.MotionRef(bodies[v]));
+            }
+        }
+
+        public static void Step(
+            in World world,
+            ReadOnlySpan<int> bodies,
+            Span<VehicleBody> chassis,
+            ReadOnlySpan<VehicleSpec> specs,
+            Span<VehicleState> states,
+            ReadOnlySpan<VehicleInput> inputs,
+            Span<WheelState> wheels,
+            ReadOnlySpan<WheelSpec> wheelSpecs,
+            Span<WheelContact> contacts,
+            Span<VehicleTelemetry> telemetry,
+            ReadOnlySpan<float> table,
+            float deltaTime,
+            int start,
+            int end)
+        {
+            var ground = new WorldGround(in world);
+            Load(in world, bodies, chassis, start, end);
+            for (int v = start; v < end; v++)
+            {
+                ref readonly VehicleSpec spec = ref specs[v];
+                telemetry[v] = VehicleSimulation.Step(
+                    ref chassis[v],
+                    bodies[v],
+                    ref states[v],
+                    in spec,
+                    in inputs[v],
+                    wheels.Slice(spec.FirstWheel, spec.WheelCount),
+                    wheelSpecs.Slice(spec.FirstWheel, spec.WheelCount),
+                    contacts.Slice(spec.FirstWheel, spec.WheelCount),
+                    table,
+                    ref ground,
+                    world.Gravity,
+                    deltaTime);
+            }
+        }
+
+        public static void ApplyReactions(ref World world, ReadOnlySpan<WheelContact> contacts)
+        {
+            for (int i = 0; i < contacts.Length; i++)
+            {
+                ref readonly WheelContact contact = ref contacts[i];
+                if (contact.Grounded == 0 || (uint)contact.Body >= (uint)world.BodyCount) continue;
+                ref Body b = ref world.BodyRef(contact.Body);
+                if (!b.IsAlive || !b.IsDynamic || (b.Flags & BodyFlags.Kinematic) != 0) continue;
+                ref Motion m = ref world.MotionRef(contact.Body);
+                if (m.InvMass <= 0f) continue;
+                V3 impulse = -(contact.SuspensionImpulse + contact.FrictionImpulse);
+                V3 com = b.Pose.Apply(m.CenterOfMass.pos);
+                world.AddPush(new Push { Body = contact.Body, Impulse = impulse, AngularImpulse = M.Cross(contact.Point - com, impulse) });
+            }
+        }
+    }
+}
