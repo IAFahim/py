@@ -1,0 +1,262 @@
+using System;
+using System.Runtime.CompilerServices;
+
+namespace Py
+{
+    [Serializable]
+    public struct Push
+    {
+        public int Body;
+        public V3 Force;
+        public V3 Torque;
+        public V3 Impulse;
+        public V3 AngularImpulse;
+        public V3 VelocityChange;
+    }
+
+    public unsafe partial struct World : IDisposable
+    {
+        public ShapeStore Shapes;
+        public Buf<Body> Bodies;
+        public Buf<Motion> Motions;
+        public Buf<Aabb> Bounds;
+        public Buf<Material> Materials;
+        public Buf<ModeSpan> Spans;
+        public Buf<Push> Pushes;
+        public Buf<int> StaticIds;
+        public Buf<int> DynamicIds;
+        public Bvh StaticTree;
+        public Bvh DynamicTree;
+        public V3 Gravity;
+        public long Tick;
+        public float FixedDelta;
+        public float CollisionTolerance;
+        public int SolverIterations;
+        public int Substeps;
+        Buf<int> freeList;
+        Buf<Aabb> scratchAabb;
+        int staticVersion;
+        int builtStaticVersion;
+        int dynamicVersion;
+        int builtDynamicVersion;
+
+        public static World Create(int capacity = 1024)
+        {
+            var w = default(World);
+            w.Shapes = ShapeStore.Create();
+            w.Bodies = new Buf<Body>(capacity);
+            w.Motions = new Buf<Motion>(capacity);
+            w.Bounds = new Buf<Aabb>(capacity);
+            w.Materials = new Buf<Material>(8);
+            w.Materials.Add(Material.Default);
+            w.Spans = new Buf<ModeSpan>(16);
+            w.Pushes = new Buf<Push>(64);
+            w.StaticIds = new Buf<int>(capacity);
+            w.DynamicIds = new Buf<int>(capacity);
+            w.StaticTree = Bvh.Create(capacity);
+            w.DynamicTree = Bvh.Create(capacity);
+            w.freeList = new Buf<int>(16);
+            w.scratchAabb = new Buf<Aabb>(capacity);
+            w.Gravity = new V3(0f, -9.81f, 0f);
+            w.FixedDelta = 1f / 60f;
+            w.CollisionTolerance = 0.1f;
+            w.SolverIterations = 4;
+            w.Substeps = 1;
+            w.staticVersion = 1;
+            w.dynamicVersion = 1;
+            return w;
+        }
+
+        public readonly int BodyCount => Bodies.Length;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public readonly ref Body BodyRef(int id) => ref Bodies.Ptr[id];
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public readonly ref Motion MotionRef(int id) => ref Motions.Ptr[id];
+
+        public ushort AddMaterial(in Material m) => (ushort)Materials.Add(m);
+
+        public int AddStatic(int shape, Pose pose, Filter filter, ushort material = 0, ulong user = 0)
+        {
+            var b = new Body
+            {
+                Pose = pose,
+                Shape = shape,
+                Filter = filter,
+                BaseFilter = filter,
+                Material = material,
+                Flags = BodyFlags.Alive,
+                User = user
+            };
+            int id = Alloc(b, default);
+            staticVersion++;
+            return id;
+        }
+
+        public int AddDynamic(int shape, Pose pose, float mass, Filter filter, ushort material = 0, ulong user = 0)
+        {
+            var b = new Body
+            {
+                Pose = pose,
+                Shape = shape,
+                Filter = filter,
+                BaseFilter = filter,
+                Material = material,
+                Flags = BodyFlags.Alive | BodyFlags.Dynamic,
+                User = user
+            };
+            int id = Alloc(b, Py.Motion.FromMass(Shapes[shape].Mass, mass));
+            dynamicVersion++;
+            return id;
+        }
+
+        public int AddKinematic(int shape, Pose pose, Filter filter, ushort material = 0, ulong user = 0)
+        {
+            var b = new Body
+            {
+                Pose = pose,
+                Shape = shape,
+                Filter = filter,
+                BaseFilter = filter,
+                Material = material,
+                Flags = BodyFlags.Alive | BodyFlags.Dynamic | BodyFlags.Kinematic,
+                User = user
+            };
+            int id = Alloc(b, Py.Motion.Kinematic);
+            dynamicVersion++;
+            return id;
+        }
+
+        int Alloc(in Body b, in Motion m)
+        {
+            int id;
+            if (freeList.Length > 0)
+            {
+                id = freeList.Ptr[--freeList.Length];
+                Bodies.Ptr[id] = b;
+                Motions.Ptr[id] = m;
+            }
+            else
+            {
+                id = Bodies.Add(b);
+                Motions.Add(m);
+                Bounds.Add(default);
+            }
+            Bounds.Ptr[id] = Aabb.Transform(b.Pose, Shapes[b.Shape].LocalBounds);
+            return id;
+        }
+
+        public void Remove(int id)
+        {
+            ref var b = ref Bodies.Ptr[id];
+            if (!b.IsAlive) return;
+            if (b.IsDynamic) dynamicVersion++;
+            else staticVersion++;
+            b = default;
+            Motions.Ptr[id] = default;
+            freeList.Add(id);
+            for (int i = freeList.Length - 1; i > 0 && freeList.Ptr[i] > freeList.Ptr[i - 1]; i--)
+                (freeList.Ptr[i], freeList.Ptr[i - 1]) = (freeList.Ptr[i - 1], freeList.Ptr[i]);
+        }
+
+        public void SetStaticPose(int id, Pose pose)
+        {
+            Bodies.Ptr[id].Pose = pose;
+            staticVersion++;
+        }
+
+        public void SetMass(int id, float mass)
+        {
+            ref var b = ref Bodies.Ptr[id];
+            var fresh = Py.Motion.FromMass(Shapes[b.Shape].Mass, mass);
+            ref var m = ref Motions.Ptr[id];
+            m.InvMass = fresh.InvMass;
+            m.InvInertia = fresh.InvInertia;
+        }
+
+        public void AddPush(in Push push) => Pushes.Add(push);
+
+        public void AddSpan(in ModeSpan span) => Spans.Add(span);
+
+        public void ApplySpans(long tick)
+        {
+            int n = Bodies.Length;
+            var bodies = Bodies.Ptr;
+            for (int i = 0; i < n; i++)
+            {
+                bodies[i].Filter = bodies[i].BaseFilter;
+                bodies[i].Mode = bodies[i].BaseMode;
+            }
+            int sn = Spans.Length;
+            var spans = Spans.Ptr;
+            for (int i = 0; i < sn; i++)
+            {
+                ref var s = ref spans[i];
+                if (tick < s.StartTick || tick >= s.EndTick || (uint)s.Body >= (uint)n) continue;
+                ref var b = ref bodies[s.Body];
+                if (s.ReplaceFilter != 0) b.Filter = s.Filter;
+                b.Mode = (b.Mode | s.SetMode) & ~s.ClearMode;
+            }
+        }
+
+        public void PruneSpans(long beforeTick)
+        {
+            int w = 0;
+            for (int i = 0; i < Spans.Length; i++)
+                if (Spans.Ptr[i].EndTick > beforeTick)
+                    Spans.Ptr[w++] = Spans.Ptr[i];
+            Spans.Length = w;
+        }
+
+        public void UpdateBroadphase()
+        {
+            int n = Bodies.Length;
+            var bodies = Bodies.Ptr;
+            if (builtStaticVersion != staticVersion)
+            {
+                StaticIds.Clear();
+                scratchAabb.Clear();
+                for (int i = 0; i < n; i++)
+                {
+                    if (!bodies[i].IsAlive || bodies[i].IsDynamic) continue;
+                    var bb = Aabb.Transform(bodies[i].Pose, Shapes[bodies[i].Shape].LocalBounds);
+                    Bounds.Ptr[i] = bb;
+                    StaticIds.Add(i);
+                    scratchAabb.Add(bb);
+                }
+                StaticTree.Build(scratchAabb.Ptr, StaticIds.Ptr, StaticIds.Length);
+                builtStaticVersion = staticVersion;
+            }
+            DynamicIds.Clear();
+            scratchAabb.Clear();
+            for (int i = 0; i < n; i++)
+            {
+                if (!bodies[i].IsAlive || !bodies[i].IsDynamic) continue;
+                var bb = Aabb.Transform(bodies[i].Pose, Shapes[bodies[i].Shape].LocalBounds);
+                Bounds.Ptr[i] = bb;
+                DynamicIds.Add(i);
+                scratchAabb.Add(bb);
+            }
+            DynamicTree.Build(scratchAabb.Ptr, DynamicIds.Ptr, DynamicIds.Length);
+            builtDynamicVersion = dynamicVersion;
+        }
+
+        public void Dispose()
+        {
+            Shapes.Dispose();
+            Bodies.Dispose();
+            Motions.Dispose();
+            Bounds.Dispose();
+            Materials.Dispose();
+            Spans.Dispose();
+            Pushes.Dispose();
+            StaticIds.Dispose();
+            DynamicIds.Dispose();
+            StaticTree.Dispose();
+            DynamicTree.Dispose();
+            freeList.Dispose();
+            scratchAabb.Dispose();
+        }
+    }
+}

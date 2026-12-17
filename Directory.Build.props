@@ -1,0 +1,14 @@
+<Project>
+  <PropertyGroup>
+    <PyVersion>0.1.0-alpha.1</PyVersion>
+    <LangVersion>14</LangVersion>
+    <Deterministic>true</Deterministic>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
+    <DebugType>portable</DebugType>
+    <NuGetAudit>false</NuGetAudit>
+    <RepositoryType>git</RepositoryType>
+  </PropertyGroup>
+</Project>

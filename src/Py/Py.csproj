@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;netstandard2.1</TargetFrameworks>
+    <RootNamespace>Py</RootNamespace>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Version>$(PyVersion)</Version>
+    <PackageId>Py.Physics</PackageId>
+    <Authors>IAFahim</Authors>
+    <Description>Engine-free deterministic physics core: shapes, filters, broadphase, queries, rigid bodies and contacts.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Py.Tests" />
+    <InternalsVisibleTo Include="Py.Bench" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Py/Py.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Py.Tests/Py.Tests.csproj" />
+  </Folder>
+</Solution>
