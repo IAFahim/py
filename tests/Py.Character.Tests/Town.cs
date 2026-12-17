@@ -16,6 +16,7 @@ public unsafe sealed class Town : IDisposable
     public int Spinner;
     public int Count;
     public int SplitChunk;
+    public bool RebuildTree;
 
     public Town(int characters, int contexts)
     {
@@ -119,6 +120,7 @@ public unsafe sealed class Town : IDisposable
             for (int start = (Count - 1) / SplitChunk * SplitChunk; start >= 0; start -= SplitChunk) R.System.WriteBack(ref R.World, start, Math.Min(Count, start + SplitChunk));
         else R.System.WriteBack(ref R.World);
         R.World.UpdateBroadphase();
+        if (RebuildTree) R.World.RebuildBroadphase();
         TickIndex++;
     }
 

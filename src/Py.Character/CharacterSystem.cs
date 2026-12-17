@@ -224,11 +224,16 @@ namespace Py.Character
             }
             if (BodyMath.HasVelocityAndMass(world, imp.Body))
             {
+                world.Wake(imp.Body);
                 ref var m = ref world.Motions.Ptr[imp.Body];
                 m.Linear += imp.LinearVelocityChange;
                 m.Angular += imp.AngularVelocityChange;
             }
-            if (moved && (uint)imp.Body < (uint)world.Bodies.Length) world.Bodies.Ptr[imp.Body].Pose.pos += imp.Displacement;
+            if (moved && (uint)imp.Body < (uint)world.Bodies.Length)
+            {
+                world.Wake(imp.Body);
+                world.Bodies.Ptr[imp.Body].Pose.pos += imp.Displacement;
+            }
         }
 
         public void WriteBack(ref World world) => WriteBack(ref world, 0, States.Length);

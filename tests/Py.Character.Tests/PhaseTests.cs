@@ -240,6 +240,24 @@ public unsafe class PhaseTests
     }
 
     [Fact]
+    public void GroundPushingWakesSleepingDynamicGround()
+    {
+        using var r = new Rig();
+        int floor = r.Box(Floor, Q.Identity, new V3(10f, 1f, 10f), Motion3.Dynamic);
+        int c = r.Character(new V3(5f, 0f, 5f), Q.Identity);
+        r.BeginFrame();
+        r.Init(c);
+        r.Ground(c);
+        var s = r.Step(c);
+        CharacterUpdate.GroundPushing(ref r.Rules, ref s, r.Rules.GravityVector, 20f);
+        r.BodyOf(floor).Flags |= BodyFlags.Sleeping;
+        Assert.True(r.World.IsSleeping(floor));
+        r.ApplyDeferred();
+        Assert.False(r.World.IsSleeping(floor));
+        Assert.True(r.Mot(floor).Linear.y < 0f);
+    }
+
+    [Fact]
     public void GroundPushingLeavesKinematicGroundAlone()
     {
         using var r = new Rig();
