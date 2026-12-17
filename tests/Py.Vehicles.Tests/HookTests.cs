@@ -76,7 +76,7 @@ namespace Py.Vehicles.Tests
             Motion motion = fleet.Motion(0);
             VehicleSpec spec = fleet.Specs[0];
             VehicleWorld.Step(in fleet.World, fleet.BodyIds, fleet.Chassis, fleet.Specs, fleet.States, fleet.Inputs, fleet.Wheels, fleet.WheelSpecs, fleet.Contacts, fleet.Telemetry, fleet.Table, Dt, 0, 2);
-            VehicleWorld.Store(in fleet.World, fleet.BodyIds, fleet.Chassis, fleet.Specs, 0, 2);
+            VehicleWorld.Store(ref fleet.World, fleet.BodyIds, fleet.Chassis, fleet.Specs, fleet.Telemetry, 0, 2);
             Assert.Equal(state, fleet.States[0]);
             Assert.Equal(wheel, fleet.Wheels[0]);
             Assert.Equal(motion.Linear, fleet.Motion(0).Linear);

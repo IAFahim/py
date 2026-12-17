@@ -23,6 +23,7 @@ namespace Py.Vehicles.Bench
             bool world = Array.IndexOf(args, "--world") >= 0;
             bool round = Array.IndexOf(args, "--round") >= 0;
             bool solver = Array.IndexOf(args, "--solver") >= 0;
+            bool parked = Array.IndexOf(args, "--parked") >= 0;
             int frames = 120;
             int substeps = 2;
             int[] counts = { 1_000, 10_000, 100_000, 1_000_000 };
@@ -42,7 +43,7 @@ namespace Py.Vehicles.Bench
                 }
             }
 
-            Console.WriteLine($"cpu {Environment.ProcessorCount} threads, {(parallel ? "parallel" : "one core")}, {frames} frames, 4 wheels, {substeps} substeps, {(world ? (round ? "world, sphere wheel casts" : "world, ray wheel casts") + (solver ? ", World.Step" : ", test integrator") : "flat plane")}");
+            Console.WriteLine($"cpu {Environment.ProcessorCount} threads, {(parallel ? "parallel" : "one core")}, {frames} frames, 4 wheels, {substeps} substeps, {(world ? (round ? "world, sphere wheel casts" : "world, ray wheel casts") + (solver ? ", World.Step" : ", test integrator") + (parked ? ", parked" : "") : "flat plane")}");
             foreach (int count in counts)
             {
                 if (verify && !Verify(Math.Min(count, 4096), substeps))
@@ -53,7 +54,7 @@ namespace Py.Vehicles.Bench
 
                 if (world)
                 {
-                    MeasureWorld(count, frames, parallel, substeps, round, solver);
+                    MeasureWorld(count, frames, parallel, substeps, round, solver, parked);
                 }
                 else
                 {
@@ -177,18 +178,24 @@ namespace Py.Vehicles.Bench
             Console.WriteLine($"{count,10:N0} vehicles  median {median,9:F3} ms/frame  best {best,9:F3} ms  {median * 1e6 / count,8:F1} ns/vehicle  {median * 1e6 / (count * 4),7:F1} ns/wheel  warm alloc {(parallel ? "n/a" : bytes + " B")}  digest {fleet.Digest():X16}");
         }
 
-        static void MeasureWorld(int count, int frames, bool parallel, int substeps, bool round, bool solver)
+        static void MeasureWorld(int count, int frames, bool parallel, int substeps, bool round, bool solver, bool parked)
         {
             using WorldFleet fleet = new WorldFleet(count, shapeWheels: round, spacing: 5f, wheelsHitGroundOnly: true);
             fleet.UseWorldStep = solver;
+            if (parked)
+            {
+                fleet.World.SolverIterations = 2;
+            }
+
             for (int v = 0; v < count; v++)
             {
                 fleet.Specs[v].Substeps = substeps;
             }
 
-            for (int f = 0; f < 30; f++)
+            int warm = parked ? 240 : 30;
+            for (int f = 0; f < warm; f++)
             {
-                DriveInputs(fleet.Inputs, f);
+                Inputs(fleet.Inputs, f, parked);
                 fleet.Step(Dt, parallel);
             }
 
@@ -197,7 +204,7 @@ namespace Py.Vehicles.Bench
             long allocated = GC.GetAllocatedBytesForCurrentThread();
             for (int f = 0; f < frames; f++)
             {
-                DriveInputs(fleet.Inputs, 30 + f);
+                Inputs(fleet.Inputs, warm + f, parked);
                 watch.Restart();
                 fleet.Step(Dt, parallel);
                 watch.Stop();
@@ -225,14 +232,20 @@ namespace Py.Vehicles.Bench
                 }
             }
 
-            Console.WriteLine($"    wheels on other cars {onCars}, upright cars {upright}/{count}");
+            int asleep = 0;
+            for (int v = 0; v < count; v++)
+            {
+                asleep += fleet.Telemetry[v].Asleep;
+            }
+
+            Console.WriteLine($"    wheels on other cars {onCars}, upright cars {upright}/{count}, resting cars {asleep}/{count}");
 
             double broadphase = 0;
             double vehicles = 0;
             double rest = 0;
             for (int f = 0; f < 20; f++)
             {
-                DriveInputs(fleet.Inputs, 30 + frames + f);
+                Inputs(fleet.Inputs, warm + frames + f, parked);
                 watch.Restart();
                 fleet.World.UpdateBroadphase();
                 watch.Stop();
@@ -242,7 +255,7 @@ namespace Py.Vehicles.Bench
                 watch.Stop();
                 vehicles += watch.Elapsed.TotalMilliseconds;
                 watch.Restart();
-                VehicleWorld.Store(in fleet.World, fleet.BodyIds, fleet.Chassis, fleet.Specs, 0, count);
+                VehicleWorld.Store(ref fleet.World, fleet.BodyIds, fleet.Chassis, fleet.Specs, fleet.Telemetry, 0, count);
                 VehicleWorld.ApplyReactions(ref fleet.World, fleet.Contacts);
                 if (solver)
                 {
@@ -262,6 +275,18 @@ namespace Py.Vehicles.Bench
             Array.Sort(samples);
             double median = samples[frames / 2];
             Console.WriteLine($"{count,10:N0} vehicles  median {median,9:F3} ms/frame  best {samples[0],9:F3} ms  {median * 1e6 / count,8:F1} ns/vehicle  grounded wheels {grounded}/{fleet.Contacts.Length}  warm alloc {(parallel ? "n/a" : bytes + " B")}  digest {fleet.Digest():X16}");
+        }
+
+        static void Inputs(VehicleInput[] inputs, int frame, bool parked)
+        {
+            if (parked)
+            {
+                Array.Clear(inputs, 0, inputs.Length);
+            }
+            else
+            {
+                DriveInputs(inputs, frame);
+            }
         }
 
         static void DriveInputs(VehicleInput[] inputs, int frame)
