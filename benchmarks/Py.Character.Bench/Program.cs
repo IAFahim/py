@@ -9,7 +9,7 @@ public static unsafe class Program
 {
     const float Dt = 1f / 60f;
 
-    sealed class Bench : IDisposable
+    internal sealed class Bench : IDisposable
     {
         public World* W;
         public CharacterSystem* Sys;
@@ -105,10 +105,10 @@ public static unsafe class Program
             return h;
         }
 
-        void SetInputs()
+        void SetInputs(int s0, int s1)
         {
             uint phase = (uint)(Tick / 40);
-            for (int i = 0; i < Count; i++)
+            for (int i = s0; i < s1; i++)
             {
                 uint h = Mix((uint)i * 0x9e3779b9u ^ phase * 0x85ebca6bu);
                 float a = (h & 0xffff) * (M.Pi * 2f / 65536f);
@@ -119,8 +119,44 @@ public static unsafe class Program
             }
         }
 
+        public bool Instrument;
+        public readonly long[] PhaseTicks = new long[Phases.Count];
+        public long PhaseCalls;
+
+        int job;
+
+        void Job(int worker)
+        {
+            int per = (Count + Workers - 1) / Workers;
+            int s0 = worker * per, s1 = Math.Min(Count, s0 + per);
+            if (job == 0)
+            {
+                SetInputs(s0, s1);
+                Sys->BeginRange(s0, s1);
+            }
+            else if (job == 1) Range(worker);
+            else Sys->WriteBack(ref *W, s0, s1);
+        }
+
+        void RunJob(int j)
+        {
+            job = j;
+            if (Workers > 1)
+            {
+                start!.SignalAndWait();
+                Job(0);
+                done!.SignalAndWait();
+            }
+            else Job(0);
+        }
+
         void Range(int worker)
         {
+            if (Instrument)
+            {
+                InstrumentedRange();
+                return;
+            }
             int per = (Count + Workers - 1) / Workers;
             int s0 = worker * per, s1 = Math.Min(Count, s0 + per);
             var rules = Rules;
@@ -131,13 +167,26 @@ public static unsafe class Program
             }
         }
 
+        void InstrumentedRange()
+        {
+            var rules = Rules;
+            long* t = stackalloc long[Phases.Count + 1];
+            for (int i = 0; i < Count; i++)
+            {
+                var s = Sys->StepFor(W, Sys, Contexts, i, Dt);
+                Phases.Run(ref rules, ref s, t);
+                for (int k = 0; k < Phases.Count; k++) PhaseTicks[k] += t[k + 1] - t[k];
+            }
+            PhaseCalls += Count;
+        }
+
         void WorkerLoop(int id)
         {
             while (true)
             {
                 start!.SignalAndWait();
                 if (stop) return;
-                Range(id);
+                Job(id);
                 done!.SignalAndWait();
             }
         }
@@ -147,19 +196,13 @@ public static unsafe class Program
         public void Step()
         {
             long t0 = Stopwatch.GetTimestamp();
-            SetInputs();
-            Sys->BeginTick(*W);
+            Sys->EnsureMaps(*W);
+            RunJob(0);
             long t1 = Stopwatch.GetTimestamp();
-            if (Workers > 1)
-            {
-                start!.SignalAndWait();
-                Range(0);
-                done!.SignalAndWait();
-            }
-            else Range(0);
+            RunJob(1);
             long t2 = Stopwatch.GetTimestamp();
             Sys->ApplyDeferredOrdered(ref *W, Contexts, Workers);
-            Sys->WriteBack(ref *W);
+            RunJob(2);
             for (int b = 0; b < W->Bodies.Length; b++)
             {
                 ref var body = ref W->Bodies.Ptr[b];
@@ -195,6 +238,20 @@ public static unsafe class Program
             return (g, speed / Count, bad);
         }
 
+        public ulong Digest()
+        {
+            ulong h = 1469598103934665603ul;
+            for (int i = 0; i < Count; i++)
+            {
+                ref var b = ref Sys->States.Ptr[i];
+                h = (h ^ BitConverter.SingleToUInt32Bits(b.Pose.pos.x)) * 1099511628211ul;
+                h = (h ^ BitConverter.SingleToUInt32Bits(b.Pose.pos.y)) * 1099511628211ul;
+                h = (h ^ BitConverter.SingleToUInt32Bits(b.Pose.pos.z)) * 1099511628211ul;
+                h = (h ^ BitConverter.SingleToUInt32Bits(b.RelativeVelocity.y)) * 1099511628211ul;
+            }
+            return h;
+        }
+
         public void Dispose()
         {
             if (Workers > 1)
@@ -215,6 +272,8 @@ public static unsafe class Program
 
     public static int Main(string[] args)
     {
+        if (args.Length > 0 && args[0] == "methods") return Methods.Run();
+        if (args.Length > 0 && args[0] == "phases") return RunPhases(args.Length > 1 ? int.Parse(args[1]) : 10_000, args.Length > 2 ? int.Parse(args[2]) : 120);
         int count = args.Length > 0 ? int.Parse(args[0]) : 100_000;
         int frames = args.Length > 1 ? int.Parse(args[1]) : 120;
         int maxWorkers = Environment.ProcessorCount;
@@ -241,5 +300,44 @@ public static unsafe class Program
             Console.WriteLine($"  {workers} worker(s): characters {ch:F2} ms, broadphase rebuild {bp:F2} ms, other {ot:F2} ms, total {ch + bp + ot:F2} ms per frame; {count / ch * 1000.0 / 1e6:F2} M character updates/s; grounded {g}/{count}, mean speed {sp:F2} m/s, bad {bad}; main-thread alloc {alloc} B, gen0 GCs {gcs}");
         }
         return exit;
+    }
+
+    static int RunPhases(int count, int frames)
+    {
+        Console.WriteLine($"py character phases: {count} characters, {frames} frames, 1 worker, {RuntimeInformation.FrameworkDescription}, {RuntimeInformation.ProcessArchitecture}");
+        using var plain = new Bench(count, 1);
+        using var inst = new Bench(count, 1);
+        inst.Instrument = true;
+        for (int i = 0; i < 60; i++) plain.Step();
+        plain.ResetTimers();
+        for (int i = 0; i < frames; i++) plain.Step();
+        for (int i = 0; i < 60; i++) inst.Step();
+        Array.Clear(inst.PhaseTicks);
+        inst.PhaseCalls = 0;
+        inst.ResetTimers();
+        for (int i = 0; i < frames; i++) inst.Step();
+        long gathers = inst.Contexts[0].RegionGathers;
+        if (plain.Digest() != inst.Digest())
+        {
+            Console.WriteLine("  verification failed: instrumented pipeline diverged from UpdateCharacter");
+            return 1;
+        }
+        double overhead = Phases.TimerOverheadNs();
+        double f = 1e9 / Stopwatch.Frequency;
+        double sum = 0;
+        Console.WriteLine($"  timer overhead {overhead:F1} ns per phase, subtracted; digest matches UpdateCharacter");
+        Console.WriteLine($"  {"phase",-40} {"ns/char",10} {"share",8}");
+        var ns = new double[Phases.Count];
+        for (int k = 0; k < Phases.Count; k++)
+        {
+            ns[k] = Math.Max(0, inst.PhaseTicks[k] * f / inst.PhaseCalls - overhead);
+            sum += ns[k];
+        }
+        for (int k = 0; k < Phases.Count; k++) Console.WriteLine($"  {Phases.Names[k],-40} {ns[k],10:F1} {ns[k] / sum,8:P1}");
+        Console.WriteLine($"  {"sum",-40} {sum,10:F1}");
+        Console.WriteLine($"  {"uninstrumented UpdateCharacter",-40} {plain.CharacterMs * 1e6 / ((double)frames * count),10:F1}");
+        Console.WriteLine($"  digest {plain.Digest():X16}");
+        Console.WriteLine($"  region gathers per character update {(double)gathers / ((double)(frames + 60) * count):F2}");
+        return 0;
     }
 }

@@ -136,27 +136,32 @@ namespace Py.Character
             }
         }
 
-        public void StoreCharacterData()
+        public void StoreCharacterData() => StoreCharacterData(0, States.Length);
+
+        public void StoreCharacterData(int start, int end)
         {
-            for (int i = 0; i < States.Length; i++)
+            for (int i = start; i < end; i++)
             {
                 ref var st = ref States.Ptr[i];
                 ref var p = ref Props.Ptr[i];
-                Stored.Ptr[i] = new StoredCharacterData
-                {
-                    SimulateDynamicBody = p.SimulateDynamicBody,
-                    Mass = p.Mass,
-                    RelativeVelocity = st.RelativeVelocity,
-                    ParentVelocity = st.ParentVelocity
-                };
+                ref var d = ref Stored.Ptr[i];
+                d.SimulateDynamicBody = p.SimulateDynamicBody;
+                d.Mass = p.Mass;
+                d.RelativeVelocity = st.RelativeVelocity;
+                d.ParentVelocity = st.ParentVelocity;
             }
         }
 
         public void BeginTick(in World world)
         {
             EnsureMaps(world);
-            StoreCharacterData();
-            for (int i = 0; i < DeferredRanges.Length; i++) DeferredRanges.Ptr[i] = default;
+            BeginRange(0, States.Length);
+        }
+
+        public void BeginRange(int start, int end)
+        {
+            StoreCharacterData(start, end);
+            new Span<DeferredRange>(DeferredRanges.Ptr + start, end - start).Clear();
         }
 
         public CharacterStep StepFor(World* world, CharacterSystem* self, CharacterContext* ctx, int index, float dt)
@@ -226,10 +231,13 @@ namespace Py.Character
             if (moved && (uint)imp.Body < (uint)world.Bodies.Length) world.Bodies.Ptr[imp.Body].Pose.pos += imp.Displacement;
         }
 
-        public void WriteBack(ref World world)
+        public void WriteBack(ref World world) => WriteBack(ref world, 0, States.Length);
+
+        public void WriteBack(ref World world, int start, int end)
         {
-            for (int i = 0; i < States.Length; i++)
-                world.Bodies.Ptr[Bodies.Ptr[i]].Pose = States.Ptr[i].Pose;
+            var bodies = world.Bodies.Ptr;
+            for (int i = start; i < end; i++)
+                bodies[Bodies.Ptr[i]].Pose = States.Ptr[i].Pose;
         }
 
         public void Tick<R>(ref World world, ref R rules, ref CharacterContext ctx, float dt) where R : struct, ICharacterRules

@@ -103,6 +103,7 @@ namespace Py.Character
             var c = new BodyListCollector(ctx.Candidates);
             s.World->OverlapAabb(region, s.SelfBody.Filter, ref c);
             ctx.Candidates = c.Bodies;
+            CandidateBlocks.Pack(ref ctx.Candidates, ref ctx.CandidateBounds, s.World->Bounds.Ptr, s.Self);
         }
 
         static bool Contains(in Aabb outer, in Aabb inner) =>
@@ -118,16 +119,29 @@ namespace Py.Character
             var inflate = bb.Extents * 0.5f;
             var origin = bb.Center;
             var inv = new V3(1f / input.Translation.x, 1f / input.Translation.y, 1f / input.Translation.z);
-            ref var cand = ref s.Context->Candidates;
-            for (int i = 0; i < cand.Length; i++)
+            ref var ctx = ref *s.Context;
+            ref var cast = ref w.Shapes.Shapes.Ptr[input.Shape];
+            bool round = SweepFilter.IsRound(cast.Type);
+            var moving = round ? SweepFilter.From(cast, input.Start) : default;
+            int n = ctx.Candidates.Length;
+            int* bodies = ctx.Candidates.Ptr;
+            float* q = ctx.CandidateBounds.Ptr;
+            for (int k = 0; k * CandidateBlocks.Lanes < n; k++, q += CandidateBlocks.Stride)
             {
-                int body = cand.Ptr[i];
-                if (body == input.IgnoreBody || !Filter.IsEnabled(input.Filter, w.Bodies.Ptr[body].Filter)) continue;
-                var ib = w.Bounds.Ptr[body];
-                if (!new Aabb(ib.min - inflate, ib.max + inflate).RayHit(origin, inv, 1f, out _)) continue;
-                ref var other = ref w.Bodies.Ptr[body];
-                if (!Narrow.CastShape(w.Shapes, input.Shape, input.Start, input.Translation, other.Shape, other.Pose, 1f, out float f, out var p, out var n, out int sk)) continue;
-                c.Add(new CastHit { Fraction = f, Position = p, Normal = n, Body = body, SubKey = sk, Material = other.Material });
+                int mask = CandidateBlocks.RayMask(q, inflate, origin, inv, 1f) & CandidateBlocks.TailMask(n, k);
+                for (int l = 0; mask != 0; l++, mask >>= 1)
+                {
+                    if ((mask & 1) == 0) continue;
+                    int body = bodies[k * CandidateBlocks.Lanes + l];
+                    ref var other = ref w.Bodies.Ptr[body];
+                    if (round)
+                    {
+                        ref var target = ref w.Shapes.Shapes.Ptr[other.Shape];
+                        if (SweepFilter.IsRound(target.Type) && !SweepFilter.MayHit(moving, input.Translation, SweepFilter.From(target, other.Pose))) continue;
+                    }
+                    if (!Narrow.CastShape(w.Shapes, input.Shape, input.Start, input.Translation, other.Shape, other.Pose, 1f, out float f, out var p, out var nrm, out int sk)) continue;
+                    c.Add(new CastHit { Fraction = f, Position = p, Normal = nrm, Body = body, SubKey = sk, Material = other.Material });
+                }
             }
         }
 
@@ -137,15 +151,21 @@ namespace Py.Character
             var delta = input.End - input.Start;
             EnsureRegion(ref s, new Aabb(M.Min(input.Start, input.End), M.Max(input.Start, input.End)));
             var inv = new V3(1f / delta.x, 1f / delta.y, 1f / delta.z);
-            ref var cand = ref s.Context->Candidates;
-            for (int i = 0; i < cand.Length; i++)
+            ref var ctx = ref *s.Context;
+            int n = ctx.Candidates.Length;
+            int* bodies = ctx.Candidates.Ptr;
+            float* q = ctx.CandidateBounds.Ptr;
+            for (int k = 0; k * CandidateBlocks.Lanes < n; k++, q += CandidateBlocks.Stride)
             {
-                int body = cand.Ptr[i];
-                if (body == input.IgnoreBody || !Filter.IsEnabled(input.Filter, w.Bodies.Ptr[body].Filter)) continue;
-                if (!w.Bounds.Ptr[body].RayHit(input.Start, inv, 1f, out _)) continue;
-                ref var other = ref w.Bodies.Ptr[body];
-                if (!Narrow.RayShape(w.Shapes, other.Shape, other.Pose, input.Start, delta, 1f, out float f, out var n, out int sk)) continue;
-                c.Add(new RayHit { Fraction = f, Position = input.Start + delta * f, Normal = n, Body = body, SubKey = sk, Material = other.Material });
+                int mask = CandidateBlocks.RayMask(q, default, input.Start, inv, 1f) & CandidateBlocks.TailMask(n, k);
+                for (int l = 0; mask != 0; l++, mask >>= 1)
+                {
+                    if ((mask & 1) == 0) continue;
+                    int body = bodies[k * CandidateBlocks.Lanes + l];
+                    ref var other = ref w.Bodies.Ptr[body];
+                    if (!Narrow.RayShape(w.Shapes, other.Shape, other.Pose, input.Start, delta, 1f, out float f, out var nrm, out int sk)) continue;
+                    c.Add(new RayHit { Fraction = f, Position = input.Start + delta * f, Normal = nrm, Body = body, SubKey = sk, Material = other.Material });
+                }
             }
         }
 
@@ -154,15 +174,21 @@ namespace Py.Character
             ref var w = ref *s.World;
             var box = Aabb.Transform(input.Pose, w.Shapes[input.Shape].LocalBounds).Expanded(M.Max(input.MaxDistance, 0f));
             EnsureRegion(ref s, box);
-            ref var cand = ref s.Context->Candidates;
-            for (int i = 0; i < cand.Length; i++)
+            ref var ctx = ref *s.Context;
+            int n = ctx.Candidates.Length;
+            int* bodies = ctx.Candidates.Ptr;
+            float* q = ctx.CandidateBounds.Ptr;
+            for (int k = 0; k * CandidateBlocks.Lanes < n; k++, q += CandidateBlocks.Stride)
             {
-                int body = cand.Ptr[i];
-                if (body == input.IgnoreBody || !Filter.IsEnabled(input.Filter, w.Bodies.Ptr[body].Filter)) continue;
-                if (!w.Bounds.Ptr[body].Overlaps(box)) continue;
-                ref var other = ref w.Bodies.Ptr[body];
-                if (!Narrow.DistanceShape(w.Shapes, input.Shape, input.Pose, other.Shape, other.Pose, input.MaxDistance, out float d, out var p, out var n, out int sk)) continue;
-                c.Add(new DistanceHit { Distance = d, Position = p, Normal = n, Body = body, SubKey = sk, Material = other.Material });
+                int mask = CandidateBlocks.OverlapMask(q, box) & CandidateBlocks.TailMask(n, k);
+                for (int l = 0; mask != 0; l++, mask >>= 1)
+                {
+                    if ((mask & 1) == 0) continue;
+                    int body = bodies[k * CandidateBlocks.Lanes + l];
+                    ref var other = ref w.Bodies.Ptr[body];
+                    if (!Narrow.DistanceShape(w.Shapes, input.Shape, input.Pose, other.Shape, other.Pose, input.MaxDistance, out float d, out var p, out var nrm, out int sk)) continue;
+                    c.Add(new DistanceHit { Distance = d, Position = p, Normal = nrm, Body = body, SubKey = sk, Material = other.Material });
+                }
             }
         }
 

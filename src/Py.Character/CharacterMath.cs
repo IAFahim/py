@@ -59,9 +59,9 @@ namespace Py.Character
             float l2 = M.LengthSq(v);
             if (l2 <= 0f) return;
             float len = MathF.Sqrt(l2);
-            var dir = v / len;
-            var reoriented = M.NormalizeSafe(ReorientVectorOnPlaneAlongDirection(v, groundNormal, up));
-            float dotOrig = M.Dot(dir, up);
+            float inv = 1f / len;
+            var reoriented = len <= CharacterConstants.Epsilon ? default : M.NormalizeSafe(M.Cross(groundNormal, M.Cross(v, up)));
+            float dotOrig = M.Dot(v, up) * inv;
             float dotReor = M.Dot(reoriented, up);
             float num, den;
             if (dotOrig < dotReor)
@@ -80,9 +80,10 @@ namespace Py.Character
 
         public static Q LookRotationSafe(V3 forward, V3 up)
         {
-            var f = M.NormalizeSafe(forward);
-            var u = M.NormalizeSafe(up);
-            if (M.LengthSq(f) <= 0f || M.LengthSq(u) <= 0f) return Q.Identity;
+            float fl = M.LengthSq(forward), ul = M.LengthSq(up);
+            if (fl <= 1e-24f || ul <= 1e-24f) return Q.Identity;
+            var f = forward * (1f / MathF.Sqrt(fl));
+            var u = up * (1f / MathF.Sqrt(ul));
             var r = M.Cross(u, f);
             float rl = M.LengthSq(r);
             if (rl <= 1e-12f) return Q.Identity;
@@ -93,7 +94,7 @@ namespace Py.Character
         public static Q CreateRotationWithUpPriority(V3 up, V3 forward)
         {
             if (MathF.Abs(M.Dot(forward, up)) >= 1f) forward = V3.Forward;
-            return LookRotationSafe(M.NormalizeSafe(M.ProjectOnPlane(forward, up)), up);
+            return LookRotationSafe(M.ProjectOnPlane(forward, up), up);
         }
 
         public static void SetRotationAroundPoint(ref Q rotation, ref V3 position, V3 aroundPoint, Q targetRotation)

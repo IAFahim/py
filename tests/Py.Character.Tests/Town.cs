@@ -15,6 +15,7 @@ public unsafe sealed class Town : IDisposable
     public int Lift;
     public int Spinner;
     public int Count;
+    public int SplitChunk;
 
     public Town(int characters, int contexts)
     {
@@ -94,7 +95,12 @@ public unsafe sealed class Town : IDisposable
     {
         SetInputs();
         R.PhysicsStep();
-        R.System.BeginTick(R.World);
+        if (SplitChunk > 0)
+        {
+            R.System.EnsureMaps(R.World);
+            for (int start = (Count - 1) / SplitChunk * SplitChunk; start >= 0; start -= SplitChunk) R.System.BeginRange(start, Math.Min(Count, start + SplitChunk));
+        }
+        else R.System.BeginTick(R.World);
         if (batchSize <= 0) batchSize = Count;
         int batches = (Count + batchSize - 1) / batchSize;
         for (int k = 0; k < batches; k++)
@@ -109,7 +115,9 @@ public unsafe sealed class Town : IDisposable
             }
         }
         R.System.ApplyDeferredOrdered(ref R.World, Contexts, ContextCount);
-        R.System.WriteBack(ref R.World);
+        if (SplitChunk > 0)
+            for (int start = (Count - 1) / SplitChunk * SplitChunk; start >= 0; start -= SplitChunk) R.System.WriteBack(ref R.World, start, Math.Min(Count, start + SplitChunk));
+        else R.System.WriteBack(ref R.World);
         R.World.UpdateBroadphase();
         TickIndex++;
     }

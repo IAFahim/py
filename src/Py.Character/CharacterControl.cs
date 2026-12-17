@@ -91,7 +91,7 @@ namespace Py.Character
         public static void SlerpRotationTowardsDirection(ref Q rotation, float dt, V3 direction, float sharpness)
         {
             if (M.LengthSq(direction) <= 0f) return;
-            rotation = M.Slerp(rotation, CharacterMath.LookRotationSafe(M.NormalizeSafe(direction), V3.Up), CharacterMath.GetSharpnessInterpolant(sharpness, dt));
+            rotation = M.Slerp(rotation, CharacterMath.LookRotationSafe(direction, V3.Up), CharacterMath.GetSharpnessInterpolant(sharpness, dt));
         }
 
         public static void SlerpRotationTowardsDirectionAroundUp(ref Q rotation, float dt, V3 direction, V3 up, float sharpness)
