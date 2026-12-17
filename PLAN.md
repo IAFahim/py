@@ -147,6 +147,26 @@ Each row gets a benchmark that verifies its output before timing, paired A/B run
 
 Also: determinism across .NET JIT, NativeAOT and the netstandard2.1 build (same digests), and an allocation test on every warm path.
 
+- [x] Cross-runtime determinism (`tools/Py.Golden`, goldens in `tests/Py.Tests/Golden`, checked in process by `GoldenTests` on 1 and 4 workers, also under the netstandard2.1 build). Four scenarios print, every tick, `World.Digest` and a scenario digest of raw bits: `pile` (600 ticks: 180 boxes, spheres, capsules, cylinders, hulls and compound tables on a ground box, a heightfield and a mesh, ball, rope, hinge-with-motor and fixed joints, materials, spans, pushes, force columns, a removal and an addition, about 30 bodies asleep by the end; digest of 64 batched rays, contact events and the awake count), `crowd` (300 ticks: 2,048 kinematic spheres on a 65 x 65 heightfield with walls, posts and rocks, one shape cast and one batched ground ray each; positions and velocities), `town` (300 ticks: 196 `CharacterSystem` capsules with steps, ramps, pillars, crates and a moving platform; states), `cars` (300 ticks: 24 cars with ray and round wheels through `VehicleWorld` on a `World` with bumps and crates; `VehicleDigest`). `dotnet tools/Py.Golden/bin/Release/net10.0/Py.Golden.dll -w 4 -o dir` writes them. Every run below gave byte-identical files for all four scenarios at 1 and at 4 workers (2 and 3 workers too for the default JIT), on .NET 10.0 (SDK 10.0.116), Intel Xeon at 2.1 GHz with AVX-512:
+
+| Runtime or flag | Result |
+|---|---|
+| JIT default (tiered, PGO, R2R framework) | match |
+| `DOTNET_TieredCompilation=0` | match |
+| `DOTNET_TieredPGO=0` | match |
+| `DOTNET_ReadyToRun=0` | match |
+| `DOTNET_EnableAVX512F=0` | match |
+| `DOTNET_EnableAVX2=0` | match |
+| `DOTNET_EnableAVX=0` | match |
+| `DOTNET_EnableHWIntrinsic=0` (all scalar) | match |
+| NativeAOT (`-p:PyAot=true`, default x64 baseline) | match |
+| NativeAOT with `IlcInstructionSet=native` | match |
+| netstandard2.1 build of Py, Py.Character and Py.Vehicles on a net10 host | match |
+| netstandard2.1 build with `DOTNET_EnableHWIntrinsic=0` | match |
+
+  No mismatch was found, so no core fix was needed for this part (the restore bug in 2.8 was found by the snapshot tests).
+  - ARM64 could not be run here. The code that takes a different path by ISA, and why it gives the same bits: `PyHash.Blocks` (AVX-512, AVX2, SSE2, AdvSimd, scalar: integer multiply, add and shuffle only, tested against scalar); `Bvh.RangeBounds` and `SplitVector` (min and max use `Sse.Min`/`Max`, which equal the scalar `a < b ? a : b`, or `ConditionalSelect(LessThan)` on ARM, never `AdvSimd.Min`, whose NaN and signed-zero rules differ; sums are per lane in the scalar order; trees tested equal); `ContactSolver` Vector128 blocks (`SimdSupported` needs SSE or ARM64 AdvSimd; transposes use `Sse.Unpack` or `AdvSimd.Arm64.Zip`, which only move bits; min and max use `ConditionalSelect` and `Vector128.Sqrt` is correctly rounded like `MathF.Sqrt`; tested bit-equal to the lane-by-lane path); `WorldKernels.ApplyForces` (Vector256 or Vector128 with an AVX2 gather or plain loads: element-wise multiply and add in the scalar order); `CandidateBlocks` in Py.Character (Vector128 with the same min and max rule) and the wheel lanes in Py.Vehicles (Vector128 element-wise arithmetic and selects). None uses FMA, reciprocal estimates or horizontal adds, and RyuJIT does not contract `a * b + c` into a fused multiply-add on either ISA. Only `MathF.Abs`, `Sqrt`, `Floor` and `Ceiling` are used from `MathF`, which are exact on every platform; sines, cosines and the rest come from `M`. What remains unproven on ARM: that the AdvSimd paths match in practice (they are covered by the same bit-equality tests, which have not run on ARM hardware) and that NativeAOT for linux-arm64 or Apple silicon makes the same choices; running `GoldenTests` there is the check.
+
 - [x] Query fuzzer (`tests/Py.Tests/QueryFuzzTests.cs`, own xorshift): world rays against brute force over every body (closest, any, all collectors), closed forms against GJK and EPA (70,000 pairs, penetrations checked by moving along the reported normal), shape casts against a stepped and bisected brute force (4,000 casts over spheres, capsules, boxes, cylinders, hulls, meshes, heightfields) and world casts against per-body casts. Runs in about 2 s.
 - [x] `benchmarks/Py.Bench`: verifies every output, then times ray, capsule distance and capsule cast against a 1M-triangle terrain, capsule-triangle closed form against GJK, sphere-sphere, and a long heightfield ray; all report 0 B allocated.
 
