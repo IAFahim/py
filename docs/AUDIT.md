@@ -802,7 +802,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `VehicleWorld.IsSolid(CollisionResponse)` | kernel | MISSING | unknown | no |
 | `VehicleWorld.PointVelocity(in World, int, V3)` | kernel | MISSING | unknown | no |
 | `VehicleWorld.Load(in World, ReadOnlySpan<int>, Span<VehicleBody>, int, int)` | kernel | MISSING | unknown | no |
-| `VehicleWorld.Store(in World, ReadOnlySpan<int>, ReadOnlySpan<VehicleBody>, ReadOnlySpan<VehicleSpec>, int, int)` | kernel | Py.Vehicles.Bench: Program.MeasureWorld | measured | no |
+| `VehicleWorld.Store(ref World, ReadOnlySpan<int>, ReadOnlySpan<VehicleBody>, ReadOnlySpan<VehicleSpec>, ReadOnlySpan<VehicleTelemetry>, int, int)` | kernel | Py.Vehicles.Bench: Program.MeasureWorld | measured | no |
 | `VehicleWorld.Step(in World, ReadOnlySpan<int>, Span<VehicleBody>, ReadOnlySpan<VehicleSpec>, Span<VehicleState>, ReadOnlySpan<VehicleInput>, Span<WheelState>, ReadOnlySpan<WheelSpec>, Span<WheelContact>, Span<VehicleTelemetry>, ReadOnlySpan<float>, float, int, int)` | kernel | MISSING | unknown | via VehicleSimulation.SolveLanes |
 | `VehicleWorld.Step(in World, ReadOnlySpan<int>, Span<VehicleBody>, ReadOnlySpan<VehicleSpec>, Span<VehicleState>, ReadOnlySpan<VehicleInput>, Span<WheelState>, ReadOnlySpan<WheelSpec>, Span<WheelContact>, Span<VehicleTelemetry>, ReadOnlySpan<float>, ReadOnlySpan<float>, float, int, int)` | kernel | Py.Vehicles.Bench: Program.MeasureWorld | measured | via VehicleSimulation.SolveLanes |
 | `VehicleWorld.ApplyReactions(ref World, ReadOnlySpan<WheelContact>)` | kernel | Py.Vehicles.Bench: Program.MeasureWorld | measured | no |

@@ -125,6 +125,77 @@ namespace Py.Vehicles
             return telemetry;
         }
 
+        internal static bool Rest<TGround>(
+            ref VehicleBody body,
+            int bodyIndex,
+            ref VehicleState state,
+            in VehicleSpec spec,
+            in VehicleInput input,
+            Span<WheelState> wheels,
+            ReadOnlySpan<WheelSpec> wheelSpecs,
+            Span<WheelContact> contacts,
+            ReadOnlySpan<float> table,
+            ref TGround ground,
+            float restSpeed,
+            float deltaTime,
+            out VehicleTelemetry telemetry)
+            where TGround : struct, IWheelGround
+        {
+            telemetry = default;
+            int count = wheels.Length;
+            if (count == 0 || count > MaxWheelsPerVehicle || wheelSpecs.Length < count || contacts.Length < count || spec.Disabled != 0 || !(deltaTime > 0f))
+            {
+                return false;
+            }
+
+            Span<WheelState> saved = stackalloc WheelState[count];
+            wheels.CopyTo(saved);
+            Span<WheelFrame> frames = stackalloc WheelFrame[count];
+            float limit = restSpeed * restSpeed;
+            bool resting = true;
+            for (int i = 0; i < count; i++)
+            {
+                CastWheel(ref body, bodyIndex, ref wheels[i], in wheelSpecs[i], ref contacts[i], ref frames[i], ref ground);
+                if (contacts[i].Grounded == 0 || !(M.LengthSq(contacts[i].GroundVelocity) < limit))
+                {
+                    resting = false;
+                    break;
+                }
+            }
+
+            if (resting)
+            {
+                VehicleBody savedBody = body;
+                VehicleState savedState = state;
+                Control(ref body, ref state, in spec, in input, wheels, wheelSpecs.Slice(0, count), contacts.Slice(0, count), frames, table, deltaTime, ref telemetry);
+                body = savedBody;
+                for (int i = 0; i < count; i++)
+                {
+                    if (contacts[i].MotorTorque != 0f)
+                    {
+                        state = savedState;
+                        telemetry = default;
+                        resting = false;
+                        break;
+                    }
+                }
+            }
+
+            if (!resting)
+            {
+                saved.CopyTo(wheels);
+                return false;
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                wheels[i].AngularVelocity = 0f;
+            }
+
+            telemetry.Asleep = 1;
+            return true;
+        }
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal static float WrapAngle(float angle)
         {
