@@ -98,6 +98,12 @@ public static class Methods
         for (int i = 0; i < N; i++)
         {
             V3 a = A[i], b = B[i], u = U[i], n = Nn[i];
+            var bh = BasicHit.From(CastHits[i]);
+            Expect("BasicHit.From", bh.Body == i && bh.Normal.Equals(Nn[i]) && BasicHit.From(DistanceHits[i]).Position.Equals(B[i]) && BasicHit.From(RayHits[i]).Position.Equals(C[i]), i);
+            var tt = Tracked[i];
+            Expect("TrackedTransform.PointDisplacement", NearV(tt.Current.InverseApply(c(i) + tt.PointDisplacement(c(i))), tt.Previous.InverseApply(c(i)), 1e-3f) && NearV(tt.PointVelocity(c(i), 0.5f), tt.PointDisplacement(c(i)) * 2f, 1e-5f), i);
+            Expect("BodyMath.WorldCenterOfMass", NearV(BodyMath.WorldCenterOfMass(P0[i], MA[i]), P0[i].Apply(MA[i].Frame.pos), 1e-6f), i);
+            Expect("CharacterProperties.SlopeDot", Near(CharacterProperties.SlopeDot(60f), 0.5f, 1e-5f), i);
             Expect("SweepFilter.From", NearV(S0[i].Center, P0[i].pos, 1e-5f) && S0[i].Radius == Caps[i].Radius, i);
             Expect("SweepFilter.MayHit", SweepFilter.MayHit(S0[i], default, S0[i]), i);
             var p = CharacterMath.ProjectOnVector(a, b);
@@ -192,23 +198,64 @@ public static class Methods
     struct ApplyImpulse : IOp { public float Run(int i) { var v = VA[i]; BodyMath.ApplyImpulse(ref v, MA[i], P0[i], B[i], C[i]); return v.Angular.x; } }
     struct SolveImpulses : IOp { public float Run(int i) { BodyMath.SolveCollisionImpulses(VA[i], VB[i], MA[i], MB[i], P0[i], P1[i], C[i], U[i], out var a, out var b); return a.x + b.y; } }
 
+    internal static readonly CastHit[] CastHits = new CastHit[N];
+    internal static readonly DistanceHit[] DistanceHits = new DistanceHit[N];
+    internal static readonly RayHit[] RayHits = new RayHit[N];
+    internal static readonly BasicHit[] Basic = new BasicHit[N];
+    internal static readonly TrackedTransform[] Tracked = new TrackedTransform[N];
+    internal static readonly Material[] Materials = new Material[N];
+
+    static void FillHits()
+    {
+        for (int i = 0; i < N; i++)
+        {
+            CastHits[i] = new CastHit { Fraction = Rand(), Position = A[i], Normal = Nn[i], Body = i, SubKey = i & 7, Material = (ushort)(i & 3) };
+            DistanceHits[i] = new DistanceHit { Distance = F[i], Position = B[i], Normal = U[i], Body = i, SubKey = i & 7, Material = (ushort)(i & 3) };
+            RayHits[i] = new RayHit { Fraction = Rand(), Position = C[i], Normal = Nn[i], Body = i, SubKey = i & 7, Material = (ushort)(i & 3) };
+            Basic[i] = BasicHit.From(CastHits[i]);
+            Tracked[i] = new TrackedTransform { Previous = P0[i], Current = P1[i] };
+            Materials[i] = new Material { Friction = Rand(), Response = (CollisionResponse)(i % 4), CustomTags = (byte)i };
+        }
+    }
+
+    struct HitFromCast : IOp { public float Run(int i) => BasicHit.From(CastHits[i]).Position.x; }
+    struct HitFromDistance : IOp { public float Run(int i) => BasicHit.From(DistanceHits[i]).Position.x; }
+    struct HitFromRay : IOp { public float Run(int i) => BasicHit.From(RayHits[i]).Position.x; }
+    struct CharacterHitCreate : IOp { public float Run(int i) => CharacterHit.Create(Basic[i], (i & 1) != 0, (i & 2) != 0, A[i]).CharacterVelocityAfterHit.x; }
+    struct ProjectionHitCreate : IOp { public float Run(int i) => ProjectionHit.Create(Basic[i], (i & 1) != 0).Hit.Normal.y; }
+    struct CharacterMass : IOp { public float Run(int i) => BodyMass.Character((i & 1) != 0, 1f + Rand01(i)).InvMass; }
+    struct CenterOfMass : IOp { public float Run(int i) => BodyMath.WorldCenterOfMass(P0[i], MA[i]).x; }
+    struct InertiaRotation : IOp { public float Run(int i) => BodyMath.InertiaRotation(P0[i], MA[i]).x; }
+    struct Collidable : IOp { public float Run(int i) => BodyMath.IsCollidable(Materials[i]) ? 1f : 0f; }
+    struct PhysicsTag : IOp { public float Run(int i) => BodyMath.HasPhysicsTag(Materials[i].CustomTags, (byte)(1 << (i & 7))) ? 1f : 0f; }
+    struct MovePositionVelocity : IOp { public float Run(int i) => CharacterControl.GetLinearVelocityForMovePosition(1f / 60f, A[i]).x; }
+    struct SlopeDot : IOp { public float Run(int i) => CharacterProperties.SlopeDot(F[i] * 4f); }
+    struct CollisionDetectionActive : IOp { public float Run(int i) { var p = CharacterProperties.Default; p.SetCollisionDetectionActive((i & 1) != 0); return p.DetectMovementCollisions ? 1f : 0f; } }
+    struct TrackedAt : IOp { public float Run(int i) => TrackedTransform.At(P0[i]).Current.pos.x; }
+    struct TrackedDisplacement : IOp { public float Run(int i) => Tracked[i].PointDisplacement(C[i]).x; }
+    struct TrackedVelocity : IOp { public float Run(int i) => Tracked[i].PointVelocity(C[i], 1f / 60f).x; }
+    struct RulesCreate : IOp { public float Run(int i) => BasicRules.Create(default).Control.GroundMaxSpeed; }
+    struct DefaultRulesCreate : IOp { public float Run(int i) => DefaultRules.Create().GravityVector.y; }
+
+    static float Rand01(int i) => F[i] * 0.05f + 1f;
+
     struct SweepFrom : IOp { public float Run(int i) => SweepFilter.From(Caps[i], P0[i]).Center.x; }
     struct SweepMayHit : IOp { public float Run(int i) => SweepFilter.MayHit(S0[i], B[i] * 0.3f, S1[i]) ? 1f : 0f; }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    static float Pass<T>(ref T op) where T : struct, IOp
+    static float Pass<T>(ref T op, int n) where T : struct, IOp
     {
         float acc = 0f;
-        for (int i = 0; i < N; i++) acc += op.Run(i);
+        for (int i = 0; i < n; i++) acc += op.Run(i);
         return acc;
     }
 
-    static void Measure<T>(string name) where T : struct, IOp
+    internal static long Measure<T>(string name, int n = N, int warm = 50) where T : struct, IOp
     {
         var op = default(T);
-        for (int w = 0; w < 50; w++) sink += Pass(ref op);
+        for (int w = 0; w < warm; w++) sink += Pass(ref op, n);
         long t0 = Stopwatch.GetTimestamp();
-        sink += Pass(ref op);
+        sink += Pass(ref op, n);
         double one = Math.Max(1, Stopwatch.GetTimestamp() - t0);
         int reps = (int)Math.Clamp(Stopwatch.Frequency * 0.01 / one, 4, 100_000);
         var rounds = new double[7];
@@ -216,12 +263,13 @@ public static class Methods
         for (int r = 0; r < rounds.Length; r++)
         {
             long s = Stopwatch.GetTimestamp();
-            for (int k = 0; k < reps; k++) sink += Pass(ref op);
-            rounds[r] = (Stopwatch.GetTimestamp() - s) * 1e9 / Stopwatch.Frequency / ((double)reps * N);
+            for (int k = 0; k < reps; k++) sink += Pass(ref op, n);
+            rounds[r] = (Stopwatch.GetTimestamp() - s) * 1e9 / Stopwatch.Frequency / ((double)reps * n);
         }
         long alloc = GC.GetAllocatedBytesForCurrentThread() - alloc0;
         Array.Sort(rounds);
         Report(name, rounds[rounds.Length / 2], alloc);
+        return alloc;
     }
 
     static void Report(string name, double ns, long alloc) => Console.WriteLine($"  {name,-44} {ns,8:F2} {1e9 / ns,16:N0} {alloc,8}");
@@ -230,6 +278,7 @@ public static class Methods
     {
         Console.WriteLine($"py character methods: {N} seeded inputs per method, 7-round median, {System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}, {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}");
         Fill();
+        FillHits();
         Verify();
         if (failures > 0)
         {
@@ -269,7 +318,26 @@ public static class Methods
         Measure<SolveImpulses>("BodyMath.SolveCollisionImpulses");
         Measure<SweepFrom>("SweepFilter.From");
         Measure<SweepMayHit>("SweepFilter.MayHit");
+        Measure<HitFromCast>("BasicHit.From(CastHit)");
+        Measure<HitFromDistance>("BasicHit.From(DistanceHit)");
+        Measure<HitFromRay>("BasicHit.From(RayHit)");
+        Measure<CharacterHitCreate>("CharacterHit.Create");
+        Measure<ProjectionHitCreate>("ProjectionHit.Create");
+        Measure<CharacterMass>("BodyMass.Character");
+        Measure<CenterOfMass>("BodyMath.WorldCenterOfMass");
+        Measure<InertiaRotation>("BodyMath.InertiaRotation");
+        Measure<Collidable>("BodyMath.IsCollidable");
+        Measure<PhysicsTag>("BodyMath.HasPhysicsTag");
+        Measure<MovePositionVelocity>("CharacterControl.GetLinearVelocityForMovePosition");
+        Measure<SlopeDot>("CharacterProperties.SlopeDot");
+        Measure<CollisionDetectionActive>("CharacterProperties.SetCollisionDetectionActive");
+        Measure<TrackedAt>("TrackedTransform.At");
+        Measure<TrackedDisplacement>("TrackedTransform.PointDisplacement");
+        Measure<TrackedVelocity>("TrackedTransform.PointVelocity");
+        Measure<RulesCreate>("BasicRules.Create");
+        Measure<DefaultRulesCreate>("DefaultRules.Create");
+        int scene = Scene.Run();
         Console.WriteLine($"  sink {sink:G3}");
-        return 0;
+        return scene;
     }
 }
