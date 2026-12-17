@@ -66,7 +66,8 @@ After `docs/ref/vehicle.md`: wheel casts, suspension, tyre friction curves and c
 - [x] Both Unity bugs fixed: lateral slip clamps the forward speed to the virtual scale, and the anti-roll impulse acts along the contact normal.
 - [x] Stepping against `World`: casts with `Filter`, triggers and non-solid materials skipped, ground point velocity from dynamic and kinematic bodies, reactions sent as `World.AddPush` in index order. Range API for threads; parallel and serial runs give the same digest.
 - [x] Rollback state is `VehicleBody`, `VehicleState` and `WheelState`; rewind and resimulate gives the same digest.
-- [x] The 26 behaviours of the reference, 29 tests in `ReferenceTests`, plus driving, determinism, world and spin tests: 58 pass, 1 skipped.
+- [x] The 26 behaviours of the reference, 29 tests in `ReferenceTests`, plus driving, determinism, world, spin and hook tests: 61 pass, 1 skipped.
+- [x] Hooks for bridges: per-wheel `Surface` (ground material id) and `Landed`/`Lifted` events on `WheelContact`, grounded state kept in `WheelState` for rollback, and `VehicleSpec.Disabled`.
 - [ ] Cylinder wheels: `CastShape` of a cylinder against a box returns wrong fractions (sphere, capsule and box are correct). The test `CylinderWheelsSettleLikeRayWheels` is skipped until core fixes it; use ray or sphere wheels until then.
 - [ ] Unity adapter and a Burst compile check (item 8).
 

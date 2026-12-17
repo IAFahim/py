@@ -74,6 +74,7 @@ namespace Py.Vehicles
             hit.Body = body;
             hit.Distance = distance;
             hit.BodyVelocity = VehicleWorld.PointVelocity(in World, body, point);
+            hit.Surface = World.BodyRef(body).Material;
             return true;
         }
     }
@@ -164,11 +165,14 @@ namespace Py.Vehicles
             }
         }
 
-        public static void Store(in World world, ReadOnlySpan<int> bodies, ReadOnlySpan<VehicleBody> chassis, int start, int end)
+        public static void Store(in World world, ReadOnlySpan<int> bodies, ReadOnlySpan<VehicleBody> chassis, ReadOnlySpan<VehicleSpec> specs, int start, int end)
         {
             for (int v = start; v < end; v++)
             {
-                chassis[v].Store(ref world.MotionRef(bodies[v]));
+                if (specs[v].Disabled == 0)
+                {
+                    chassis[v].Store(ref world.MotionRef(bodies[v]));
+                }
             }
         }
 

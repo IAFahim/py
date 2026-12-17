@@ -90,7 +90,7 @@ namespace Py.Vehicles.Testing
                 VehicleWorld.Step(in World, BodyIds, Chassis, Specs, States, Inputs, Wheels, WheelSpecs, Contacts, Telemetry, Table, deltaTime, 0, Count);
             }
 
-            VehicleWorld.Store(in World, BodyIds, Chassis, 0, Count);
+            VehicleWorld.Store(in World, BodyIds, Chassis, Specs, 0, Count);
             VehicleWorld.ApplyReactions(ref World, Contacts);
             IntegrateAll(ref World, deltaTime);
         }

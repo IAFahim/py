@@ -83,6 +83,17 @@ namespace Py.Vehicles
                 count = contacts.Length;
             }
 
+            if (spec.Disabled != 0)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    contacts[i] = default;
+                    contacts[i].Body = -1;
+                }
+
+                return telemetry;
+            }
+
             if (!(deltaTime > 0f))
             {
                 return telemetry;
@@ -188,11 +199,18 @@ namespace Py.Vehicles
                 contact.Normal = hit.Normal;
                 contact.Body = hit.Body;
                 contact.GroundVelocity = hit.BodyVelocity;
+                contact.Surface = hit.Surface;
                 wheel.SuspensionLength = M.Clamp(hit.Distance, 0f, spec.SuspensionMaxLength > 0f ? spec.SuspensionMaxLength : 0f);
             }
             else
             {
                 wheel.SuspensionLength = spec.SuspensionMaxLength > 0f ? spec.SuspensionMaxLength : 0f;
+            }
+
+            if (contact.Grounded != wheel.Grounded)
+            {
+                contact.Events = contact.Grounded != 0 ? WheelEvents.Landed : WheelEvents.Lifted;
+                wheel.Grounded = contact.Grounded;
             }
 
             frame.Tread = frame.Origin + frame.Direction * (wheel.SuspensionLength + spec.Radius);

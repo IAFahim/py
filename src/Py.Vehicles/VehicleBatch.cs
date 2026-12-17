@@ -110,7 +110,8 @@ namespace Py.Vehicles
             hash = Mix(hash, wheel.SlipLongitudinal);
             hash = Mix(hash, wheel.SlipLateral);
             hash = Mix(hash, wheel.StaticAnchor);
-            return Mix(hash, (uint)wheel.StaticAnchorSet);
+            hash = Mix(hash, (uint)wheel.StaticAnchorSet);
+            return Mix(hash, (uint)wheel.Grounded);
         }
 
         public static ulong Of(ReadOnlySpan<VehicleBody> bodies, ReadOnlySpan<VehicleState> states, ReadOnlySpan<WheelState> wheels)

@@ -8,16 +8,18 @@ All data is unmanaged structs in flat arrays. A vehicle owns the wheel range `[F
 
 | Type | Kind | Holds |
 |---|---|---|
-| `VehicleSpec` | config | mass-independent tuning: sub-steps, engine, gearbox, brakes, steering, aero, speed limit, table offsets |
+| `VehicleSpec` | config | `Disabled` (skip the vehicle: no casts, no forces, no pushes, state untouched), sub-steps, engine, gearbox, brakes, steering, aero, speed limit, table offsets |
 | `WheelSpec` | config | mount pose, radius, suspension travel, spring and damper (N/m), friction curves, axle pair and anti-roll, motor, brake and handbrake shares, cast `Filter` and `Shape` |
 | `VehicleInput` | per tick | throttle, brake, steering, handbrake, shift up or down, engine toggle |
 | `VehicleState` | rollback | steering position, engine speed, gear ratio, gear, engine running |
-| `WheelState` | rollback | steer angle, angular velocity, rotation angle, suspension length, slips, static anchor |
-| `WheelContact` | output | grounded, hit body, point, normal, ground velocity, suspension and friction impulses, motor and brake torque |
+| `WheelState` | rollback | steer angle, angular velocity, rotation angle, suspension length, slips, static anchor, grounded last step |
+| `WheelContact` | output | grounded, hit body, `Surface` (the ground body's material id), `Events` (`Landed`, `Lifted`), point, normal, ground velocity, suspension and friction impulses, motor and brake torque |
 | `VehicleTelemetry` | output | engine torque, speeds, brake position, events |
 | table (`float[]`) | config | torque curve and gear ratios, sampled with `SampleCurve` |
 
 Rollback state is `VehicleBody` (or the world's `Pose` and `Motion`), `VehicleState` and `WheelState`. Restoring those three and replaying the same inputs gives the same `VehicleDigest`.
+
+Hosts and bridges write tunables between steps: `VehicleInput` for throttle, brake and steering; `VehicleSpec` for engine torque, drag and `Disabled`; `WheelSpec` for grip curves, spring rates and the cast `Filter`; the chassis `Motion` for mass. A bridge can map `WheelContact.Surface` to a friction curve and write it into the wheel's `WheelSpec` before the next step.
 
 ## Stepping
 
@@ -37,7 +39,7 @@ The car preset uses 2 sub-steps. Drive and stopping are the same within a few pe
 ```
 world.UpdateBroadphase();
 VehicleWorld.Step(in world, bodyIds, chassis, specs, states, inputs, wheels, wheelSpecs, contacts, telemetry, table, dt, start, end);
-VehicleWorld.Store(in world, bodyIds, chassis, start, end);
+VehicleWorld.Store(in world, bodyIds, chassis, specs, start, end);
 VehicleWorld.ApplyReactions(ref world, contacts);
 ```
 
@@ -53,5 +55,5 @@ Wheels cast as rays (`WheelShapes.Ray`) or as a shape from `WheelShapes.AddRound
 
 ## Tests and benchmark
 
-- `tests/Py.Vehicles.Tests`: `ReferenceTests` (the 26 behaviours of the reference), `DrivingTests`, `DeterminismTests` (rewind, order, parallel, zero warm allocation, random inputs), `WorldTests` and `SpinTests` (closed-form slices against the loop).
+- `tests/Py.Vehicles.Tests`: `ReferenceTests` (the 26 behaviours of the reference), `DrivingTests`, `DeterminismTests` (rewind, order, parallel, zero warm allocation, random inputs), `WorldTests`, `SpinTests` (closed-form slices against the loop) and `HookTests` (landing and lifting events, surface ids, disabled vehicles).
 - `benchmarks/Py.Vehicles.Bench`: `--count N`, `--frames N`, `--substeps N`, `--parallel`, `--verify` (rewind check before timing). Results are in PLAN.md item 7.

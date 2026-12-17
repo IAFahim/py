@@ -83,6 +83,7 @@ namespace Py.Vehicles
         public float SlipLateral;
         public V3 StaticAnchor;
         public int StaticAnchorSet;
+        public int Grounded;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -99,6 +100,15 @@ namespace Py.Vehicles
         public float BrakeTorque;
         public int Body;
         public int Grounded;
+        public uint Surface;
+        public WheelEvents Events;
+    }
+
+    public enum WheelEvents : byte
+    {
+        None = 0,
+        Landed = 1,
+        Lifted = 2,
     }
 
     public enum EngineSpeedSource : byte
@@ -111,6 +121,7 @@ namespace Py.Vehicles
     [StructLayout(LayoutKind.Sequential)]
     public struct VehicleSpec
     {
+        public int Disabled;
         public int FirstWheel;
         public int WheelCount;
         public int Substeps;
@@ -212,6 +223,7 @@ namespace Py.Vehicles
         public V3 BodyVelocity;
         public float Distance;
         public int Body;
+        public uint Surface;
     }
 
     public interface IWheelGround
