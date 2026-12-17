@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;netstandard2.1</TargetFrameworks>
+    <RootNamespace>Py.Character</RootNamespace>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Version>$(PyVersion)</Version>
+    <PackageId>Py.Character</PackageId>
+    <Authors>IAFahim</Authors>
+    <Description>Deterministic kinematic character controller for py: collide-and-slide, grounding, steps, slopes, snapping, moving platforms and dynamic body interaction.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Py/Py.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Py.Character.Tests" />
+    <InternalsVisibleTo Include="Py.Bench" />
+  </ItemGroup>
+</Project>

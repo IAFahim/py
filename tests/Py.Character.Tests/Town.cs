@@ -1,0 +1,158 @@
+using System.Runtime.InteropServices;
+using Py;
+using Py.Character;
+
+namespace Py.Character.Tests;
+
+public unsafe sealed class Town : IDisposable
+{
+    public Rig R = new Rig();
+    public Buf<BasicInput> Inputs;
+    public BasicRules Rules;
+    public CharacterContext* Contexts;
+    public int ContextCount;
+    public long TickIndex;
+    public int Lift;
+    public int Spinner;
+    public int Count;
+
+    public Town(int characters, int contexts)
+    {
+        ContextCount = contexts;
+        Contexts = (CharacterContext*)NativeMemory.AllocZeroed((nuint)(sizeof(CharacterContext) * contexts));
+        for (int i = 0; i < contexts; i++) Contexts[i] = CharacterContext.Create(32, i);
+        Inputs = new Buf<BasicInput>(characters);
+        var p = StepParams.Default;
+        p.StepHandling = true;
+        p.MaxStepHeight = 0.5f;
+        Rules = BasicRules.Create(Inputs);
+        Rules.Base.StepAndSlope = p;
+
+        int side = (int)MathF.Ceiling(MathF.Sqrt(characters));
+        float span = side * 3f;
+        R.Box(new V3(0f, -0.5f, 0f), Q.Identity, new V3(span + 60f, 1f, span + 60f), Motion3.Static);
+        float half = span * 0.5f + 4f;
+        R.Box(new V3(0f, 2f, half), Q.Identity, new V3(span + 8f, 4f, 1f), Motion3.Static);
+        R.Box(new V3(0f, 2f, -half), Q.Identity, new V3(span + 8f, 4f, 1f), Motion3.Static);
+        R.Box(new V3(half, 2f, 0f), Q.Identity, new V3(1f, 4f, span + 8f), Motion3.Static);
+        R.Box(new V3(-half, 2f, 0f), Q.Identity, new V3(1f, 4f, span + 8f), Motion3.Static);
+        int cells = side / 2;
+        for (int gx = 0; gx < cells; gx++)
+            for (int gz = 0; gz < cells; gz++)
+            {
+                var c = new V3(-span * 0.5f + (gx + 0.5f) * 6f, 0f, -span * 0.5f + (gz + 0.5f) * 6f);
+                switch ((gx * 7 + gz * 3) % 5)
+                {
+                    case 0: R.Box(c + new V3(1.5f, 0.15f, 1.5f), Q.Identity, new V3(1.2f, 0.3f, 1.2f), Motion3.Static); break;
+                    case 1: R.Box(c + new V3(1.5f, 0f, 1.5f), Rig.Euler(20f, 30f, 0f), new V3(2f, 0.6f, 2f), Motion3.Static); break;
+                    case 2: R.Box(c + new V3(1.5f, 0.4f, 1.5f), Rig.Euler(0f, 30f, 0f), new V3(0.8f, 0.8f, 0.8f), Motion3.Dynamic, mass: 2f); break;
+                    case 3: R.Box(c + new V3(1.5f, 1f, 1.5f), Rig.Euler(0f, 45f, 0f), new V3(0.5f, 2f, 0.5f), Motion3.Static); break;
+                }
+            }
+        Lift = R.Box(new V3(0f, -0.4f, -span * 0.5f - 2f), Q.Identity, new V3(4f, 1f, 2f), Motion3.Kinematic, tracked: true);
+        Spinner = R.Box(new V3(0f, -0.45f, 0f), Q.Identity, new V3(5f, 1f, 5f), Motion3.Kinematic, tracked: true);
+        R.Mot(Spinner).Angular = V3.Up * 1.5f;
+
+        for (int i = 0; i < characters; i++)
+        {
+            int x = i % side, z = i / side;
+            var pos = new V3(-span * 0.5f + x * 3f + 0.75f, 0.3f + (i % 3) * 0.4f, -span * 0.5f + z * 3f + 0.75f);
+            R.Character(pos, M.AxisAngle(V3.Up, i * 0.37f));
+            Inputs.Add(default);
+        }
+        Rules.Inputs = Inputs;
+        Count = characters;
+    }
+
+    static uint Mix(uint h)
+    {
+        h ^= h >> 16;
+        h *= 0x7feb352du;
+        h ^= h >> 15;
+        h *= 0x846ca68bu;
+        h ^= h >> 16;
+        return h;
+    }
+
+    public void SetInputs()
+    {
+        uint phase = (uint)(TickIndex / 25);
+        for (int i = 0; i < Count; i++)
+        {
+            uint h = Mix((uint)i * 0x9e3779b9u ^ phase * 0x85ebca6bu);
+            float a = (h & 0xffff) * (M.Pi * 2f / 65536f);
+            float mag = ((h >> 16) & 3) == 0 ? 0f : 1f;
+            M.SinCos(a, out float sn, out float cs);
+            Inputs.Ptr[i].Move = new V3(sn * mag, 0f, cs * mag);
+            Inputs.Ptr[i].Jump = TickIndex % 25 == 0 && ((h >> 20) & 15) == 0;
+        }
+        float t = (TickIndex % 200) < 100 ? 1f : -1f;
+        R.Mot(Lift).Linear = new V3(0f, 0f, 2f * t);
+    }
+
+    public void Step(int batchSize = 0, int[]? order = null, int[]? assign = null)
+    {
+        SetInputs();
+        R.PhysicsStep();
+        R.System.BeginTick(R.World);
+        if (batchSize <= 0) batchSize = Count;
+        int batches = (Count + batchSize - 1) / batchSize;
+        for (int k = 0; k < batches; k++)
+        {
+            int b = order == null ? k : order[k];
+            int ctx = assign == null ? 0 : assign[b];
+            int start = b * batchSize, end = Math.Min(Count, start + batchSize);
+            for (int i = start; i < end; i++)
+            {
+                var s = R.System.StepFor(R.W, R.Sys, Contexts + ctx, i, Rig.Dt);
+                CharacterUpdate.UpdateCharacter(ref Rules, ref s);
+            }
+        }
+        R.System.ApplyDeferredOrdered(ref R.World, Contexts, ContextCount);
+        R.System.WriteBack(ref R.World);
+        R.World.UpdateBroadphase();
+        TickIndex++;
+    }
+
+    static ulong Add(ulong h, float f) => (h ^ (uint)BitConverter.SingleToInt32Bits(f)) * 1099511628211UL;
+    static ulong Add(ulong h, int v) => (h ^ (uint)v) * 1099511628211UL;
+    static ulong Add(ulong h, V3 v) => Add(Add(Add(h, v.x), v.y), v.z);
+    static ulong Add(ulong h, Q q) => Add(Add(Add(Add(h, q.x), q.y), q.z), q.w);
+
+    public ulong Digest()
+    {
+        ulong h = 14695981039346656037UL;
+        ref var sys = ref R.System;
+        for (int i = 0; i < sys.Count; i++)
+        {
+            ref var b = ref sys.States.Ptr[i];
+            h = Add(h, b.Pose.pos);
+            h = Add(h, b.Pose.rot);
+            h = Add(h, b.RelativeVelocity);
+            h = Add(h, b.ParentVelocity);
+            h = Add(h, b.ParentLocalAnchorPoint);
+            h = Add(h, b.GroundHit.Normal);
+            h = Add(h, b.GroundHit.Body);
+            h = Add(h, b.Parent);
+            h = Add(h, b.IsGrounded ? 1 : 0);
+            h = Add(h, sys.StatefulCounts.Ptr[i]);
+        }
+        ref var w = ref R.World;
+        for (int i = 0; i < w.Bodies.Length; i++)
+        {
+            h = Add(h, w.Bodies.Ptr[i].Pose.pos);
+            h = Add(h, w.Bodies.Ptr[i].Pose.rot);
+            h = Add(h, w.Motions.Ptr[i].Linear);
+            h = Add(h, w.Motions.Ptr[i].Angular);
+        }
+        return h;
+    }
+
+    public void Dispose()
+    {
+        for (int i = 0; i < ContextCount; i++) Contexts[i].Dispose();
+        NativeMemory.Free(Contexts);
+        Inputs.Dispose();
+        R.Dispose();
+    }
+}
