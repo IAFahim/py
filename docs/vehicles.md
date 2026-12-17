@@ -45,7 +45,7 @@ VehicleWorld.ApplyReactions(ref world, contacts);
 
 `Step` reads the world only, so ranges can run on separate threads against the same world. `Store` writes each chassis velocity back to its `Motion`. `ApplyReactions` then adds the opposite of every wheel impulse to the body it stands on as a `Push`, in wheel index order, so results do not depend on thread count. Static and kinematic ground takes no push; kinematic ground still carries the car through its point velocity.
 
-Wheels cast as rays (`WheelShapes.Ray`) or as a shape from `WheelShapes.AddRoundWheel` (a sphere). `WheelShapes.AddWheel` makes a cylinder, which waits on a core cast fix. Casts use the wheel's `Filter`, skip the chassis itself, and ignore triggers and materials that do not collide.
+Wheels cast as rays (`WheelShapes.Ray`) or as a shape from `WheelShapes.AddRoundWheel` (a sphere). `WheelShapes.AddWheel` makes a cylinder; avoid a single huge triangle or quad as ground under it until core covers that case. Casts use the wheel's `Filter`, skip the chassis itself, and ignore triggers and materials that do not collide.
 
 `Motion.Angular` is read in the inertia frame: world angular velocity is `(pose.rot * CenterOfMass.rot) * Angular`.
 
