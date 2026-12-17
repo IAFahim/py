@@ -124,10 +124,20 @@ public unsafe sealed class Rig : IDisposable
             if (!body.IsAlive || (body.Flags & BodyFlags.Kinematic) == 0 || (body.Flags & BodyFlags.Character) != 0) continue;
             ref var m = ref W->Motions.Ptr[b];
             body.Pose.pos += m.Linear * dt;
-            float w = M.Length(m.Angular);
-            if (w > 0f) body.Pose.rot = M.Normalize(M.AxisAngle(m.Angular / w, w * dt) * body.Pose.rot);
+            Rotate(ref body.Pose, m, dt);
         }
         Sync();
+    }
+
+    static void Rotate(ref Pose pose, in Motion m, float dt)
+    {
+        var omega = (pose.rot * m.CenterOfMass.rot) * m.Angular;
+        float w = M.Length(omega);
+        if (w <= 0f) return;
+        var com = pose.Apply(m.CenterOfMass.pos);
+        var dq = M.AxisAngle(omega / w, w * dt);
+        pose.rot = M.Normalize(dq * pose.rot);
+        pose.pos = com - pose.rot * m.CenterOfMass.pos;
     }
 
     public void IntegrateDynamics(float dt)
@@ -140,8 +150,7 @@ public unsafe sealed class Rig : IDisposable
             m.Linear = new V3(m.Linear.x, 0f, m.Linear.z) * 0.98f;
             m.Angular *= 0.95f;
             body.Pose.pos += m.Linear * dt;
-            float w = M.Length(m.Angular);
-            if (w > 0f) body.Pose.rot = M.Normalize(M.AxisAngle(m.Angular / w, w * dt) * body.Pose.rot);
+            Rotate(ref body.Pose, m, dt);
         }
     }
 
