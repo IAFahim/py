@@ -16,10 +16,12 @@ namespace Py
         {
             var v = new RayVisitor<C>();
             v.Bodies = Bodies.Ptr;
+            v.Bounds = Bounds.Ptr;
             v.Shapes = Shapes;
             v.Input = input;
             v.Collector = collector;
             var delta = input.End - input.Start;
+            v.InvDelta = new V3(1f / delta.x, 1f / delta.y, 1f / delta.z);
             float max = collector.MaxFraction;
             StaticTree.Sweep(input.Start, delta, default, max, ref v);
             if (!v.Stop) DynamicTree.Sweep(input.Start, delta, default, max, ref v);
@@ -38,6 +40,8 @@ namespace Py
         struct RayVisitor<C> : ISweepVisitor where C : struct, ICollector<RayHit>
         {
             public Body* Bodies;
+            public Aabb* Bounds;
+            public V3 InvDelta;
             public ShapeStore Shapes;
             public RayInput Input;
             public C Collector;
@@ -46,9 +50,10 @@ namespace Py
             public bool Visit(int body, ref float maxFraction)
             {
                 if (!Accept(Bodies, body, Input.Filter, Input.IgnoreBody)) return true;
+                float max = M.Min(maxFraction, Collector.MaxFraction);
+                if (!Bounds[body].RayHit(Input.Start, InvDelta, max, out _)) return true;
                 ref var b = ref Bodies[body];
                 var delta = Input.End - Input.Start;
-                float max = M.Min(maxFraction, Collector.MaxFraction);
                 if (!Narrow.RayShape(Shapes, b.Shape, b.Pose, Input.Start, delta, max, out float f, out var n, out int sk)) return true;
                 var hit = new RayHit { Fraction = f, Position = Input.Start + delta * f, Normal = n, Body = body, SubKey = sk, Material = b.Material };
                 if (Collector.Add(hit))
@@ -68,11 +73,15 @@ namespace Py
         {
             var v = new CastVisitor<C>();
             v.Bodies = Bodies.Ptr;
+            v.Bounds = Bounds.Ptr;
             v.Shapes = Shapes;
             v.Input = input;
             v.Collector = collector;
             var bb = Aabb.Transform(input.Start, Shapes[input.Shape].LocalBounds);
             var inflate = bb.Extents * 0.5f;
+            v.Origin = bb.Center;
+            v.Inflate = inflate;
+            v.InvDelta = new V3(1f / input.Translation.x, 1f / input.Translation.y, 1f / input.Translation.z);
             float max = collector.MaxFraction;
             StaticTree.Sweep(bb.Center, input.Translation, inflate, max, ref v);
             if (!v.Stop) DynamicTree.Sweep(bb.Center, input.Translation, inflate, max, ref v);
@@ -91,6 +100,10 @@ namespace Py
         struct CastVisitor<C> : ISweepVisitor where C : struct, ICollector<CastHit>
         {
             public Body* Bodies;
+            public Aabb* Bounds;
+            public V3 Origin;
+            public V3 Inflate;
+            public V3 InvDelta;
             public ShapeStore Shapes;
             public CastInput Input;
             public C Collector;
@@ -99,8 +112,10 @@ namespace Py
             public bool Visit(int body, ref float maxFraction)
             {
                 if (!Accept(Bodies, body, Input.Filter, Input.IgnoreBody)) return true;
-                ref var b = ref Bodies[body];
                 float max = M.Min(maxFraction, Collector.MaxFraction);
+                var bb = Bounds[body];
+                if (!new Aabb(bb.min - Inflate, bb.max + Inflate).RayHit(Origin, InvDelta, max, out _)) return true;
+                ref var b = ref Bodies[body];
                 if (!Narrow.CastShape(Shapes, Input.Shape, Input.Start, Input.Translation, b.Shape, b.Pose, max, out float f, out var p, out var n, out int sk)) return true;
                 var hit = new CastHit { Fraction = f, Position = p, Normal = n, Body = body, SubKey = sk, Material = b.Material };
                 if (Collector.Add(hit))
@@ -121,6 +136,8 @@ namespace Py
             var box = Aabb.Transform(input.Pose, Shapes[input.Shape].LocalBounds).Expanded(M.Max(input.MaxDistance, 0f));
             var v = new DistanceVisitor<C>();
             v.Bodies = Bodies.Ptr;
+            v.Bounds = Bounds.Ptr;
+            v.Box = box;
             v.Shapes = Shapes;
             v.Input = input;
             v.Collector = collector;
@@ -141,6 +158,8 @@ namespace Py
         struct DistanceVisitor<C> : IBodyCollector where C : struct, ICollector<DistanceHit>
         {
             public Body* Bodies;
+            public Aabb* Bounds;
+            public Aabb Box;
             public ShapeStore Shapes;
             public DistanceInput Input;
             public C Collector;
@@ -149,6 +168,7 @@ namespace Py
             public bool Add(int body)
             {
                 if (!Accept(Bodies, body, Input.Filter, Input.IgnoreBody)) return true;
+                if (!Bounds[body].Overlaps(Box)) return true;
                 ref var b = ref Bodies[body];
                 float max = M.Min(Input.MaxDistance, Collector.MaxFraction);
                 if (!Narrow.DistanceShape(Shapes, Input.Shape, Input.Pose, b.Shape, b.Pose, max, out float d, out var p, out var n, out int sk)) return true;
