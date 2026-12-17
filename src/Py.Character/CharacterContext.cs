@@ -15,6 +15,7 @@ namespace Py.Character
         internal Buf<int> Processed;
         internal Buf<StatefulHit> StatefulScratch;
         internal Buf<int> Candidates;
+        internal Buf<float> CandidateBounds;
         internal Aabb Region;
         internal bool HasRegion;
         public bool UseWorldQueries;
@@ -34,6 +35,7 @@ namespace Py.Character
             c.Processed = new Buf<int>(capacity);
             c.StatefulScratch = new Buf<StatefulHit>(capacity);
             c.Candidates = new Buf<int>(capacity);
+            c.CandidateBounds = new Buf<float>(capacity * 6);
             c.QueryMargin = 0.75f;
             return c;
         }
@@ -57,6 +59,7 @@ namespace Py.Character
             Processed.Dispose();
             StatefulScratch.Dispose();
             Candidates.Dispose();
+            CandidateBounds.Dispose();
         }
     }
 
