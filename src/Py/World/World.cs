@@ -52,8 +52,9 @@ namespace Py
         byte spansClean;
         Buf<int> freeList;
         Buf<Aabb> scratchAabb;
-        int staticVersion;
-        int builtStaticVersion;
+        ulong staticStamp;
+        ulong builtStaticStamp;
+        byte staticDirty;
         int dynamicVersion;
         int builtDynamicVersion;
 
@@ -80,7 +81,7 @@ namespace Py
             w.CollisionTolerance = 0.1f;
             w.SolverIterations = 4;
             w.Substeps = 1;
-            w.staticVersion = 1;
+            w.staticDirty = 1;
             w.dynamicVersion = 1;
             w.SyncColumns();
             return w;
@@ -93,6 +94,19 @@ namespace Py
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public readonly ref Motion MotionRef(int id) => ref Motions.Ptr[id];
+
+        static ulong StaticKey(int id, in Body b)
+        {
+            fixed (Pose* p = &b.Pose)
+            {
+                uint* f = (uint*)p;
+                ulong h = PyHash.Mix(((ulong)(uint)id << 32 | (uint)b.Shape) ^ PyHash.Step);
+                h = PyHash.Mix(h ^ (f[0] | (ulong)f[1] << 32));
+                h = PyHash.Mix(h ^ (f[2] | (ulong)f[3] << 32));
+                h = PyHash.Mix(h ^ (f[4] | (ulong)f[5] << 32));
+                return PyHash.Mix(h ^ f[6]);
+            }
+        }
 
         public ushort AddMaterial(in Material m) => (ushort)Materials.Add(m);
 
@@ -109,7 +123,7 @@ namespace Py
                 User = user
             };
             int id = Alloc(b, default);
-            staticVersion++;
+            staticStamp ^= StaticKey(id, b);
             return id;
         }
 
@@ -174,7 +188,7 @@ namespace Py
             if (!b.IsAlive) return;
             WakeAround(id);
             if (b.IsDynamic) dynamicVersion++;
-            else staticVersion++;
+            else staticStamp ^= StaticKey(id, b);
             b = default;
             Motions.Ptr[id] = default;
             if (Spans.Length > 0) spansClean = 0;
@@ -186,8 +200,10 @@ namespace Py
         public void SetStaticPose(int id, Pose pose)
         {
             WakeAround(id);
-            Bodies.Ptr[id].Pose = pose;
-            staticVersion++;
+            ref var b = ref Bodies.Ptr[id];
+            if (b.IsAlive && !b.IsDynamic) staticStamp ^= StaticKey(id, b);
+            b.Pose = pose;
+            if (b.IsAlive && !b.IsDynamic) staticStamp ^= StaticKey(id, b);
         }
 
         public void SetMass(int id, float mass)
@@ -236,7 +252,7 @@ namespace Py
 
         public void UpdateStaticBroadphase()
         {
-            if (builtStaticVersion == staticVersion) return;
+            if (staticDirty == 0 && builtStaticStamp == staticStamp) return;
             int n = Bodies.Length;
             var bodies = Bodies.Ptr;
             StaticIds.Clear();
@@ -250,7 +266,8 @@ namespace Py
                 scratchAabb.Add(bb);
             }
             StaticTree.Build(scratchAabb.Ptr, StaticIds.Ptr, StaticIds.Length);
-            builtStaticVersion = staticVersion;
+            builtStaticStamp = staticStamp;
+            staticDirty = 0;
         }
 
         public readonly void UpdateBounds(int start, int end) => Broadphase.DynamicBounds(Bodies.Ptr, Shapes.Shapes.Ptr, Bounds.Ptr, start, end);
@@ -268,7 +285,7 @@ namespace Py
 
         public void RebuildBroadphase()
         {
-            builtStaticVersion = staticVersion - 1;
+            staticDirty = 1;
             UpdateStaticBroadphase();
             UpdateBounds(0, Bodies.Length);
             RebuildDynamicTree();

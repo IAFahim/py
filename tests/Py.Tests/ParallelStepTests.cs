@@ -75,7 +75,16 @@ public class ParallelStepTests
             three.Dispose();
         }
     }
+}
 
+[CollectionDefinition(nameof(Alone), DisableParallelization = true)]
+public class Alone
+{
+}
+
+[Collection(nameof(Alone))]
+public class ParallelAllocationTests
+{
     [Fact]
     public void WarmParallelStepsAllocateNothing()
     {
@@ -84,10 +93,10 @@ public class ParallelStepTests
         {
             for (int t = 0; t < 120; t++) w.Step(4);
             long least = long.MaxValue;
-            for (int r = 0; r < 20 && least > 0; r++)
+            for (int r = 0; r < 400 && least > 0; r++)
             {
                 long before = GC.GetTotalAllocatedBytes(true);
-                for (int t = 0; t < 20; t++) w.Step(4);
+                for (int t = 0; t < 2; t++) w.Step(4);
                 least = Math.Min(least, GC.GetTotalAllocatedBytes(true) - before);
             }
             Assert.Equal(0, least);

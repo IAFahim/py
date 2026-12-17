@@ -385,7 +385,7 @@ public unsafe class HookTests
                 snaps[t] = (IntPtr)NativeMemory.Alloc((nuint)size);
                 w.Capture((byte*)snaps[t]);
                 digests[t] = w.Digest();
-                Assert.Equal(digests[t], World.Fnv1a(World.FnvOffset, (byte*)snaps[t], size));
+                Assert.Equal(digests[t], PyHash.Of((byte*)snaps[t], size));
                 w.Step();
             }
             digests[ticks] = w.Digest();
