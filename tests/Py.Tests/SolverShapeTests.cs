@@ -193,4 +193,31 @@ public unsafe class SolverShapeTests
             w.Dispose();
         }
     }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void FastBodyStopsAtThinWall(int which)
+    {
+        var w = World.Create();
+        try
+        {
+            w.Gravity = V3.Zero;
+            int wall = w.Shapes.AddBox(V3.Zero, new V3(0.05f, 3f, 3f), Q.Identity);
+            w.AddStatic(wall, new Pose(Q.Identity, new V3(5f, 0f, 0f)), Filter.Default);
+            int shape = which == 0 ? w.Shapes.AddSphere(V3.Zero, 0.2f) : w.Shapes.AddBox(V3.Zero, new V3(0.2f), Q.Identity);
+            int b = w.AddDynamic(shape, new Pose(Q.Identity, new V3(0f, 0.3f, 0.1f)), 1f, Filter.Default);
+            w.MotionRef(b).Linear = new V3(150f, 0f, 0f);
+            for (int i = 0; i < 30; i++)
+            {
+                w.Step();
+                Assert.True(w.Bodies[b].Pose.pos.x < 4.76f);
+            }
+            Assert.True(w.Motions[b].Linear.x <= 0.01f);
+        }
+        finally
+        {
+            w.Dispose();
+        }
+    }
 }
