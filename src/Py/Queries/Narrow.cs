@@ -215,6 +215,63 @@ namespace Py
             return true;
         }
 
+        public static void SnapFaceNormal(in ShapeStore store, in Shape s, in Convex c, V3 point, ref V3 normal)
+        {
+            if (s.Type == ShapeType.Box)
+            {
+                var lp = c.InvRot * (point - c.P0);
+                var h = c.Half;
+                float ax = MathF.Abs(lp.x), ay = MathF.Abs(lp.y), az = MathF.Abs(lp.z);
+                float dx = ax - h.x, dy = ay - h.y, dz = az - h.z;
+                float dk, hk, ea, ha, eb, hb;
+                V3 ln;
+                if (dx >= dy && dx >= dz)
+                {
+                    dk = dx; hk = h.x; ea = ay; ha = h.y; eb = az; hb = h.z;
+                    ln = new V3(lp.x >= 0f ? 1f : -1f, 0f, 0f);
+                }
+                else if (dy >= dz)
+                {
+                    dk = dy; hk = h.y; ea = ax; ha = h.x; eb = az; hb = h.z;
+                    ln = new V3(0f, lp.y >= 0f ? 1f : -1f, 0f);
+                }
+                else
+                {
+                    dk = dz; hk = h.z; ea = ax; ha = h.x; eb = ay; hb = h.y;
+                    ln = new V3(0f, 0f, lp.z >= 0f ? 1f : -1f);
+                }
+                float r = c.Radius;
+                if (MathF.Abs(dk - r) > 1e-3f * (1f + hk + r) || ea > ha - 1e-4f * (1f + ha) || eb > hb - 1e-4f * (1f + hb)) return;
+                var n = c.Rot * ln;
+                if (M.Dot(n, normal) > 0f) normal = n;
+                return;
+            }
+            if (s.Type != ShapeType.ConvexHull || s.Count2 == 0) return;
+            var faces = store.Faces.Ptr + s.Data2;
+            int fc = s.Count2;
+            var hp = c.InvRot * (point - c.P0);
+            int best = 0;
+            float bd = M.Dot(faces[0].Normal, hp) - faces[0].Distance;
+            for (int i = 1; i < fc; i++)
+            {
+                float d = M.Dot(faces[i].Normal, hp) - faces[i].Distance;
+                if (d > bd)
+                {
+                    bd = d;
+                    best = i;
+                }
+            }
+            float hr = s.Radius;
+            float scale = 1f + MathF.Abs(faces[best].Distance) + hr;
+            if (MathF.Abs(bd - hr) > 1e-3f * scale) return;
+            var core = hp - faces[best].Normal * hr;
+            float margin = 1e-4f * scale;
+            for (int i = 0; i < fc; i++)
+                if (i != best && M.Dot(faces[i].Normal, core) - faces[i].Distance > -margin) return;
+            var hn = c.Rot * faces[best].Normal;
+            if (M.Dot(hn, normal) > 0f) normal = hn;
+        }
+
         public static bool RayShape(in ShapeStore store, int shapeId, in Pose pose, V3 start, V3 delta, float maxFraction, out float fraction, out V3 normal, out int subKey)
         {
             ref var s = ref store.Shapes.Ptr[shapeId];
@@ -222,7 +279,9 @@ namespace Py
             if (s.IsConvex)
             {
                 var c = Convex.FromShape(store, s, pose);
-                return RayConvex(start, delta, c, maxFraction, out fraction, out normal);
+                if (!RayConvex(start, delta, c, maxFraction, out fraction, out normal)) return false;
+                if (s.Type == ShapeType.ConvexHull) SnapFaceNormal(store, s, c, start + delta * fraction, ref normal);
+                return true;
             }
             var ls = pose.InverseApply(start);
             var ld = pose.InverseRotate(delta);
@@ -289,7 +348,9 @@ namespace Py
             if (ts.IsConvex)
             {
                 var tc = Convex.FromShape(store, ts, targetPose);
-                return CastConvex(mc, translation, tc, maxFraction, out fraction, out position, out normal);
+                if (!CastConvex(mc, translation, tc, maxFraction, out fraction, out position, out normal)) return false;
+                if (!Gjk.HasClosedForm(mc.Type, tc.Type)) SnapFaceNormal(store, ts, tc, position, ref normal);
+                return true;
             }
             var rel = targetPose.Inverse() * start;
             var localMoving = Convex.FromShape(store, cs, rel);
@@ -339,7 +400,20 @@ namespace Py
                 ref var s = ref Store.Shapes.Ptr[childShape];
                 if (!s.IsConvex) return true;
                 var c = Convex.FromShape(Store, s, childPose);
-                return Visit(c, subKey, ref maxFraction);
+                if (CastConvex(Moving, Translation, c, maxFraction, out float f, out var p, out var n))
+                {
+                    if (!Hit || f < Best || (f == Best && subKey < SubKey))
+                    {
+                        if (!Gjk.HasClosedForm(Moving.Type, c.Type)) SnapFaceNormal(Store, s, c, p, ref n);
+                        Best = f;
+                        Position = p;
+                        Normal = n;
+                        SubKey = subKey;
+                        Hit = true;
+                        maxFraction = f;
+                    }
+                }
+                return true;
             }
         }
 
@@ -356,7 +430,9 @@ namespace Py
                 distance = d.Distance;
                 position = d.PointB;
                 normal = d.Normal;
-                return d.Distance <= maxDistance;
+                if (d.Distance > maxDistance) return false;
+                if (!Gjk.HasClosedForm(a.Type, b.Type)) SnapFaceNormal(store, ts, b, position, ref normal);
+                return true;
             }
             var rel = targetPose.Inverse() * pose;
             var lq = Convex.FromShape(store, qs, rel);
@@ -412,7 +488,19 @@ namespace Py
                 ref var s = ref Store.Shapes.Ptr[childShape];
                 if (!s.IsConvex) return true;
                 var c = Convex.FromShape(Store, s, childPose);
-                return Visit(c, subKey, ref maxFraction);
+                var d = Gjk.Distance(Query, c);
+                if (d.Distance <= Best && (!Hit || d.Distance < Best || subKey < SubKey))
+                {
+                    var n = d.Normal;
+                    if (!Gjk.HasClosedForm(Query.Type, c.Type)) SnapFaceNormal(Store, s, c, d.PointB, ref n);
+                    Best = d.Distance;
+                    Position = d.PointB;
+                    Normal = n;
+                    SubKey = subKey;
+                    Hit = true;
+                    maxFraction = Best;
+                }
+                return true;
             }
         }
     }

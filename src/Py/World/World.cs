@@ -38,7 +38,18 @@ namespace Py
         public Buf<WarmContact> WarmContacts;
         public Buf<TouchPair> Touching;
         public SolverSettings Solver;
+        public Buf<ulong> MassDirty;
+        public Buf<float> ForceX;
+        public Buf<float> ForceY;
+        public Buf<float> ForceZ;
+        public Buf<float> TorqueX;
+        public Buf<float> TorqueY;
+        public Buf<float> TorqueZ;
         DynamicsScratch dyn;
+        long spanTick;
+        long spanPrev;
+        long spanNext;
+        byte spansClean;
         Buf<int> freeList;
         Buf<Aabb> scratchAabb;
         int staticVersion;
@@ -49,6 +60,7 @@ namespace Py
         public static World Create(int capacity = 1024)
         {
             var w = default(World);
+            capacity = capacity < 64 ? 64 : (capacity + 63) & ~63;
             w.Shapes = ShapeStore.Create();
             w.Bodies = new Buf<Body>(capacity);
             w.Motions = new Buf<Motion>(capacity);
@@ -70,6 +82,7 @@ namespace Py
             w.Substeps = 1;
             w.staticVersion = 1;
             w.dynamicVersion = 1;
+            w.SyncColumns();
             return w;
         }
 
@@ -148,7 +161,9 @@ namespace Py
                 id = Bodies.Add(b);
                 Motions.Add(m);
                 Bounds.Add(default);
+                if (ForceX.Length != Bodies.Capacity) SyncColumns();
             }
+            if (Spans.Length > 0) spansClean = 0;
             Bounds.Ptr[id] = Aabb.Transform(b.Pose, Shapes[b.Shape].LocalBounds);
             return id;
         }
@@ -161,6 +176,7 @@ namespace Py
             else staticVersion++;
             b = default;
             Motions.Ptr[id] = default;
+            if (Spans.Length > 0) spansClean = 0;
             freeList.Add(id);
             for (int i = freeList.Length - 1; i > 0 && freeList.Ptr[i] > freeList.Ptr[i - 1]; i--)
                 (freeList.Ptr[i], freeList.Ptr[i - 1]) = (freeList.Ptr[i - 1], freeList.Ptr[i]);
@@ -183,27 +199,20 @@ namespace Py
 
         public void AddPush(in Push push) => Pushes.Add(push);
 
-        public void AddSpan(in ModeSpan span) => Spans.Add(span);
+        public void AddSpan(in ModeSpan span)
+        {
+            Spans.Add(span);
+            spansClean = 0;
+        }
+
+        public void MarkSpansDirty() => spansClean = 0;
 
         public void ApplySpans(long tick)
         {
-            int n = Bodies.Length;
-            var bodies = Bodies.Ptr;
-            for (int i = 0; i < n; i++)
-            {
-                bodies[i].Filter = bodies[i].BaseFilter;
-                bodies[i].Mode = bodies[i].BaseMode;
-            }
-            int sn = Spans.Length;
-            var spans = Spans.Ptr;
-            for (int i = 0; i < sn; i++)
-            {
-                ref var s = ref spans[i];
-                if (tick < s.StartTick || tick >= s.EndTick || (uint)s.Body >= (uint)n) continue;
-                ref var b = ref bodies[s.Body];
-                if (s.ReplaceFilter != 0) b.Filter = s.Filter;
-                b.Mode = (b.Mode | s.SetMode) & ~s.ClearMode;
-            }
+            if (spansClean != 0 && (tick >= spanTick ? tick < spanNext : tick >= spanPrev)) return;
+            WorldKernels.ApplySpans(Bodies.Ptr, Bodies.Length, Spans.Ptr, Spans.Length, tick, out spanPrev, out spanNext);
+            spanTick = tick;
+            spansClean = 1;
         }
 
         public void PruneSpans(long beforeTick)
@@ -212,6 +221,7 @@ namespace Py
             for (int i = 0; i < Spans.Length; i++)
                 if (Spans.Ptr[i].EndTick > beforeTick)
                     Spans.Ptr[w++] = Spans.Ptr[i];
+            if (w != Spans.Length) spansClean = 0;
             Spans.Length = w;
         }
 
@@ -263,6 +273,13 @@ namespace Py
             DynamicTree.Dispose();
             freeList.Dispose();
             scratchAabb.Dispose();
+            MassDirty.Dispose();
+            ForceX.Dispose();
+            ForceY.Dispose();
+            ForceZ.Dispose();
+            TorqueX.Dispose();
+            TorqueY.Dispose();
+            TorqueZ.Dispose();
             DisposeDynamics();
         }
     }

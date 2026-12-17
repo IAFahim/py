@@ -13,5 +13,6 @@
     <Project Path="benchmarks/Py.Bench/Py.Bench.csproj" />
     <Project Path="benchmarks/Py.Character.Bench/Py.Character.Bench.csproj" />
     <Project Path="benchmarks/Py.Vehicles.Bench/Py.Vehicles.Bench.csproj" />
+    <Project Path="benchmarks/Py.Micro/Py.Micro.csproj" />
   </Folder>
 </Solution>
