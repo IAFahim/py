@@ -444,7 +444,7 @@ namespace Py.Golden
                             if (a0 < a1) VehicleWorld.Step(in world, ids, chassis, specs, states, inputs, wheels, wheelSpecs, contacts, telemetry, table, dt, a0, a1);
                         });
                     }
-                    VehicleWorld.Store(in w, ids, chassis, specs, 0, count);
+                    VehicleWorld.Store(ref w, ids, chassis, specs, telemetry, 0, count);
                     VehicleWorld.ApplyReactions(ref w, contacts);
                     w.FixedDelta = dt;
                     w.Step(workers);

@@ -1,29 +1,51 @@
 using System;
 using System.Runtime.CompilerServices;
+#if NET
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
+#endif
 
 namespace Py
 {
+    public struct BuildBox
+    {
+        public V3 Min;
+        public float Pad0;
+        public V3 Max;
+        public float Pad1;
+    }
+
     public unsafe struct Bvh : IDisposable
     {
         public Buf<TreeNode> Nodes;
         public Buf<int> Items;
         public float BuiltCost;
         public float Cost;
-        Buf<Aabb> scratchBounds;
-        Buf<V3> scratchCenters;
-        Buf<int> stack;
+        Buf<BuildBox> boxes;
+        Buf<byte> bins;
+        Buf<BuildTask> tasks;
 
         const int LeafSize = 4;
         const int Bins = 12;
+
+        struct BuildTask
+        {
+            public Aabb Bounds;
+            public Aabb Centers;
+            public int Node;
+            public int Start;
+            public int End;
+            public int Depth;
+        }
 
         public static Bvh Create(int capacity)
         {
             var b = default(Bvh);
             b.Nodes = new Buf<TreeNode>(capacity * 2 + 1);
             b.Items = new Buf<int>(capacity + 1);
-            b.scratchBounds = new Buf<Aabb>(capacity + 1);
-            b.scratchCenters = new Buf<V3>(capacity + 1);
-            b.stack = new Buf<int>(128);
+            b.boxes = new Buf<BuildBox>(capacity + 1);
+            b.bins = new Buf<byte>(capacity + 1);
+            b.tasks = new Buf<BuildTask>(64);
             return b;
         }
 
@@ -34,11 +56,11 @@ namespace Py
         public void Build(Aabb* bounds, int* ids, int count)
         {
             Prepare(count);
+            var bx = boxes.Ptr;
             for (int i = 0; i < count; i++)
             {
                 Items.Ptr[i] = ids[i];
-                scratchBounds.Ptr[i] = bounds[i];
-                scratchCenters.Ptr[i] = bounds[i].Center;
+                bx[i] = new BuildBox { Min = bounds[i].min, Max = bounds[i].max };
             }
             BuildPrepared(count);
         }
@@ -46,12 +68,12 @@ namespace Py
         public void BuildIndexed(Aabb* boundsById, int* ids, int count)
         {
             Prepare(count);
+            var bx = boxes.Ptr;
             for (int i = 0; i < count; i++)
             {
                 int id = ids[i];
                 Items.Ptr[i] = id;
-                scratchBounds.Ptr[i] = boundsById[id];
-                scratchCenters.Ptr[i] = boundsById[id].Center;
+                bx[i] = new BuildBox { Min = boundsById[id].min, Max = boundsById[id].max };
             }
             BuildPrepared(count);
         }
@@ -60,10 +82,63 @@ namespace Py
         {
             Nodes.Clear();
             Items.Resize(count);
-            scratchBounds.Resize(count);
-            scratchCenters.Resize(count);
+            boxes.Resize(count);
+            bins.Resize(count);
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static float CenterOf(BuildBox* b, int axis) => (((float*)&b->Min)[axis] + ((float*)&b->Max)[axis]) * 0.5f;
+
+        [SkipLocalsInit]
+        static void RangeBounds(BuildBox* bx, int start, int end, out Aabb bounds, out Aabb centers)
+        {
+#if NET
+            if (Vector128.IsHardwareAccelerated)
+            {
+                var lo = Vector128.Create(float.MaxValue);
+                var hi = Vector128.Create(-float.MaxValue);
+                var clo = lo;
+                var chi = hi;
+                var half = Vector128.Create(0.5f);
+                for (int i = start; i < end; i++)
+                {
+                    var mn = Vector128.Load((float*)(bx + i));
+                    var mx = Vector128.Load((float*)(bx + i) + 4);
+                    var c = (mn + mx) * half;
+                    lo = Min(lo, mn);
+                    hi = Max(hi, mx);
+                    clo = Min(clo, c);
+                    chi = Max(chi, c);
+                }
+                bounds = new Aabb(V(lo), V(hi));
+                centers = new Aabb(V(clo), V(chi));
+                return;
+            }
+#endif
+            var nb = Aabb.Empty;
+            var cb = Aabb.Empty;
+            for (int i = start; i < end; i++)
+            {
+                var b = new Aabb(bx[i].Min, bx[i].Max);
+                nb = Aabb.Union(nb, b);
+                cb.Include(b.Center);
+            }
+            bounds = nb;
+            centers = cb;
+        }
+
+#if NET
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static V3 V(Vector128<float> v) => *(V3*)&v;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector128<float> Min(Vector128<float> a, Vector128<float> b) => Sse.IsSupported ? Sse.Min(a, b) : Vector128.ConditionalSelect(Vector128.LessThan(a, b), a, b);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector128<float> Max(Vector128<float> a, Vector128<float> b) => Sse.IsSupported ? Sse.Max(a, b) : Vector128.ConditionalSelect(Vector128.GreaterThan(a, b), a, b);
+#endif
+
+        [SkipLocalsInit]
         void BuildPrepared(int count)
         {
             BuiltCost = 0f;
@@ -71,42 +146,37 @@ namespace Py
             if (count == 0) return;
             Nodes.Reserve(count * 2 + 1);
             Nodes.Add(default);
-            stack.Clear();
-            stack.Add(0);
-            stack.Add(0);
-            stack.Add(count);
-            stack.Add(0);
-            while (stack.Length > 0)
+            var bx = boxes.Ptr;
+            RangeBounds(bx, 0, count, out var rootBounds, out var rootCenters);
+            tasks.Clear();
+            tasks.Add(new BuildTask { Bounds = rootBounds, Centers = rootCenters, Node = 0, Start = 0, End = count, Depth = 0 });
+            while (tasks.Length > 0)
             {
-                int depth = stack.Ptr[--stack.Length];
-                int end = stack.Ptr[--stack.Length];
-                int start = stack.Ptr[--stack.Length];
-                int node = stack.Ptr[--stack.Length];
-                var nb = Aabb.Empty;
-                var cb = Aabb.Empty;
-                for (int i = start; i < end; i++)
-                {
-                    nb = Aabb.Union(nb, scratchBounds.Ptr[i]);
-                    cb.Include(scratchCenters.Ptr[i]);
-                }
-                int n = end - start;
+                var t = tasks.Ptr[--tasks.Length];
+                int n = t.End - t.Start;
                 if (n <= LeafSize)
                 {
-                    Nodes.Ptr[node] = new TreeNode { Bounds = nb, Left = -1, Right = -1, First = start, Count = n };
+                    Nodes.Ptr[t.Node] = new TreeNode { Bounds = t.Bounds, Left = -1, Right = -1, First = t.Start, Count = n };
                     continue;
                 }
-                int mid = depth >= 40 ? MedianSplit(start, end, cb) : Split(start, end, cb);
+                int mid;
+                Aabb lb, lc, rb, rc;
+                if (t.Depth >= 40)
+                {
+                    mid = MedianSplit(t.Start, t.End, t.Centers);
+                    RangeBounds(bx, t.Start, mid, out lb, out lc);
+                    RangeBounds(bx, mid, t.End, out rb, out rc);
+                }
+                else if (!Split(t.Start, t.End, t.Centers, out mid, out lb, out lc, out rb, out rc))
+                {
+                    RangeBounds(bx, t.Start, mid, out lb, out lc);
+                    RangeBounds(bx, mid, t.End, out rb, out rc);
+                }
                 int left = Nodes.Add(default);
                 int right = Nodes.Add(default);
-                Nodes.Ptr[node] = new TreeNode { Bounds = nb, Left = left, Right = right, First = start, Count = 0 };
-                stack.Add(right);
-                stack.Add(mid);
-                stack.Add(end);
-                stack.Add(depth + 1);
-                stack.Add(left);
-                stack.Add(start);
-                stack.Add(mid);
-                stack.Add(depth + 1);
+                Nodes.Ptr[t.Node] = new TreeNode { Bounds = t.Bounds, Left = left, Right = right, First = t.Start, Count = 0 };
+                tasks.Add(new BuildTask { Bounds = rb, Centers = rc, Node = right, Start = mid, End = t.End, Depth = t.Depth + 1 });
+                tasks.Add(new BuildTask { Bounds = lb, Centers = lc, Node = left, Start = t.Start, End = mid, Depth = t.Depth + 1 });
             }
             BuiltCost = Cost = InternalCost(Nodes.Ptr, Nodes.Length);
         }
@@ -155,28 +225,32 @@ namespace Py
             return cost;
         }
 
-        int Split(int start, int end, Aabb cb)
+        [SkipLocalsInit]
+        bool Split(int start, int end, Aabb cb, out int mid, out Aabb lb, out Aabb lc, out Aabb rb, out Aabb rc)
         {
+            lb = lc = rb = rc = default;
             var ext = cb.Extents;
             int axis = ext.x >= ext.y && ext.x >= ext.z ? 0 : ext.y >= ext.z ? 1 : 2;
             float lo = cb.min[axis];
             float span = ext[axis];
-            int mid = (start + end) >> 1;
-            if (span <= 1e-12f) return mid;
-            var binBounds = stackalloc Aabb[Bins];
-            var binCount = stackalloc int[Bins];
-            for (int b = 0; b < Bins; b++)
-            {
-                binBounds[b] = Aabb.Empty;
-                binCount[b] = 0;
-            }
+            mid = (start + end) >> 1;
+            if (span <= 1e-12f) return false;
             float scale = Bins / span;
-            for (int i = start; i < end; i++)
+#if NET
+            if (Vector128.IsHardwareAccelerated)
             {
-                int b = BinOf(scratchCenters.Ptr[i][axis], lo, scale);
-                binCount[b]++;
-                binBounds[b] = Aabb.Union(binBounds[b], scratchBounds.Ptr[i]);
+                int split = SplitVector(boxes.Ptr, bins.Ptr, start, end, axis, lo, scale, out lb, out lc, out rb, out rc);
+                if (split < 0) return false;
+                int at = Partition(Items.Ptr, boxes.Ptr, bins.Ptr, start, end - 1, split);
+                if (at == start || at == end) return false;
+                mid = at;
+                return true;
             }
+#endif
+            var binBounds = stackalloc Aabb[Bins];
+            var binCenters = stackalloc Aabb[Bins];
+            var binCount = stackalloc int[Bins];
+            Bin(boxes.Ptr, bins.Ptr, start, end, axis, lo, scale, binBounds, binCenters, binCount);
             var rightArea = stackalloc float[Bins];
             var acc = Aabb.Empty;
             int accN = 0;
@@ -202,19 +276,165 @@ namespace Py
                     bestSplit = b;
                 }
             }
-            if (bestSplit < 0) return mid;
-            int l = start, r = end - 1;
-            while (l <= r)
+            if (bestSplit < 0) return false;
+            int l = Partition(Items.Ptr, boxes.Ptr, bins.Ptr, start, end - 1, bestSplit);
+            if (l == start || l == end) return false;
+            mid = l;
+            lb = lc = rb = rc = Aabb.Empty;
+            for (int b = 0; b <= bestSplit; b++)
             {
-                if (BinOf(scratchCenters.Ptr[l][axis], lo, scale) <= bestSplit) l++;
-                else
+                lb = Aabb.Union(lb, binBounds[b]);
+                lc = Aabb.Union(lc, binCenters[b]);
+            }
+            for (int b = bestSplit + 1; b < Bins; b++)
+            {
+                rb = Aabb.Union(rb, binBounds[b]);
+                rc = Aabb.Union(rc, binCenters[b]);
+            }
+            return true;
+        }
+
+#if NET
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static float Area(Vector128<float> mn, Vector128<float> mx)
+        {
+            var d = mx - mn;
+            float x = d.ToScalar(), y = d.GetElement(1), z = d.GetElement(2);
+            return 2f * (x * y + y * z + z * x);
+        }
+
+        [SkipLocalsInit]
+        static int SplitVector(BuildBox* bx, byte* bin, int start, int end, int axis, float lo, float scale, out Aabb lb, out Aabb lc, out Aabb rb, out Aabb rc)
+        {
+            var v = stackalloc Vector128<float>[Bins * 4];
+            var cnt = stackalloc int[Bins];
+            var rightArea = stackalloc float[Bins];
+            var empty = Vector128.Create(float.MaxValue);
+            var nempty = Vector128.Create(-float.MaxValue);
+            for (int b = 0; b < Bins; b++)
+            {
+                v[4 * b] = empty;
+                v[4 * b + 1] = nempty;
+                v[4 * b + 2] = empty;
+                v[4 * b + 3] = nempty;
+                cnt[b] = 0;
+            }
+            var half = Vector128.Create(0.5f);
+            for (int i = start; i < end; i++)
+            {
+                float* f = (float*)(bx + i);
+                var mn = Vector128.Load(f);
+                var mx = Vector128.Load(f + 4);
+                var c = (mn + mx) * half;
+                int b = BinOf((f[axis] + f[4 + axis]) * 0.5f, lo, scale);
+                bin[i] = (byte)b;
+                cnt[b]++;
+                var q = v + 4 * b;
+                q[0] = Min(q[0], mn);
+                q[1] = Max(q[1], mx);
+                q[2] = Min(q[2], c);
+                q[3] = Max(q[3], c);
+            }
+            var amin = empty;
+            var amax = nempty;
+            int accN = 0;
+            for (int b = Bins - 1; b > 0; b--)
+            {
+                amin = Min(amin, v[4 * b]);
+                amax = Max(amax, v[4 * b + 1]);
+                accN += cnt[b];
+                rightArea[b] = accN > 0 ? Area(amin, amax) * accN : 0f;
+            }
+            float best = float.MaxValue;
+            int bestSplit = -1;
+            int n = end - start;
+            amin = empty;
+            amax = nempty;
+            accN = 0;
+            for (int b = 0; b < Bins - 1; b++)
+            {
+                amin = Min(amin, v[4 * b]);
+                amax = Max(amax, v[4 * b + 1]);
+                accN += cnt[b];
+                if (accN == 0 || accN == n) continue;
+                float cost = Area(amin, amax) * accN + rightArea[b + 1];
+                if (cost < best)
                 {
-                    Swap(l, r);
-                    r--;
+                    best = cost;
+                    bestSplit = b;
                 }
             }
-            if (l == start || l == end) return mid;
+            var l0 = empty;
+            var l1 = nempty;
+            var l2 = empty;
+            var l3 = nempty;
+            var r0 = empty;
+            var r1 = nempty;
+            var r2 = empty;
+            var r3 = nempty;
+            for (int b = 0; b <= bestSplit; b++)
+            {
+                l0 = Min(l0, v[4 * b]);
+                l1 = Max(l1, v[4 * b + 1]);
+                l2 = Min(l2, v[4 * b + 2]);
+                l3 = Max(l3, v[4 * b + 3]);
+            }
+            for (int b = bestSplit + 1; b < Bins; b++)
+            {
+                r0 = Min(r0, v[4 * b]);
+                r1 = Max(r1, v[4 * b + 1]);
+                r2 = Min(r2, v[4 * b + 2]);
+                r3 = Max(r3, v[4 * b + 3]);
+            }
+            lb = new Aabb(V(l0), V(l1));
+            lc = new Aabb(V(l2), V(l3));
+            rb = new Aabb(V(r0), V(r1));
+            rc = new Aabb(V(r2), V(r3));
+            return bestSplit;
+        }
+#endif
+
+        [SkipLocalsInit]
+        static int Partition(int* items, BuildBox* bx, byte* bin, int l, int r, int split)
+        {
+            while (l <= r)
+            {
+                int keep = bin[l] <= split ? 1 : 0;
+                int j = r + ((l - r) & -keep);
+                int ti = items[l];
+                items[l] = items[j];
+                items[j] = ti;
+                var tb = bx[l];
+                bx[l] = bx[j];
+                bx[j] = tb;
+                byte tn = bin[l];
+                bin[l] = bin[j];
+                bin[j] = tn;
+                l += keep;
+                r -= keep ^ 1;
+            }
             return l;
+        }
+
+        [SkipLocalsInit]
+        static void Bin(BuildBox* bx, byte* bin, int start, int end, int axis, float lo, float scale, Aabb* binBounds, Aabb* binCenters, int* binCount)
+        {
+            for (int b = 0; b < Bins; b++) binCount[b] = 0;
+            for (int b = 0; b < Bins; b++)
+            {
+                binBounds[b] = Aabb.Empty;
+                binCenters[b] = Aabb.Empty;
+            }
+            for (int i = start; i < end; i++)
+            {
+                var box = new Aabb(bx[i].Min, bx[i].Max);
+                var c = box.Center;
+                int b = BinOf(c[axis], lo, scale);
+                bin[i] = (byte)b;
+                binCount[b]++;
+                binBounds[b] = Aabb.Union(binBounds[b], box);
+                binCenters[b].Include(c);
+            }
         }
 
         int MedianSplit(int start, int end, Aabb cb)
@@ -223,14 +443,15 @@ namespace Py
             int axis = ext.x >= ext.y && ext.x >= ext.z ? 0 : ext.y >= ext.z ? 1 : 2;
             int mid = (start + end) >> 1;
             int lo = start, hi = end - 1;
+            var sb = boxes.Ptr;
             while (lo < hi)
             {
-                float pivot = scratchCenters.Ptr[(lo + hi) >> 1][axis];
+                float pivot = CenterOf(sb + ((lo + hi) >> 1), axis);
                 int i = lo, j = hi;
                 while (i <= j)
                 {
-                    while (scratchCenters.Ptr[i][axis] < pivot) i++;
-                    while (scratchCenters.Ptr[j][axis] > pivot) j--;
+                    while (CenterOf(sb + i, axis) < pivot) i++;
+                    while (CenterOf(sb + j, axis) > pivot) j--;
                     if (i <= j)
                     {
                         Swap(i, j);
@@ -245,17 +466,19 @@ namespace Py
             return mid;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static int BinOf(float c, float lo, float scale)
         {
             int b = (int)((c - lo) * scale);
             return b < 0 ? 0 : b >= Bins ? Bins - 1 : b;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         void Swap(int a, int b)
         {
             (Items.Ptr[a], Items.Ptr[b]) = (Items.Ptr[b], Items.Ptr[a]);
-            (scratchBounds.Ptr[a], scratchBounds.Ptr[b]) = (scratchBounds.Ptr[b], scratchBounds.Ptr[a]);
-            (scratchCenters.Ptr[a], scratchCenters.Ptr[b]) = (scratchCenters.Ptr[b], scratchCenters.Ptr[a]);
+            (boxes.Ptr[a], boxes.Ptr[b]) = (boxes.Ptr[b], boxes.Ptr[a]);
+            (bins.Ptr[a], bins.Ptr[b]) = (bins.Ptr[b], bins.Ptr[a]);
         }
 
         public readonly void Overlap<C>(in Aabb box, ref C collector) where C : struct, IBodyCollector
@@ -313,9 +536,9 @@ namespace Py
         {
             Nodes.Dispose();
             Items.Dispose();
-            scratchBounds.Dispose();
-            scratchCenters.Dispose();
-            stack.Dispose();
+            boxes.Dispose();
+            bins.Dispose();
+            tasks.Dispose();
         }
     }
 

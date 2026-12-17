@@ -14,10 +14,10 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Module | Types | Methods | Kernels | Wrappers | Benchmarked | Missing | Alloc yes | Alloc no | Alloc measured | Alloc unknown | SIMD |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Py | 35 | 235 | 142 | 21 | 219 | 16 | 156 | 0 | 78 | 1 | 7 |
+| Py | 36 | 253 | 157 | 25 | 237 | 16 | 176 | 0 | 76 | 1 | 27 |
 | Py.Character | 19 | 136 | 87 | 12 | 49 | 87 | 64 | 0 | 19 | 53 | 26 |
 | Py.Vehicles | 15 | 52 | 37 | 9 | 14 | 38 | 17 | 0 | 8 | 27 | 4 |
-| all | 69 | 423 | 266 | 42 | 282 | 141 | 237 | 0 | 105 | 81 | 37 |
+| all | 70 | 441 | 281 | 46 | 300 | 141 | 257 | 0 | 103 | 81 | 57 |
 
 ## Py
 
@@ -27,8 +27,8 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 |---|---|---|---|---|
 | `Aabb.Union(Aabb, Aabb)` | kernel | Py.Micro: GeometryBench.AabbUnion | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `Aabb.Include(V3)` | wrapper -> M.Min | Py.Micro: GeometryBench.AabbInclude | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
-| `Aabb.Expanded(float)` | instance | Py.Micro: GeometryBench.AabbExpanded | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `Aabb.Overlaps(in Aabb)` | instance | Py.Micro: GeometryBench.AabbOverlaps | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `Aabb.Expanded(float)` | instance | Py.Micro: GeometryBench.AabbExpanded | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `Aabb.Overlaps(in Aabb)` | instance | Py.Micro: GeometryBench.AabbOverlaps | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
 | `Aabb.Contains(V3)` | instance | Py.Micro: GeometryBench.AabbContains | measured | no |
 | `Aabb.Transform(Pose, Aabb)` | kernel | Py.Micro: GeometryBench.AabbTransform | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `Aabb.RayHit(V3, V3, float, out float)` | wrapper -> M.Min | Py.Micro: GeometryBench.AabbRayHit | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | no |
@@ -37,8 +37,8 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `AlignedBuf.Reserve(int)` | instance | Py.Micro: MemoryBench.AlignedReserveHeld; Py.Micro: MemoryBench.AlignedGrowAndDispose | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `AlignedBuf.Resize(int)` | instance | Py.Micro: MemoryBench.AlignedResize | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `AlignedBuf.Reserve(int)` | instance | Py.Micro: MemoryBench.AlignedReserveHeld; Py.Micro: MemoryBench.AlignedGrowAndDispose | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `AlignedBuf.Resize(int)` | instance | Py.Micro: MemoryBench.AlignedResize | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
 | `AlignedBuf.Clear()` | instance | Py.Micro: MemoryBench.AlignedResize | measured | no |
 | `AlignedBuf.Dispose()` | instance | Py.Micro: MemoryBench.AlignedGrowAndDispose | measured | no |
 
@@ -64,7 +64,8 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `Broadphase.DynamicBounds(Body*, Shape*, Aabb*, int, int)` | kernel | Py.Micro: WorldEditBench.DynamicBoundsKernel | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
+| `Broadphase.DynamicBounds(Body*, Shape*, Aabb*, int, int)` | kernel | Py.Micro: WorldEditBench.DynamicBoundsKernel | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `Broadphase.RestBounds(Body*, Shape*, Aabb*, int, int)` | kernel | Py.Micro: SnapshotBench.RestBounds | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 
 ### Buf<T> (`src/Py/Memory/Buf.cs`)
 
@@ -73,7 +74,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `Buf.AsSpan()` | instance | Py.Micro: MemoryBench.BufAsSpan | measured | no |
 | `Buf.Reserve(int)` | instance | Py.Micro: MemoryBench.BufReserveHeld; Py.Micro: MemoryBench.BufGrowAndDispose | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `Buf.Resize(int)` | instance | Py.Micro: MemoryBench.BufResize; Py.Micro: ShapeBuildBench.AddSphere; +7 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
-| `Buf.AddRange(T*, int)` | instance | Py.Micro: MemoryBench.BufAddRange; Py.Micro: MemoryBench.BufRemoveAtSwapBack | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `Buf.AddRange(T*, int)` | instance | Py.Micro: MemoryBench.BufAddRange; Py.Micro: MemoryBench.BufRemoveAtSwapBack | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
 | `Buf.Add(in T)` | instance | Py.Micro: MemoryBench.BufAdd | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `Buf.Clear()` | instance | Py.Micro: MemoryBench.BufAdd; Py.Micro: MemoryBench.BufAddRange; +14 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `Buf.RemoveAtSwapBack(int)` | instance | Py.Micro: MemoryBench.BufRemoveAtSwapBack | measured | no |
@@ -85,11 +86,11 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
 | `Bvh.Create(int)` | kernel | Py.Micro: BvhBench.CreateBuildDispose | measured | no |
-| `Bvh.Build(Aabb*, int*, int)` | instance | Py.Micro: BvhBench.CreateBuildDispose | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
-| `Bvh.BuildIndexed(Aabb*, int*, int)` | instance | Py.Micro: BvhBench.BuildIndexed | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
+| `Bvh.Build(Aabb*, int*, int)` | instance | Py.Micro: BvhBench.CreateBuildDispose | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via Bvh.Split |
+| `Bvh.BuildIndexed(Aabb*, int*, int)` | instance | Py.Micro: TreeBuildBench.Build; Py.Micro: BvhBench.BuildIndexed | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via Bvh.Split |
 | `Bvh.Refit(Aabb*)` | instance | Py.Micro: BvhBench.Refit | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `Bvh.Refit(TreeNode*, int, int*, Aabb*)` | kernel | Py.Micro: BvhBench.RefitKernel | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
-| `Bvh.Overlap<C>(in Aabb, ref C)` | instance | Py.Micro: BvhBench.Overlap | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `Bvh.Overlap<C>(in Aabb, ref C)` | instance | Py.Micro: BvhBench.Overlap | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
 | `Bvh.Sweep<C>(V3, V3, V3, float, ref C)` | instance | Py.Micro: BvhBench.Sweep | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | no |
 | `Bvh.Dispose()` | instance | Py.Micro: BvhBench.CreateBuildDispose | measured | no |
 
@@ -103,42 +104,42 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `ContactSolver.ZeroLane(ContactBlock*, int)` | kernel | MISSING | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `ContactSolver.ZeroPoint(ContactBlock*, int)` | kernel | MISSING | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `ContactSolver.WarmStartLanes(ContactBlock*, int, int, BodyState*)` | kernel | MISSING | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `ContactSolver.SolveLanes(ContactBlock*, int, int, BodyState*, in SoftParams, bool)` | kernel | MISSING | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `ContactSolver.WarmStartLane(ContactBlock*, int, BodyState*)` | kernel | MISSING | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `ContactSolver.SolveLane(ContactBlock*, int, BodyState*, in SoftParams, bool)` | kernel | MISSING | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `ContactSolver.RestitutionLane(ContactBlock*, int, float*, BodyState*, float)` | kernel | MISSING | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `ContactSolver.WarmStartBlocks(ContactBlock*, int, int, BodyState*)` | kernel | MISSING | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | yes |
-| `ContactSolver.SolveBlocks(ContactBlock*, int, int, BodyState*, in SoftParams, bool)` | kernel | MISSING | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | yes |
+| `ContactSolver.ZeroLane(ContactBlock*, int)` | kernel | MISSING | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `ContactSolver.ZeroPoint(ContactBlock*, int)` | kernel | MISSING | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `ContactSolver.WarmStartLanes(ContactBlock*, int, int, BodyState*)` | kernel | MISSING | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `ContactSolver.SolveLanes(ContactBlock*, int, int, BodyState*, in SoftParams, bool)` | kernel | MISSING | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `ContactSolver.WarmStartLane(ContactBlock*, int, BodyState*)` | kernel | MISSING | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `ContactSolver.SolveLane(ContactBlock*, int, BodyState*, in SoftParams, bool)` | kernel | MISSING | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `ContactSolver.RestitutionLane(ContactBlock*, int, float*, BodyState*, float)` | kernel | MISSING | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `ContactSolver.WarmStartBlocks(ContactBlock*, int, int, BodyState*)` | kernel | MISSING | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | yes |
+| `ContactSolver.SolveBlocks(ContactBlock*, int, int, BodyState*, in SoftParams, bool)` | kernel | MISSING | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | yes |
 
 ### Contacts (`src/Py/Dynamics/BoxBox.cs`, `src/Py/Dynamics/Contacts.cs`, `src/Py/Dynamics/Manifold.cs`)
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `Contacts.BoxPair(in Convex, in Convex, float, out Manifold)` | kernel | Py.Micro: QueryBench.BoxPair | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `Contacts.Collide(in ShapeStore, int, in Pose, int, in Pose, float, ref Buf<Manifold>, ref Buf<V3>)` | kernel | Py.Micro: QueryBench.CollideBoxBox; Py.Micro: QueryBench.CollideBoxMesh | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `Contacts.Get(in Manifold, int)` | kernel | Py.Micro: GeometryBench.ContactsGetSet | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `Contacts.Set(ref Manifold, int, in ContactPoint)` | kernel | Py.Micro: GeometryBench.ContactsGetSet | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `Contacts.ConvexPair(in ShapeStore, in Shape, in Pose, in Shape, in Pose, float, out Manifold)` | kernel | Py.Micro: QueryBench.ConvexPairPoses | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `Contacts.ConvexPair(in ShapeStore, in Shape, in Convex, in Shape, in Convex, float, out Manifold)` | kernel | Py.Micro: QueryBench.ConvexPairConvex | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `Contacts.Face(in ShapeStore, in Shape, in Convex, V3, V3*, out V3, out int)` | kernel | Py.Micro: QueryBench.FaceBox; Py.Micro: QueryBench.FaceHull | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `Contacts.BoxPair(in Convex, in Convex, float, out Manifold)` | kernel | Py.Micro: QueryBench.BoxPair | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `Contacts.Collide(in ShapeStore, int, in Pose, int, in Pose, float, ref Buf<Manifold>, ref Buf<V3>)` | kernel | Py.Micro: QueryBench.CollideBoxBox; Py.Micro: QueryBench.CollideBoxMesh | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `Contacts.Get(in Manifold, int)` | kernel | Py.Micro: GeometryBench.ContactsGetSet | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `Contacts.Set(ref Manifold, int, in ContactPoint)` | kernel | Py.Micro: GeometryBench.ContactsGetSet | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `Contacts.ConvexPair(in ShapeStore, in Shape, in Pose, in Shape, in Pose, float, out Manifold)` | kernel | Py.Micro: QueryBench.ConvexPairPoses | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `Contacts.ConvexPair(in ShapeStore, in Shape, in Convex, in Shape, in Convex, float, out Manifold)` | kernel | Py.Micro: QueryBench.ConvexPairConvex | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `Contacts.Face(in ShapeStore, in Shape, in Convex, V3, V3*, out V3, out int)` | kernel | Py.Micro: QueryBench.FaceBox; Py.Micro: QueryBench.FaceHull | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
 
 ### Convex (`src/Py/Queries/Convex.cs`)
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `Convex.FromShape(in ShapeStore, in Shape, in Pose)` | kernel | Py.Micro: NarrowBench.FromShapeBoxOnly; Py.Micro: NarrowBench.SnapFaceNormalBox; +2 more | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `Convex.Triangle(V3, V3, V3, float)` | kernel | Py.Bench: Program.CapsuleDistance | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `Convex.FromShape(in ShapeStore, in Shape, in Pose)` | kernel | Py.Micro: NarrowBench.FromShapeBoxOnly; Py.Micro: NarrowBench.SnapFaceNormalBox; +2 more | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `Convex.Triangle(V3, V3, V3, float)` | kernel | Py.Bench: Program.CapsuleDistance | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
 | `Convex.Point(V3, float)` | kernel | Py.Micro: GeometryBench.ConvexPoint; Py.Micro: QueryBench.CastConvexSphereBox | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterUpdate.UpdateCharacter | no |
-| `Convex.Support(V3)` | wrapper -> M.Dot | Py.Micro: GeometryBench.ConvexSupportBox; Py.Micro: GeometryBench.ConvexSupportHull | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `Convex.Support(V3)` | wrapper -> M.Dot | Py.Micro: GeometryBench.ConvexSupportBox; Py.Micro: GeometryBench.ConvexSupportHull | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
 
 ### Filter (`src/Py/Collision/Filter.cs`)
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `Filter.IsEnabled(in Filter, in Filter)` | kernel | Py.Micro: GeometryBench.FilterIsEnabled | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `Filter.IsEnabled(in Filter, in Filter)` | kernel | Py.Micro: GeometryBench.FilterIsEnabled | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
 | `Filter.Union(in Filter, in Filter)` | kernel | Py.Micro: GeometryBench.FilterUnion | measured | no |
 | `Filter.Equals(Filter)` | instance | Py.Micro: GeometryBench.FilterEquals | measured | no |
 | `Filter.Equals(object?)` | instance | not counted | unknown | no |
@@ -148,27 +149,27 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `Gjk.ClosedForm(in Convex, in Convex, out ConvexDistance)` | kernel | Py.Micro: QueryBench.ClosedFormSphereCapsule; Py.Micro: QueryBench.ClosedFormCapsuleBox | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `Gjk.ClosedForm(in Convex, in Convex, out ConvexDistance)` | kernel | Py.Micro: QueryBench.ClosedFormSphereCapsule; Py.Micro: QueryBench.ClosedFormCapsuleBox | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
 | `Gjk.HasClosedForm(ShapeType, ShapeType)` | kernel | Py.Micro: QueryBench.HasClosedForm | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterUpdate.UpdateCharacter | no |
-| `Gjk.SphereSphere(V3, float, V3, float)` | kernel | Py.Micro: QueryBench.SphereSphere | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `Gjk.SphereCapsule(V3, float, V3, V3, float)` | kernel | Py.Micro: QueryBench.SphereCapsule | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `Gjk.CapsuleCapsule(V3, V3, float, V3, V3, float)` | kernel | Py.Micro: QueryBench.CapsuleCapsule | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `Gjk.SphereTriangle(V3, float, V3, V3, V3, float, out ConvexDistance)` | kernel | Py.Micro: QueryBench.SphereTriangle | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `Gjk.CapsuleTriangle(V3, V3, float, V3, V3, V3, float, out ConvexDistance)` | kernel | Py.Micro: QueryBench.CapsuleTriangle | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `Gjk.SphereBox(V3, float, in Convex)` | kernel | Py.Micro: QueryBench.SphereBox | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `Gjk.CapsuleBox(V3, V3, float, in Convex)` | kernel | Py.Micro: QueryBench.CapsuleBox | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `Gjk.ClosestOnSegment(V3, V3, V3)` | kernel | Py.Micro: QueryBench.ClosestOnSegment | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `Gjk.SegmentSegment(V3, V3, V3, V3, out float, out float, out V3, out V3)` | kernel | Py.Micro: QueryBench.SegmentSegment | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `Gjk.ClosestOnTriangle(V3, V3, V3, V3)` | kernel | Py.Micro: QueryBench.ClosestOnTriangle | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `Gjk.Distance(in Convex, in Convex)` | kernel | Py.Bench: Program.CapsuleDistance; Py.Bench: Program.SphereSphere | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `Gjk.GjkDistance(in Convex, in Convex)` | kernel | Py.Bench: Program.CapsuleDistance | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `Gjk.CoreDistance(in Convex, in Convex)` | kernel | Py.Micro: QueryBench.CoreDistanceBoxHull; Py.Micro: QueryBench.CoreDistanceSphereHull | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `Gjk.SphereSphere(V3, float, V3, float)` | kernel | Py.Micro: QueryBench.SphereSphere | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `Gjk.SphereCapsule(V3, float, V3, V3, float)` | kernel | Py.Micro: QueryBench.SphereCapsule | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `Gjk.CapsuleCapsule(V3, V3, float, V3, V3, float)` | kernel | Py.Micro: QueryBench.CapsuleCapsule | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `Gjk.SphereTriangle(V3, float, V3, V3, V3, float, out ConvexDistance)` | kernel | Py.Micro: QueryBench.SphereTriangle | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `Gjk.CapsuleTriangle(V3, V3, float, V3, V3, V3, float, out ConvexDistance)` | kernel | Py.Micro: QueryBench.CapsuleTriangle | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `Gjk.SphereBox(V3, float, in Convex)` | kernel | Py.Micro: QueryBench.SphereBox | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `Gjk.CapsuleBox(V3, V3, float, in Convex)` | kernel | Py.Micro: QueryBench.CapsuleBox | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `Gjk.ClosestOnSegment(V3, V3, V3)` | kernel | Py.Micro: QueryBench.ClosestOnSegment | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `Gjk.SegmentSegment(V3, V3, V3, V3, out float, out float, out V3, out V3)` | kernel | Py.Micro: QueryBench.SegmentSegment | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `Gjk.ClosestOnTriangle(V3, V3, V3, V3)` | kernel | Py.Micro: QueryBench.ClosestOnTriangle | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `Gjk.Distance(in Convex, in Convex)` | kernel | Py.Bench: Program.CapsuleDistance; Py.Bench: Program.SphereSphere | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `Gjk.GjkDistance(in Convex, in Convex)` | kernel | Py.Bench: Program.CapsuleDistance | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `Gjk.CoreDistance(in Convex, in Convex)` | kernel | Py.Micro: QueryBench.CoreDistanceBoxHull; Py.Micro: QueryBench.CoreDistanceSphereHull | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
 
 ### IBodyCollector (`src/Py/Queries/Queries.cs`)
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `IBodyCollector.Add(int)` | interface | not counted | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `IBodyCollector.Add(int)` | interface | not counted | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
 
 ### ICollector<T> (`src/Py/Queries/Queries.cs`)
 
@@ -180,8 +181,8 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `ILeafVisitor.Visit(in Convex, int, ref float)` | interface | not counted | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `ILeafVisitor.VisitChild(int, in Pose, int, ref float)` | interface | not counted | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `ILeafVisitor.Visit(in Convex, int, ref float)` | interface | not counted | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `ILeafVisitor.VisitChild(int, in Pose, int, ref float)` | interface | not counted | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
 
 ### ISweepVisitor (`src/Py/Broadphase/Bvh.cs`)
 
@@ -204,23 +205,23 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `M.Dot(V3, V3)` | kernel | Py.Micro: MathBench.Dot | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `M.Dot(V3, V3)` | kernel | Py.Micro: MathBench.Dot; Py.Bench: ScaleBench.Rays; +2 more | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
 | `M.Cross(V3, V3)` | kernel | Py.Micro: MathBench.Cross | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
-| `M.LengthSq(V3)` | kernel | Py.Micro: MathBench.LengthSq | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `M.Length(V3)` | kernel | Py.Micro: MathBench.Length | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `M.DistanceSq(V3, V3)` | kernel | Py.Micro: MathBench.DistanceSq | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `M.LengthSq(V3)` | kernel | Py.Micro: MathBench.LengthSq; Py.Bench: ScaleBench.Rays; +2 more | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `M.Length(V3)` | kernel | Py.Micro: MathBench.Length | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `M.DistanceSq(V3, V3)` | kernel | Py.Micro: MathBench.DistanceSq | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
 | `M.Distance(V3, V3)` | kernel | Py.Micro: MathBench.Distance | measured | no |
-| `M.Normalize(V3)` | kernel | Py.Micro: MathBench.Normalize | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `M.NormalizeSafe(V3, V3)` | kernel | Py.Micro: MathBench.NormalizeSafe | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `M.Normalize(V3)` | kernel | Py.Micro: MathBench.Normalize | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `M.NormalizeSafe(V3, V3)` | kernel | Py.Micro: MathBench.NormalizeSafe | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
 | `M.Min(V3, V3)` | kernel | Py.Micro: MathBench.MinV3 | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `M.Max(V3, V3)` | kernel | Py.Micro: MathBench.MaxV3 | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `M.Abs(V3)` | kernel | Py.Micro: MathBench.Abs; Py.Micro: MathBench.DivideV3 | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `M.Min(float, float)` | kernel | Py.Micro: MathBench.MinFloat | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | no |
-| `M.TrailingZeros(ulong)` | kernel | Py.Micro: MathBench.TrailingZeros | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `M.TrailingZeros(ulong)` | kernel | Py.Micro: MathBench.TrailingZeros | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
 | `M.Max(float, float)` | kernel | Py.Micro: MathBench.MaxFloat | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | no |
 | `M.Min(int, int)` | kernel | Py.Micro: MathBench.MinInt | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterUpdate.UpdateCharacter | no |
-| `M.Max(int, int)` | kernel | Py.Micro: MathBench.MaxInt | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `M.Clamp(float, float, float)` | kernel | Py.Micro: MathBench.Clamp | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `M.Max(int, int)` | kernel | Py.Micro: MathBench.MaxInt | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `M.Clamp(float, float, float)` | kernel | Py.Micro: MathBench.Clamp | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
 | `M.Saturate(float)` | kernel | Py.Micro: MathBench.Saturate | yes: Py.Vehicles.Tests: DeterminismTests.AWarmStepAllocatesNothing via VehicleBatch.Step | no |
 | `M.Lerp(float, float, float)` | kernel | Py.Micro: MathBench.LerpFloat | yes: Py.Vehicles.Tests: DeterminismTests.AWarmStepAllocatesNothing via VehicleBatch.Step | no |
 | `M.Lerp(V3, V3, float)` | kernel | Py.Micro: MathBench.LerpV3 | measured | no |
@@ -229,27 +230,27 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `M.CMin(V3)` | kernel | Py.Micro: MathBench.CMin | measured | no |
 | `M.ProjectOnPlane(V3, V3)` | kernel | Py.Micro: MathBench.ProjectOnPlane | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterUpdate.UpdateCharacter | no |
 | `M.Project(V3, V3)` | kernel | Py.Micro: MathBench.Project | measured | no |
-| `M.ClampLength(V3, float)` | kernel | Py.Micro: MathBench.ClampLength | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `M.Conjugate(Q)` | kernel | Py.Vehicles.Bench: Program.MeasureWorld | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `M.Dot(Q, Q)` | kernel | Py.Micro: MathBench.DotQ | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `M.Normalize(Q)` | kernel | Py.Micro: NarrowBench.DistanceBoxBox; Py.Micro: QueryBench.CollideBoxBox; +2 more | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `M.ClampLength(V3, float)` | kernel | Py.Micro: MathBench.ClampLength | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `M.Conjugate(Q)` | kernel | Py.Vehicles.Bench: Program.MeasureWorld | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `M.Dot(Q, Q)` | kernel | Py.Micro: MathBench.DotQ | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `M.Normalize(Q)` | kernel | Py.Micro: NarrowBench.DistanceBoxBox; Py.Micro: QueryBench.CollideBoxBox; +2 more | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
 | `M.AxisAngle(V3, float)` | kernel | Py.Vehicles.Bench: AxisOp.Run | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing | no |
 | `M.FromTo(V3, V3)` | kernel | Py.Micro: MathBench.FromTo | measured | no |
 | `M.LookRotation(V3, V3)` | kernel | Py.Micro: MathBench.LookRotation | measured | no |
 | `M.FromBasis(V3, V3, V3)` | kernel | Py.Micro: MathBench.FromBasis | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterUpdate.UpdateCharacter | no |
-| `M.Integrate(Q, V3, float)` | kernel | Py.Vehicles.Bench: Program.Measure; Py.Vehicles.Bench: Program.MeasureWorld; +1 more | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `M.Integrate(Q, V3, float)` | kernel | Py.Vehicles.Bench: Program.Measure; Py.Vehicles.Bench: Program.MeasureWorld; +1 more | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
 | `M.Slerp(Q, Q, float)` | kernel | Py.Micro: MathBench.Slerp | measured | no |
-| `M.AngularDelta(Q, Q)` | kernel | Py.Micro: MathBench.AngularDelta | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `M.AngularDelta(Q, Q)` | kernel | Py.Micro: MathBench.AngularDelta | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
 | `M.AngleBetween(V3, V3)` | kernel | Py.Micro: MathBench.AngleBetween | measured | no |
-| `M.SinCos(float, out float, out float)` | kernel | Py.Character.Bench: Bench.Step | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `M.SinCos(float, out float, out float)` | kernel | Py.Character.Bench: Bench.Step | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
 | `M.Sin(float)` | kernel | Py.Bench: Program.CapsuleDistance | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterUpdate.UpdateCharacter | no |
 | `M.Cos(float)` | kernel | Py.Bench: Program.CapsuleDistance | measured | no |
 | `M.Tan(float)` | kernel | Py.Micro: MathBench.Tan | measured | no |
-| `M.Atan(float)` | kernel | Py.Micro: MathBench.Atan | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `M.Atan2(float, float)` | kernel | Py.Vehicles.Bench: AtanOp.Run | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `M.Atan(float)` | kernel | Py.Micro: MathBench.Atan | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `M.Atan2(float, float)` | kernel | Py.Vehicles.Bench: AtanOp.Run | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
 | `M.Acos(float)` | kernel | Py.Micro: MathBench.Acos | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterUpdate.UpdateCharacter | no |
 | `M.Asin(float)` | kernel | Py.Micro: MathBench.Asin | measured | no |
-| `M.OrthonormalBasis(V3, out V3, out V3)` | kernel | Py.Micro: MathBench.OrthonormalBasis | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `M.OrthonormalBasis(V3, out V3, out V3)` | kernel | Py.Micro: MathBench.OrthonormalBasis | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
 | `M.EulerXyz(V3)` | kernel | Py.Micro: NarrowBench.DistanceBoxBox; Py.Micro: QueryBench.CollideBoxBox; +2 more | measured | no |
 
 ### M3 (`src/Py/Mathematics/Q.cs`)
@@ -257,15 +258,15 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
 | `M3.FromQ(Q)` | kernel | Py.Micro: MathBench.M3FromQ; Py.Micro: MathBench.M3TimesV3 | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
-| `M3.operator Multiply(M3, V3)` | kernel | Py.Micro: MathBench.M3TimesV3 | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `M3.operator Multiply(M3, M3)` | kernel | Py.Micro: MathBench.M3TimesM3 | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `M3.Transpose()` | instance | Py.Micro: MathBench.M3Transpose | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `M3.operator Multiply(M3, V3)` | kernel | Py.Micro: MathBench.M3TimesV3 | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `M3.operator Multiply(M3, M3)` | kernel | Py.Micro: MathBench.M3TimesM3 | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `M3.Transpose()` | instance | Py.Micro: MathBench.M3Transpose | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
 
 ### Material (`src/Py/Collision/Filter.cs`)
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `Material.Combine(float, float, CombinePolicy, CombinePolicy)` | kernel | Py.Micro: GeometryBench.MaterialCombine | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `Material.Combine(float, float, CombinePolicy, CombinePolicy)` | kernel | Py.Micro: GeometryBench.MaterialCombine | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
 | `Material.Equals(Material)` | instance | Py.Micro: GeometryBench.MaterialEquals | measured | no |
 | `Material.Equals(object?)` | instance | not counted | unknown | no |
 | `Material.GetHashCode()` | instance | not counted | unknown | no |
@@ -295,14 +296,32 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
 | `Pose.Apply(V3)` | instance | Py.Micro: NarrowBench.CastSphereBox; Py.Micro: NarrowBench.DistanceSphereBox; +6 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
-| `Pose.Rotate(V3)` | instance | Py.Micro: NarrowBench.CastSphereBox; Py.Micro: NarrowBench.SnapFaceNormalBox; +2 more | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `Pose.Rotate(V3)` | instance | Py.Micro: NarrowBench.CastSphereBox; Py.Micro: NarrowBench.SnapFaceNormalBox; +2 more | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
 | `Pose.InverseApply(V3)` | wrapper -> M.Conjugate | Py.Micro: GeometryBench.PoseInverseApply | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterUpdate.UpdateCharacter | no |
 | `Pose.InverseRotate(V3)` | wrapper -> M.Conjugate | Py.Micro: GeometryBench.PoseInverseRotate | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterUpdate.UpdateCharacter | no |
-| `Pose.Inverse()` | wrapper -> M.Conjugate | Py.Micro: GeometryBench.PoseInverse | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `Pose.operator Multiply(Pose, Pose)` | kernel | Py.Micro: GeometryBench.PoseTimesPose | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `Pose.Inverse()` | wrapper -> M.Conjugate | Py.Micro: GeometryBench.PoseInverse | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `Pose.operator Multiply(Pose, Pose)` | kernel | Py.Micro: GeometryBench.PoseTimesPose | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
 | `Pose.Equals(Pose)` | instance | Py.Micro: GeometryBench.PoseEquals | measured | no |
 | `Pose.Equals(object?)` | instance | not counted | unknown | no |
 | `Pose.GetHashCode()` | instance | not counted | unknown | no |
+
+### PyHash (`src/Py/World/PyHash.cs`)
+
+| Method | Kind | Benchmark | Alloc-free | SIMD |
+|---|---|---|---|---|
+| `PyHash.Init(int)` | kernel | Py.Micro: HashBench.SmallHash | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Digest | no |
+| `PyHash.Secret(int)` | kernel | Py.Micro: HashBench.SmallHash | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Digest | no |
+| `PyHash.Start(ulong*)` | kernel | Py.Micro: HashBench.BlocksScalarPerByte; Py.Micro: HashBench.Blocks128PerByte; +4 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Digest | no |
+| `PyHash.Mix(ulong)` | kernel | Py.Micro: HashBench.SmallHash; Py.Bench: ScaleBench.Agents; +1 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Digest | no |
+| `PyHash.Finish(ulong*, long)` | kernel | Py.Micro: HashBench.SmallHash | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Digest | no |
+| `PyHash.Of(byte*, long)` | kernel | Py.Micro: HashBench.HashPerByte; Py.Bench: ScaleBench.Agents; +1 more | measured | via PyHash.Blocks |
+| `PyHash.Tail(ulong*, byte*, long, ulong)` | kernel | Py.Micro: HashBench.SmallHash | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Digest | via PyHash.Blocks |
+| `PyHash.Blocks(ulong*, byte*, long, ulong)` | kernel | Py.Micro: HashBench.BlocksScalarPerByte; Py.Micro: HashBench.Blocks128PerByte; +3 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Digest | yes |
+| `PyHash.BlocksScalar(ulong*, byte*, long, ulong)` | kernel | Py.Micro: HashBench.BlocksScalarPerByte; Py.Micro: HashBench.Blocks128PerByte; +3 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Digest | no |
+| `PyHash.Blocks512(ulong*, byte*, long, ulong)` | kernel | Py.Micro: HashBench.BlocksScalarPerByte; Py.Micro: HashBench.Blocks128PerByte; +3 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Digest | yes |
+| `PyHash.Blocks256(ulong*, byte*, long, ulong)` | kernel | Py.Micro: HashBench.BlocksScalarPerByte; Py.Micro: HashBench.Blocks128PerByte; +3 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Digest | yes |
+| `PyHash.Blocks128(ulong*, byte*, long, ulong)` | kernel | Py.Micro: HashBench.BlocksScalarPerByte; Py.Micro: HashBench.Blocks128PerByte; +3 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Digest | yes |
+| `PyHash.BlocksNeon(ulong*, byte*, long, ulong)` | kernel | Py.Micro: HashBench.BlocksScalarPerByte; Py.Micro: HashBench.Blocks128PerByte; +3 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Digest | yes |
 
 ### Q (`src/Py/Mathematics/Q.cs`)
 
@@ -319,9 +338,9 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `ShapeStore.AddMesh(ReadOnlySpan<V3>, ReadOnlySpan<int>, float)` | wrapper -> M.Min | Py.Bench: Program.Main | measured | no |
+| `ShapeStore.AddMesh(ReadOnlySpan<V3>, ReadOnlySpan<int>, float)` | wrapper -> M.Min | Py.Bench: Program.Main | measured | via Bvh.Split |
 | `ShapeStore.AddHeightfield(ReadOnlySpan<float>, int, int, V3, float)` | wrapper -> M.Min | Py.Micro: ShapeBuildBench.AddHeightfield16 | measured | no |
-| `ShapeStore.AddCompound(ReadOnlySpan<ChildShape>)` | wrapper -> M.Length | Py.Micro: ShapeBuildBench.AddCompound4 | measured | no |
+| `ShapeStore.AddCompound(ReadOnlySpan<ChildShape>)` | wrapper -> M.Length | Py.Micro: ShapeBuildBench.AddCompound4 | measured | via Bvh.Split |
 | `ShapeStore.AddConvexHull(ReadOnlySpan<V3>, float)` | wrapper -> M.Max | Py.Micro: ShapeBuildBench.AddConvexHull32 | measured | no |
 | `ShapeStore.Create()` | kernel | Py.Micro: ShapeBuildBench.CreateDispose | measured | no |
 | `ShapeStore.AddSphere(V3, float)` | instance | Py.Micro: ShapeBuildBench.AddSphere | measured | no |
@@ -337,48 +356,48 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
 | `ShapeTraverse.Sweep<V>(in ShapeStore, in Shape, V3, V3, V3, float, ref V)` | kernel | Py.Micro: QueryBench.SweepMesh; Py.Micro: QueryBench.SweepHeightfield | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterUpdate.UpdateCharacter | no |
-| `ShapeTraverse.Overlap<V>(in ShapeStore, in Shape, in Aabb, ref V)` | kernel | Py.Micro: QueryBench.OverlapMesh | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `ShapeTraverse.Overlap<V>(in ShapeStore, in Shape, in Aabb, ref V)` | kernel | Py.Micro: QueryBench.OverlapMesh | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
 | `ShapeTraverse.Nearest<V>(in ShapeStore, in Shape, in Aabb, float, ref V)` | kernel | Py.Micro: QueryBench.NearestMesh | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterUpdate.UpdateCharacter | no |
 
 ### SpinBarrier (`src/Py/Threading/StepPool.cs`)
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `SpinBarrier.Wait(SpinBarrier*)` | kernel | MISSING | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `SpinBarrier.Wait(SpinBarrier*)` | kernel | MISSING | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
 
 ### StepKernels (`src/Py/Dynamics/StepKernels.cs`)
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `StepKernels.SleepSpeed(in Motion)` | kernel | Py.Micro: SolverStageBench.SleepSpeed | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `StepKernels.Pairs(in PairJob, int, int, ref Buf<ulong>, ref Buf<int>)` | kernel | MISSING | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `StepKernels.PairsFor(in PairJob, int, bool, bool, ref Buf<ulong>, ref Buf<int>)` | kernel | MISSING | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `StepKernels.Collides(Body*, Material*, int, int, bool)` | kernel | Py.Micro: SolverStageBench.Collides | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `StepKernels.Narrow(in NarrowJob, int, int, ref Buf<Manifold>, ref Buf<PairInfo>, ref Buf<V3>)` | kernel | MISSING | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `StepKernels.Prepare(in PrepareJob, int, int)` | kernel | MISSING | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `StepKernels.Gravity(SolverBody*, BodyState*, V3, float, int, int)` | kernel | Py.Micro: SolverStageBench.Gravity | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `StepKernels.Integrate(SolverBody*, BodyState*, float, int, int)` | kernel | Py.Micro: SolverStageBench.Integrate | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `StepKernels.WriteBack(Body*, Motion*, SolverBody*, BodyState*, int, int)` | kernel | Py.Micro: SolverStageBench.WriteBack | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `StepKernels.SleepSpeed(in Motion)` | kernel | Py.Micro: SolverStageBench.SleepSpeed | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `StepKernels.Pairs(in PairJob, int, int, ref Buf<ulong>, ref Buf<int>)` | kernel | MISSING | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `StepKernels.PairsFor(in PairJob, int, bool, bool, ref Buf<ulong>, ref Buf<int>)` | kernel | MISSING | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `StepKernels.Collides(Body*, Material*, int, int, bool)` | kernel | Py.Micro: SolverStageBench.Collides | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `StepKernels.Narrow(in NarrowJob, int, int, ref Buf<Manifold>, ref Buf<PairInfo>, ref Buf<V3>)` | kernel | MISSING | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `StepKernels.Prepare(in PrepareJob, int, int)` | kernel | MISSING | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `StepKernels.Gravity(SolverBody*, BodyState*, V3, float, int, int)` | kernel | Py.Micro: SolverStageBench.Gravity | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `StepKernels.Integrate(SolverBody*, BodyState*, float, int, int)` | kernel | Py.Micro: SolverStageBench.Integrate | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `StepKernels.WriteBack(Body*, Motion*, SolverBody*, BodyState*, int, int)` | kernel | Py.Micro: SolverStageBench.WriteBack | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
 
 ### StepShared (`src/Py/Threading/StepPool.cs`)
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `StepShared.Run(StepShared*, int, int)` | kernel | MISSING | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | via ContactSolver.SolveBlocks |
+| `StepShared.Run(StepShared*, int, int)` | kernel | MISSING | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | via ContactSolver.SolveBlocks |
 
 ### V3 (`src/Py/Mathematics/V3.cs`)
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `V3.operator Addition(V3, V3)` | kernel | Py.Micro: GeometryBench.AabbExpanded; Py.Micro: GeometryBench.AabbTransform; +40 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
-| `V3.operator Subtraction(V3, V3)` | kernel | Py.Micro: GeometryBench.AabbUnion; Py.Micro: GeometryBench.AabbInclude; +9 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
-| `V3.operator UnaryNegation(V3)` | kernel | Py.Micro: MathBench.Negate | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `V3.operator Multiply(V3, float)` | kernel | Py.Micro: GeometryBench.AabbRayHit; Py.Micro: RayBench.CastRayClosest; +12 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
+| `V3.operator Addition(V3, V3)` | kernel | Py.Micro: GeometryBench.AabbExpanded; Py.Micro: GeometryBench.AabbTransform; +43 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
+| `V3.operator Subtraction(V3, V3)` | kernel | Py.Micro: GeometryBench.AabbUnion; Py.Micro: GeometryBench.AabbInclude; +12 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
+| `V3.operator UnaryNegation(V3)` | kernel | Py.Micro: MathBench.Negate | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `V3.operator Multiply(V3, float)` | kernel | Py.Micro: GeometryBench.AabbRayHit; Py.Micro: RayBench.CastRayClosest; +15 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `V3.operator Multiply(float, V3)` | kernel | Py.Micro: MathBench.ScaleLeft | measured | no |
-| `V3.operator Multiply(V3, V3)` | kernel | Py.Vehicles.Bench: Program.MeasureWorld | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `V3.operator Division(V3, float)` | kernel | Py.Micro: MathBench.DivideScalar | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `V3.operator Multiply(V3, V3)` | kernel | Py.Vehicles.Bench: Program.MeasureWorld | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `V3.operator Division(V3, float)` | kernel | Py.Micro: MathBench.DivideScalar | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
 | `V3.operator Division(V3, V3)` | kernel | Py.Micro: MathBench.DivideV3 | measured | no |
-| `V3.Equals(V3)` | instance | Py.Micro: MathBench.EqualsV3 | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `V3.Equals(V3)` | instance | Py.Micro: MathBench.EqualsV3 | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
 | `V3.Equals(object?)` | instance | not counted | unknown | no |
 | `V3.GetHashCode()` | instance | not counted | unknown | no |
 | `V3.ToString()` | instance | not counted | no: V3.ToString | no |
@@ -395,27 +414,31 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 |---|---|---|---|---|
 | `World.ColorLaneCount(int)` | instance | Py.Micro: WorldEditBench.ColorLaneCount | measured | no |
 | `World.IsSleeping(int)` | instance | Py.Micro: WorldEditBench.WakeIsSleeping | measured | no |
-| `World.Wake(int)` | instance | Py.Micro: WorldEditBench.WakeIsSleeping | measured | no |
+| `World.Wake(int)` | instance | Py.Micro: WorldEditBench.WakeIsSleeping | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterSystem.ApplyDeferredOrdered | no |
 | `World.WakeAll()` | instance | Py.Micro: WorldEditBench.WakeAll; Py.Micro: StepBench.StepAwake | measured | no |
 | `World.AddJoint(in Joint)` | instance | Py.Micro: WorldEditBench.AddJoint; Py.Micro: StepBench.CreateFillDispose | measured | no |
 | `World.GetManifold(int)` | instance | Py.Micro: WorldEditBench.GetManifold | measured | no |
 | `World.Step()` | instance | Py.Micro: SnapshotBench.Step; Py.Micro: StepBench.Step; +2 more | yes: Py.Tests: SolverTests.WarmStepDoesNotAllocate (allocates in StepPool.Grow on another path) | via ContactSolver.SolveBlocks |
-| `World.Step(int)` | wrapper -> StepPool.Begin | Py.Micro: StepBench.StepWorkers2; Py.Bench: SolverBench.Scene | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing (allocates in StepPool.Grow on another path) | via ContactSolver.SolveBlocks |
+| `World.Step(int)` | wrapper -> StepPool.Begin | Py.Micro: StepBench.StepWorkers2; Py.Bench: SolverBench.Scene | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing (allocates in StepPool.Grow on another path) | via ContactSolver.SolveBlocks |
 | `World.SetMassDirty(int)` | instance | Py.Micro: MassBench.RefreshOnePercent; Py.Micro: MassBench.SetMassDirty | measured | no |
 | `World.RefreshMasses()` | wrapper -> WorldKernels.RefreshMasses | Py.Micro: MassBench.RefreshNoneDirty; Py.Micro: MassBench.RefreshOnePercent | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing | no |
-| `World.ApplyForces(float)` | wrapper -> WorldKernels.ApplyForces | Py.Micro: ForceBench.AllBodiesVector; Py.Micro: ForceBench.LinearOnlyVector; +1 more | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | via WorldKernels.ApplyForces |
+| `World.ApplyForces(float)` | wrapper -> WorldKernels.ApplyForces | Py.Micro: ForceBench.AllBodiesVector; Py.Micro: ForceBench.LinearOnlyVector; +1 more | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | via WorldKernels.ApplyForces |
 | `World.CastRay<C>(in RayInput, ref C)` | instance | Py.Micro: WorldQueryBench.CastRayAll | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterUpdate.UpdateCharacter | no |
 | `World.CastRay(in RayInput, out RayHit)` | instance | Py.Micro: RayBench.CastRayClosest; Py.Bench: Program.RayMesh | measured | no |
 | `World.CastShape<C>(in CastInput, ref C)` | instance | Py.Micro: WorldQueryBench.CastShapeBoxAny | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterUpdate.UpdateCharacter | no |
-| `World.CastShape(in CastInput, out CastHit)` | instance | Py.Micro: WorldQueryBench.CastShapeClosest | measured | no |
+| `World.CastShape(in CastInput, out CastHit)` | instance | Py.Micro: WorldQueryBench.CastShapeClosest; Py.Bench: ScaleBench.Rays; +2 more | measured | no |
 | `World.Distance<C>(in DistanceInput, ref C)` | wrapper -> M.Max | Py.Micro: WorldQueryBench.DistanceAll | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterUpdate.UpdateCharacter | no |
 | `World.Distance(in DistanceInput, out DistanceHit)` | instance | Py.Micro: WorldQueryBench.DistanceClosest | measured | no |
 | `World.OverlapAabb<C>(in Aabb, in Filter, ref C)` | instance | Py.Micro: WorldQueryBench.OverlapAabb | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterUpdate.UpdateCharacter | no |
-| `World.CastRays(RayCastInput*, RayCastHit*, int, int)` | wrapper -> M.Cross | Py.Micro: RayBench.CastRays | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing | no |
-| `World.Fnv1a(ulong, byte*, long)` | kernel | Py.Micro: HashBench.Fnv1aPerByte | measured | no |
+| `World.CastRays(RayCastInput*, RayCastHit*, int, int)` | wrapper -> M.Cross | Py.Micro: RayBench.CastRays; Py.Bench: ScaleBench.Rays; +2 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing | no |
+| `World.Layout(SnapshotLayout*)` | instance | Py.Micro: SnapshotBench.Layout; Py.Micro: SnapshotBench.CaptureRange; +1 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Capture | no |
+| `World.CaptureRange(SnapshotLayout*, byte*, long, long)` | kernel | Py.Micro: SnapshotBench.CaptureRange | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Capture | no |
+| `World.HashRange(SnapshotLayout*, long, long, ulong*)` | kernel | Py.Micro: SnapshotBench.HashRange | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Digest | via PyHash.Blocks |
 | `World.Capture(byte*)` | instance | Py.Micro: SnapshotBench.Capture | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing | no |
-| `World.Digest()` | instance | Py.Micro: SnapshotBench.Digest | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing | no |
-| `World.Restore(byte*)` | instance | Py.Micro: SnapshotBench.Restore | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing | no |
+| `World.Digest()` | wrapper -> PyHash.Start | Py.Micro: SnapshotBench.Digest | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing | via PyHash.Blocks |
+| `World.Capture(byte*, int)` | wrapper -> StepPool.Begin | Py.Micro: SnapshotBench.CaptureWorkers4 | yes: Py.Tests: SnapshotAllocationTests.ParallelSnapshotsAllocateNothing (allocates in StepPool.Grow on another path) | via ContactSolver.SolveBlocks |
+| `World.Digest(int)` | wrapper -> StepPool.Begin | Py.Micro: SnapshotBench.DigestWorkers4 | yes: Py.Tests: SnapshotAllocationTests.ParallelSnapshotsAllocateNothing (allocates in StepPool.Grow on another path) | via ContactSolver.SolveBlocks |
+| `World.Restore(byte*)` | wrapper -> Broadphase.RestBounds | Py.Micro: SnapshotBench.Restore; Py.Micro: StaticSnapshotBench.Restore; +1 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing | via Bvh.Split |
 | `World.Create(int)` | kernel | Py.Micro: StepBench.CreateFillDispose; Py.Bench: Program.Main | measured | no |
 | `World.BodyRef(int)` | instance | Py.Vehicles.Bench: Program.MeasureWorld | measured | no |
 | `World.MotionRef(int)` | instance | Py.Micro: MassBench.RefreshOnePercent; Py.Micro: WorldEditBench.SetMass; +1 more | measured | no |
@@ -431,11 +454,11 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `World.MarkSpansDirty()` | instance | Py.Micro: SpanBench.ApplySpansWalk | measured | no |
 | `World.ApplySpans(long)` | wrapper -> WorldKernels.ApplySpans | Py.Micro: SpanBench.ApplySpansUnchanged; Py.Micro: SpanBench.ApplySpansWalk | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing | no |
 | `World.PruneSpans(long)` | instance | Py.Micro: WorldEditBench.AddPruneSpan | measured | no |
-| `World.UpdateBroadphase()` | instance | Py.Bench: Program.Main; Py.Character.Bench: Bench.Step; +1 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
-| `World.UpdateStaticBroadphase()` | instance | Py.Micro: WorldEditBench.BroadphaseStages | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
-| `World.UpdateBounds(int, int)` | wrapper -> Broadphase.DynamicBounds | Py.Micro: WorldEditBench.UpdateBounds; Py.Micro: WorldEditBench.BroadphaseStages | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
-| `World.FinishBroadphase()` | instance | Py.Micro: WorldEditBench.BroadphaseStages | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
-| `World.RebuildBroadphase()` | instance | Py.Micro: WorldEditBench.RebuildBroadphase | measured | no |
+| `World.UpdateBroadphase()` | instance | Py.Bench: Program.Main; Py.Character.Bench: Bench.Step; +1 more | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing | via Bvh.Split |
+| `World.UpdateStaticBroadphase()` | instance | Py.Micro: WorldEditBench.BroadphaseStages | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via Bvh.Split |
+| `World.UpdateBounds(int, int)` | wrapper -> Broadphase.DynamicBounds | Py.Micro: WorldEditBench.UpdateBounds; Py.Micro: WorldEditBench.BroadphaseStages | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via World.UpdateBroadphase | no |
+| `World.FinishBroadphase()` | instance | Py.Micro: WorldEditBench.BroadphaseStages | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via Bvh.Split |
+| `World.RebuildBroadphase()` | instance | Py.Micro: WorldEditBench.RebuildBroadphase | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing | via Bvh.Split |
 | `World.Dispose()` | instance | Py.Micro: StepBench.CreateFillDispose | measured | no |
 
 ### WorldKernels (`src/Py/World/WorldKernels.cs`)
@@ -445,8 +468,8 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `WorldKernels.TrailingZeros(ulong)` | kernel | Py.Micro: HashBench.TrailingZeros | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.RefreshMasses | no |
 | `WorldKernels.RefreshMasses(ulong*, int, Body*, Motion*, int, Shape*)` | kernel | Py.Micro: WorldEditBench.RefreshMassesKernel | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.RefreshMasses | no |
 | `WorldKernels.ApplySpans(Body*, int, ModeSpan*, int, long, out long, out long)` | kernel | Py.Micro: WorldEditBench.ApplySpansKernel | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.ApplySpans | no |
-| `WorldKernels.ApplyForcesScalar(Body*, Motion*, float*, float*, float*, float*, float*, float*, int, int, float)` | kernel | Py.Micro: ForceBench.AllBodiesScalar | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | no |
-| `WorldKernels.ApplyForces(Body*, Motion*, float*, float*, float*, float*, float*, float*, int, int, float)` | kernel | Py.Micro: WorldEditBench.ApplyForcesKernel | yes: Py.Tests: ParallelStepTests.WarmParallelStepsAllocateNothing via World.Step | yes |
+| `WorldKernels.ApplyForcesScalar(Body*, Motion*, float*, float*, float*, float*, float*, float*, int, int, float)` | kernel | Py.Micro: ForceBench.AllBodiesScalar | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `WorldKernels.ApplyForces(Body*, Motion*, float*, float*, float*, float*, float*, float*, int, int, float)` | kernel | Py.Micro: WorldEditBench.ApplyForcesKernel | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | yes |
 
 ## Py.Character
 
