@@ -216,4 +216,20 @@ public unsafe class UtilityTests
         Near.Eq(M.Dot(right, V3.Up), 0f, 1e-6f);
         Near.Eq(M.Length(up), 1f, 1e-5f);
     }
+
+    [Fact]
+    public void AngularVelocityIsInTheInertiaFrame()
+    {
+        var xf = new Pose(M.AxisAngle(V3.Forward, M.Pi * 0.5f), new V3(2f, 0f, 0f));
+        var mass = new BodyMass { Frame = new Pose(M.AxisAngle(V3.Up, M.Pi * 0.5f), default), InvMass = 1f, InvInertia = new V3(1f, 2f, 4f) };
+        var worldOmega = (xf.rot * mass.Frame.rot) * V3.Right;
+        var v = new BodyVelocity { Angular = V3.Right };
+        var p = xf.pos + V3.Right;
+        Near.Eq(BodyMath.PointVelocity(v, mass, xf, p), M.Cross(worldOmega, V3.Right), 1e-5f);
+        var applied = default(BodyVelocity);
+        BodyMath.ApplyImpulse(ref applied, mass, xf, V3.Up, p);
+        var torqueLocal = M.Conjugate(xf.rot * mass.Frame.rot) * M.Cross(V3.Right, V3.Up);
+        Near.Eq(applied.Angular, mass.InvInertia * torqueLocal, 1e-5f);
+        Near.Eq(applied.Linear, V3.Up, 1e-6f);
+    }
 }
