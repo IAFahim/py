@@ -131,7 +131,7 @@ namespace Py
                 Leaves = dyn.Leaves.Ptr,
                 StaticNodes = StaticTree.Wide.Ptr,
                 StaticItems = StaticTree.Items.Ptr,
-                Next = &s->TaskNext,
+                Next = &s->TaskNext.Value,
                 Grow = s->Pairs.Grow,
                 NodeCount = nodes,
                 StaticCount = StaticTree.Wide.Length,
@@ -145,7 +145,7 @@ namespace Py
             dyn.PairTaskScratch.Reserve(capacity);
             s->Tree.Tasks = dyn.PairTasks.Ptr;
             s->Tree.TaskCount = TreePairs.Plan(s->Tree, dyn.PairTasks.Ptr, dyn.PairTaskScratch.Ptr, capacity, target);
-            s->TaskNext = 0;
+            s->TaskNext.Value = 0;
             s->Count = Bodies.Length;
             StepPool.Phase(s, StepPhase.TreePairs);
         }

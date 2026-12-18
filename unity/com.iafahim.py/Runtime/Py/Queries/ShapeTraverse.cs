@@ -287,7 +287,7 @@ namespace Py
             }
         }
 
-        internal static bool HeightfieldClear(in ShapeStore store, in Shape s, in Shape cast, in Pose start, V3 translation, in Pose pose, float maxFraction)
+        internal static bool HeightfieldClear(in ShapeStore store, in Shape s, in Shape cast, in Pose start, in V3 translation, in Pose pose, float maxFraction)
         {
             var scale = s.A;
             if (!(maxFraction >= 0f && maxFraction <= 1e30f) || !(scale.x > 0f) || !(scale.z > 0f)) return false;

@@ -7,7 +7,7 @@ namespace Py
     {
         public StepShared* Shared;
         public IntPtr SharedRaw;
-        public Buf<WorkerScratch> Workers;
+        public AlignedBuf<WorkerScratch> Workers;
         public Buf<SolverBody> SolverBodies;
         public Buf<int> SolverMap;
         public Buf<Aabb> Swept;

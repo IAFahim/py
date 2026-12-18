@@ -150,6 +150,13 @@ namespace Py
             count = 0;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal void Limit(float maxFraction)
+        {
+            max = maxFraction;
+            count = 0;
+        }
+
         public readonly bool EarlyOutOnFirstHit => false;
         public readonly float MaxFraction => max;
         public readonly int Count => count;

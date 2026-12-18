@@ -14,10 +14,10 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Module | Types | Methods | Kernels | Wrappers | Benchmarked | Missing | Alloc yes | Alloc no | Alloc measured | Alloc unknown | SIMD |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Py | 41 | 304 | 199 | 34 | 304 | 0 | 226 | 0 | 77 | 1 | 104 |
+| Py | 41 | 304 | 199 | 34 | 304 | 0 | 223 | 0 | 80 | 1 | 104 |
 | Py.Character | 25 | 167 | 88 | 22 | 167 | 0 | 63 | 0 | 104 | 0 | 31 |
 | Py.Vehicles | 15 | 52 | 37 | 9 | 52 | 0 | 52 | 0 | 0 | 0 | 6 |
-| all | 81 | 523 | 324 | 65 | 523 | 0 | 341 | 0 | 181 | 1 | 141 |
+| all | 81 | 523 | 324 | 65 | 523 | 0 | 338 | 0 | 184 | 1 | 141 |
 
 ## Py
 
@@ -136,7 +136,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `Contacts.Set(ref Manifold, int, in ContactPoint)` | kernel | Py.Micro: GeometryBench.ContactsGetSet | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `Contacts.ConvexPair(in ShapeStore, in Shape, in Pose, in Shape, in Pose, float, out Manifold)` | kernel | Py.Micro: QueryBench.ConvexPairPoses | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via M.Max |
 | `Contacts.ConvexPair(in ShapeStore, in Shape, in Convex, in Shape, in Convex, float, out Manifold)` | kernel | Py.Micro: QueryBench.ConvexPairConvex | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via M.Max |
-| `Contacts.Face(in ShapeStore, in Shape, in Convex, V3, V3*, out V3, out int)` | kernel | Py.Micro: QueryBench.FaceBox; Py.Micro: QueryBench.FaceHull | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
+| `Contacts.Face(in ShapeStore, in Shape, in Convex, in V3, V3*, out V3, out int)` | kernel | Py.Micro: QueryBench.FaceBox; Py.Micro: QueryBench.FaceHull | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 
 ### Convex (`src/Py/Queries/Convex.cs`)
 
@@ -167,15 +167,15 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `Gjk.SphereCapsule(V3, float, V3, V3, float)` | kernel | Py.Micro: QueryBench.SphereCapsule | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `Gjk.CapsuleCapsule(V3, V3, float, V3, V3, float)` | kernel | Py.Micro: QueryBench.CapsuleCapsule | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `Gjk.SphereTriangle(V3, float, V3, V3, V3, float, out ConvexDistance)` | kernel | Py.Micro: QueryBench.SphereTriangle | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
-| `Gjk.CapsuleTriangle(V3, V3, float, V3, V3, V3, float, out ConvexDistance)` | kernel | Py.Micro: QueryBench.CapsuleTriangle | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via M.Max |
-| `Gjk.SphereBox(V3, float, in Convex)` | kernel | Py.Micro: QueryBench.SphereBox | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
-| `Gjk.CapsuleBox(V3, V3, float, in Convex)` | kernel | Py.Micro: QueryBench.CapsuleBox | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via M.Max |
+| `Gjk.CapsuleTriangle(in V3, in V3, float, in V3, in V3, in V3, float, out ConvexDistance)` | kernel | Py.Micro: QueryBench.CapsuleTriangle | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via M.Max |
+| `Gjk.SphereBox(in V3, float, in Convex)` | kernel | Py.Micro: QueryBench.SphereBox | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
+| `Gjk.CapsuleBox(in V3, in V3, float, in Convex)` | kernel | Py.Micro: QueryBench.CapsuleBox | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via M.Max |
 | `Gjk.ClosestOnSegment(V3, V3, V3)` | kernel | Py.Micro: QueryBench.ClosestOnSegment | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
-| `Gjk.SegmentSegment(V3, V3, V3, V3, out float, out float, out V3, out V3)` | kernel | Py.Micro: QueryBench.SegmentSegment | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
+| `Gjk.SegmentSegment(in V3, in V3, in V3, in V3, out float, out float, out V3, out V3)` | kernel | Py.Micro: QueryBench.SegmentSegment | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `Gjk.ClosestOnTriangle(V3, V3, V3, V3)` | kernel | Py.Micro: QueryBench.ClosestOnTriangle | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
-| `Gjk.Distance(in Convex, in Convex)` | kernel | Py.Bench: Program.CapsuleDistance; Py.Bench: Program.SphereSphere | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via M.Min |
-| `Gjk.GjkDistance(in Convex, in Convex)` | kernel | Py.Bench: Program.CapsuleDistance | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via M.Min |
-| `Gjk.CoreDistance(in Convex, in Convex)` | kernel | Py.Micro: QueryBench.CoreDistanceBoxHull; Py.Micro: QueryBench.CoreDistanceSphereHull | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via M.Min |
+| `Gjk.Distance(in Convex, in Convex)` | kernel | Py.Bench: Program.CapsuleDistance; Py.Bench: Program.SphereSphere | measured | via M.Min |
+| `Gjk.GjkDistance(in Convex, in Convex)` | kernel | Py.Bench: Program.CapsuleDistance | measured | via M.Min |
+| `Gjk.CoreDistance(in Convex, in Convex)` | kernel | Py.Micro: QueryBench.CoreDistanceBoxHull; Py.Micro: QueryBench.CoreDistanceSphereHull | measured | via M.Min |
 
 ### IBodyCollector (`src/Py/Queries/Queries.cs`)
 
@@ -304,15 +304,15 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `Narrow.CastConvex(in Convex, V3, in Convex, float, out float, out V3, out V3)` | kernel | Py.Micro: QueryBench.CastConvexSphereBox; Py.Micro: QueryBench.CastConvexCapsuleBox; +1 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | via M.Min |
-| `Narrow.RayConvex(V3, V3, in Convex, float, out float, out V3)` | kernel | Py.Micro: QueryBench.RayConvexBox; Py.Micro: QueryBench.RayConvexHull | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | via M.Min |
+| `Narrow.CastConvex(in Convex, in V3, in Convex, float, out float, out V3, out V3)` | kernel | Py.Micro: QueryBench.CastConvexSphereBox; Py.Micro: QueryBench.CastConvexCapsuleBox; +1 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | via M.Min |
+| `Narrow.RayConvex(in V3, in V3, in Convex, float, out float, out V3)` | kernel | Py.Micro: QueryBench.RayConvexBox; Py.Micro: QueryBench.RayConvexHull | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | via M.Min |
 | `Narrow.RaySphere(V3, V3, V3, float, float, out float, out V3)` | kernel | Py.Micro: QueryBench.RaySphere | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | via M.Max |
 | `Narrow.RayCapsule(V3, V3, V3, V3, float, float, out float, out V3)` | kernel | Py.Micro: QueryBench.RayCapsule | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | via M.Max |
 | `Narrow.RayTriangle(V3, V3, V3, V3, V3, float, out float, out V3)` | kernel | Py.Micro: QueryBench.RayTriangle | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | no |
 | `Narrow.SnapFaceNormal(in ShapeStore, in Shape, in Convex, V3, ref V3)` | kernel | Py.Micro: NarrowBench.SnapFaceNormalBox; Py.Micro: NarrowBench.SnapFaceNormalHull | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | no |
-| `Narrow.RayShape(in ShapeStore, int, in Pose, V3, V3, float, out float, out V3, out int)` | kernel | Py.Bench: Program.RayMesh; Py.Bench: Program.HeightfieldLongRay | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | via M.Max |
-| `Narrow.CastSphereTriangle(V3, float, V3, V3, V3, V3, float, float, out float, out V3, out V3)` | kernel | Py.Micro: SphereTriangleBench.CastSphereTriangle | unknown | via M.Min |
-| `Narrow.CastShape(in ShapeStore, int, in Pose, V3, int, in Pose, float, out float, out V3, out V3, out int)` | kernel | Py.Micro: NarrowBench.CastSphereBox; Py.Micro: NarrowBench.CastBoxHull; +1 more | measured | via Wide.RayMask |
+| `Narrow.RayShape(in ShapeStore, int, in Pose, in V3, in V3, float, out float, out V3, out int)` | kernel | Py.Bench: Program.RayMesh; Py.Bench: Program.HeightfieldLongRay | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | via M.Max |
+| `Narrow.CastSphereTriangle(in V3, float, in V3, in V3, in V3, in V3, float, float, out float, out V3, out V3)` | kernel | Py.Micro: SphereTriangleBench.CastSphereTriangle | unknown | via M.Min |
+| `Narrow.CastShape(in ShapeStore, int, in Pose, in V3, int, in Pose, float, out float, out V3, out V3, out int)` | kernel | Py.Micro: NarrowBench.CastSphereBox; Py.Micro: NarrowBench.CastBoxHull; +1 more | measured | via Wide.RayMask |
 | `Narrow.DistanceShape(in ShapeStore, int, in Pose, int, in Pose, float, out float, out V3, out V3, out int)` | kernel | Py.Micro: NarrowBench.DistanceSphereBox; Py.Micro: NarrowBench.DistanceSphereHull; +2 more | measured | via M.Max |
 
 ### Pose (`src/Py/Mathematics/Q.cs`)

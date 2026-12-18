@@ -42,7 +42,7 @@ namespace Py
         }
     }
 
-    [StructLayout(LayoutKind.Sequential, Size = 192)]
+    [StructLayout(LayoutKind.Sequential, Size = 256)]
     public struct WorkerScratch : IDisposable
     {
         public Buf<ulong> Keys;
@@ -118,6 +118,12 @@ namespace Py
         public const int TreePairs = 30;
     }
 
+    [StructLayout(LayoutKind.Explicit, Size = 128)]
+    internal struct Line
+    {
+        [FieldOffset(64)] public int Value;
+    }
+
     public unsafe struct StepShared
     {
         public SpinBarrier Barrier;
@@ -132,7 +138,7 @@ namespace Py
         public PairJob Pairs;
         public TreePairJob Tree;
         public byte* Roles;
-        public int TaskNext;
+        internal Line TaskNext;
         public SweepJob Sweep;
         public GatherJob Gather;
         public SleepJob Sleep;
