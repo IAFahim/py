@@ -79,18 +79,22 @@ namespace Py.Vehicles
 
         public static VehicleBody Load(in Pose pose, in Motion motion)
         {
-            Q inertiaWorld = pose.rot * motion.CenterOfMass.rot;
-            return new VehicleBody
-            {
-                Position = pose.pos,
-                Rotation = pose.rot,
-                LinearVelocity = motion.Linear,
-                AngularVelocity = inertiaWorld * motion.Angular,
-                CenterOfMass = motion.CenterOfMass.pos,
-                InertiaRotation = motion.CenterOfMass.rot,
-                InverseInertia = motion.InvInertia,
-                InverseMass = motion.InvMass,
-            };
+            VehicleBody body = default;
+            body.LoadFrom(pose, motion);
+            return body;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal void LoadFrom(in Pose pose, in Motion motion)
+        {
+            Position = pose.pos;
+            Rotation = pose.rot;
+            LinearVelocity = motion.Linear;
+            AngularVelocity = (pose.rot * motion.CenterOfMass.rot) * motion.Angular;
+            CenterOfMass = motion.CenterOfMass.pos;
+            InertiaRotation = motion.CenterOfMass.rot;
+            InverseInertia = motion.InvInertia;
+            InverseMass = motion.InvMass;
         }
 
         public readonly void Store(ref Motion motion)
