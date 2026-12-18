@@ -119,6 +119,7 @@ namespace Py
         public const int TreePairs = 30;
         public const int RefitTree = 31;
         public const int RebuildTree = 32;
+        public const int DampMovedBounds = 33;
     }
 
     [StructLayout(LayoutKind.Explicit, Size = 128)]
@@ -202,6 +203,9 @@ namespace Py
                     break;
                 case StepPhase.MovedBounds:
                     ws.Moved = StepKernels.MovedBounds(s->Bodies, s->Shapes, s->Bounds, lo, hi);
+                    break;
+                case StepPhase.DampMovedBounds:
+                    ws.Moved = StepKernels.DampMovedBounds(s->Bodies, s->Motions, s->Shapes, s->Bounds, s->H, lo, hi);
                     break;
                 case StepPhase.Bounds:
                     Broadphase.DynamicBounds(s->Bodies, s->Shapes, s->Bounds, lo, hi);

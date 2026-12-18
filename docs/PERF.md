@@ -839,3 +839,26 @@ Store phase only, timed inside real 4-core frames, alternating serial and worker
 The old `Store` took 2.1 ms at 50k in the one-core split; about 0.65 ms of that was the spec read alone. On one core the whole frame is unchanged, because `World.Step` then loads the body lines that `Store` used to load. Whole 4-core frames, alternating old `Store` and the new path on one fleet, 150 frames each (median, two runs): 1k 7.19 / 4.67 ms against 7.19 / 4.38 ms, 10k 11.2 / 12.0 ms against 11.7 / 12.3 ms, 50k 58.4 / 62.9 ms against 55.8 / 60.4 ms. The VM's noise is larger than the 1k and 10k differences; at 50k the median drops by about 2.5 ms. In cache (1024 cars, method bench, `DOTNET_TieredCompilation=0`) `Store` is 12.6 ns per car, `StoreMotions` 9.0 ns and `Wake` 0.7 ns. With tiered compilation the method bench reads `Wake` at about 10 ns, because it stays on its first-tier code for that run; the frame bench does not show this.
 
 Digests at 10k are identical to main for default, `--round`, `--solver`, `--solver --round`, `--parallel`, `--parked`, `--substeps 12`, `--solver --parallel` and `--solver --parallel --parked`; `--verify` is unchanged; goldens are identical at w1 and w4 (the golden scenes still call `Store`). A new test runs `StoreMotions` over two ranges in reverse order plus `Wake` against `Store` every frame, bit for bit, with resting, waking and disabled cars.
+
+# Step start in the parallel bounds pass (`core/apply-external`)
+
+## What changed
+
+`World.Step` started with `ApplyExternal` on the main thread: the pushes, `WakeForced`, `ApplyForces`, then a damping loop over every body. `WakeForced` and the damping loop each walked all 80-byte `Body` records, and `perf annotate` put 97% of `WakeForced`'s samples on the load of the sleeping flag. Right after it, the `MovedBounds` phase walked the same records again on the workers. At 50k cars `ApplyExternal` was about 0.9% of one-core samples, all of it serial.
+
+- Damping now runs inside the bounds phase (`StepPhase.DampMovedBounds`, `StepKernels.DampMovedBounds`), per body, just before that body's bounds. Nothing between the two reads velocities (the bounds use only the pose), each body is damped with the same expressions and the same filter as before, and no body depends on another, so the bits are the same at any worker count.
+- `WakeForced` first scans the six force and torque columns (24 bytes a body, 8 or 4 bodies a step with `Vector256` or `Vector128`, a scalar loop otherwise) with `WorldKernels.NextForced`, and reads a body's flags only where a force is not ±0. It wakes the same bodies in the same order.
+
+## Results
+
+Time from the start of `ApplyExternal` to the end of the bounds phase, paired in one process (old and new code alternating every 2 frames), median, `--world --solver`, two runs:
+
+| cars | 1 core old → new | 4 cores old → new |
+|---|---|---|
+| 1k | 0.045 → 0.029 ms | 0.17 → 0.16 ms |
+| 10k | 0.37 → 0.26 ms | 0.36 → 0.27 ms |
+| 50k | 2.3 → 1.6 ms | 1.9 → 0.72 ms |
+
+At 1k on 4 cores the phase barrier dominates. Whole frames are 60 to 180 ms at 50k on this VM, so the 0.7 to 1.2 ms saved is inside frame noise. One-core samples at 50k: `ApplyExternal` + `WakeForced` + `ApplyForces` go from about 1750 to 130; the bounds pass grows from about 1230 to 1630. `StepKernelBench.NextForced` scans 4096 bodies in 1.2 us.
+
+Digests at 10k are identical to main for all nine flag sets, `--verify` is unchanged, the 50k pile digest is the same at 1 and 4 workers, and goldens are identical at w1 and w4. A new test checks `NextForced` against the scalar rule for every start and length up to 70, with ±0, NaN, infinities and denormals in the columns.
