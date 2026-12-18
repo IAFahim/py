@@ -126,6 +126,31 @@ Vehicles run on it: `UnityWheelGround : IWheelGround` (the `WorldGround` logic o
 
 Characters: every environment query `CharacterQueries` makes is on `IQueries` now (`CastShape`, `Distance` and `CastRay` into `AllCollector`s over the context buffers, `OverlapAabb` into a `BodyListCollector` for the region gather), plus two body facts the Unity backend also answers (`IsDynamic`, `BodyBounds`; py reads them from `World.Bodies` and `World.Bounds`). `QuerySurfaceTests.CharacterStyleQueriesRunOnBothBackends` runs those exact call shapes on a py `World` and on `UnityPhysicsQueries`. The controller itself still calls `s.World->...`: switching it means `CharacterQueries` taking `Q : struct, IQueries` and reading body facts through the backend, which changes `src/Py.Character` and is left to the character thread. Body ids differ between the two worlds (a hit's `Body` is a Unity rigid body index), so a character that keeps its own body in a py `World` while querying Unity colliders must not use py `BodyMath` on Unity hit ids.
 
+## Authoring, bootstrap and the Playground sample (`PY_ENTITIES`)
+
+A designer builds a py scene without code: assets hold the numbers, authoring components on GameObjects in a SubScene reference them, bakers turn them into components, and four systems in `FixedStepSimulationSystemGroup` create and step everything before `PyStepSystem`.
+
+| Asset (Create > py > ...) | Authoring component (Add Component > py > ...) | Baked components | System that reads them |
+|---|---|---|---|
+| `PyWorldAsset`: gravity, capacity, solver passes, substeps | `PyWorldAuthoring` | `PyWorldSettings` | `PyWorldBootstrapSystem` creates the `PyWorld` on an entity of its own the first time settings are loaded, applies changed settings (after completing the step's jobs), sets `World.FixedDelta` to the group's delta, and disposes the world in `OnDestroy`. It leaves alone a `PyWorld` it did not make, and it does nothing while two `PyWorldSettings` are loaded (it logs that once). |
+| `PyBodyAsset`: static, dynamic or kinematic; box, sphere or capsule at scale 1; mass, friction, restitution, layers | `PyBodyAuthoring` (shape scaled by the object's scale) | `PyBodyDefinition` | `PyBodySpawnSystem` adds the shape and body, then `PyBody`, `PyBodyCleanup` (and `PyDriven` for kinematic). A destroyed entity leaves `PyBodyCleanup`, and the system removes its body. Equal materials share one slot. |
+| `PyCharacterAsset`: capsule, mass, ground and air speeds, jump, own gravity, slope, snapping, steps, layers | `PyCharacterAuthoring` (at the feet) | `PyCharacterDefinition`, `PyCharacterControl`, `PyCharacterInput`, `PyCharacterState` | `PyCharacterSystem` adds the character (a kinematic `Character` body), copies `PyCharacterInput` in, runs py's `BasicRules` per character with that character's control values, writes `PyCharacterState` back and clears `Jump`. |
+| `PyVehicleAsset`: chassis, wheels, suspension, tyres, engine curve, gears, steering, brakes, aero | `PyVehicleAuthoring` | `PyVehicleDefinition`, `PyWheel` and `PyVehicleTable` buffers, `PyVehicleInput`, `PyVehicleState` | `PyVehicleSystem` adds the chassis, gathers every vehicle into packed arrays, runs `VehicleWorld.Step`, stores motions, wakes, applies wheel reactions, and scatters vehicle and wheel state back. |
+
+- Every asset's defaults are py's own: `PyCharacterAsset` reads `CharacterProperties.Default`, `BasicControlParams.Default`, `StepParams.Default` and `DefaultRules`, `PyVehicleAsset` reads `VehiclePresets.Car`, `WriteCarWheels` and `WriteCarTable`, `PyWorldAsset` matches `World.Create`. `SetupTests` checks each against the library, and that a car stepped through `PyVehicleHost` gives the same world digest every tick as the same car stepped with `VehicleWorld` directly.
+- Game code drives characters and vehicles by writing `PyCharacterInput` and `PyVehicleInput` (a player, an AI or a test are interchangeable). `Jump` is a request: it stays set until a fixed tick uses it.
+- The character and vehicle systems run on the main thread and are not Burst-compiled: they complete the previous step's jobs (`CompleteDependencyBeforeRW<LocalTransform>`) and call py directly. Their state (`PyCharacterHost`, `PyVehicleHost`) belongs to the system and is freed in `OnDestroy`.
+- Not covered yet: moving platforms for characters (`CharacterSystem.AddPlatform` is not called for kinematic bodies), wheel shapes other than rays, and meshes, hulls or compounds as body shapes.
+- Bakers live in `Editor/Bakers` (`Py.Unity.Bakers`, Editor only); assets and authoring in `Runtime/Py.Unity.Authoring`. Both compile only with Entities. The .NET check compiles them, and the sample, against the stubs in `tests/Py.Unity.Check`.
+
+The **Playground** sample (`Samples~/Playground`, import it from the Package Manager) has a builder: menu **py Playground > Build Scene** makes the scene, a SubScene with ground, ramp, crates, balls, a character and a car, and, on the first build only, the assets in `Settings/` (World, Ground, Crate, Ball, Player, Car, Controls, materials). **Rebuild Scene…** asks before replacing the two scenes and keeps `Settings/`. Its `PlaygroundInputSystem` reads `InputActionReference`s from `Settings/Controls.inputactions` and writes the two input components. It needs Entities, Entities Graphics, the Input System and URP. Its README lists what to change where.
+
+Unity checks for this part:
+
+1. Import the Playground sample, run **py Playground > Build Scene**, and press Play: crates and balls fall and rest, WASD and Space move and jump the character, the arrow keys and Right Shift drive the car. The Console shows no errors or warnings from `com.iafahim.py` or the sample.
+2. Change a number in each asset (crate mass, character jump speed, car engine torque, world gravity) and see the behaviour change; clear the Body on one crate and see the baker's error naming the missing asset.
+3. Run `PySetupSystemsTests` in PlayMode (`Py.Unity.Tests`): the five systems step bodies, a character and a car in a hand-made world and remove all three bodies when their entities are destroyed.
+
 ## Burst
 
 What is known:

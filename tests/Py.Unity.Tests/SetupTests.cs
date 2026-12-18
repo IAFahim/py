@@ -1,0 +1,301 @@
+using System.Reflection;
+using Py.Character;
+using Py.Vehicles;
+using Unity.Mathematics;
+using Xunit;
+using UQuaternion = UnityEngine.Quaternion;
+using UVector3 = UnityEngine.Vector3;
+
+namespace Py.Unity.Tests;
+
+public unsafe class SetupTests : IDisposable
+{
+    const float Dt = 1f / 60f;
+    World w;
+
+    public SetupTests()
+    {
+        w = World.Create(64);
+        w.FixedDelta = Dt;
+        var ground = UnityEngine.ScriptableObject.CreateInstance<PyBodyAsset>();
+        ground.Mode = PyBodyMode.Static;
+        PyBodies.Add(ref w, Defined(ground, new UVector3(0f, -0.5f, 0f), new UVector3(80f, 1f, 80f)), Defined(ground, new UVector3(0f, -0.5f, 0f), new UVector3(80f, 1f, 80f)).Pose);
+    }
+
+    public void Dispose() => w.Dispose();
+
+    static PyBodyDefinition Defined(PyBodyAsset asset, UVector3 position, UVector3 scale) => asset.ToDefinition(position, UQuaternion.identity, scale);
+
+    int Add(PyBodyAsset asset, UVector3 position) => PyBodies.Add(ref w, Defined(asset, position, UVector3.one), Defined(asset, position, UVector3.one).Pose);
+
+    void Run(int ticks)
+    {
+        for (int i = 0; i < ticks; i++) w.Step();
+    }
+
+    [Fact]
+    public void WorldAssetDefaultsAreTheWorldsOwn()
+    {
+        var settings = UnityEngine.ScriptableObject.CreateInstance<PyWorldAsset>().ToSettings();
+        var fresh = World.Create();
+        try
+        {
+            Assert.Equal(fresh.Gravity, settings.Gravity);
+            Assert.Equal(fresh.SolverIterations, settings.SolverIterations);
+            Assert.Equal(fresh.Substeps, settings.Substeps);
+            Assert.Equal(1024, settings.Capacity);
+            Assert.True(PyWorldSetup.Differs(w, settings, Dt * 2f));
+            PyWorldSetup.Apply(ref w, settings, Dt * 2f);
+            Assert.False(PyWorldSetup.Differs(w, settings, Dt * 2f));
+            Assert.Equal(Dt * 2f, w.FixedDelta);
+        }
+        finally
+        {
+            fresh.Dispose();
+        }
+    }
+
+    [Fact]
+    public void BoxSphereAndCapsuleFallAndRest()
+    {
+        var box = UnityEngine.ScriptableObject.CreateInstance<PyBodyAsset>();
+        var sphere = UnityEngine.ScriptableObject.CreateInstance<PyBodyAsset>();
+        sphere.Shape = PyShapeKind.Sphere;
+        var capsule = UnityEngine.ScriptableObject.CreateInstance<PyBodyAsset>();
+        capsule.Shape = PyShapeKind.Capsule;
+        int a = Add(box, new UVector3(-4f, 3f, 0f));
+        int b = Add(sphere, new UVector3(0f, 3f, 0f));
+        int c = Add(capsule, new UVector3(4f, 3f, 0f));
+        Run(240);
+        Assert.Equal(0.5f, w.BodyRef(a).Pose.pos.y, 0.02f);
+        Assert.Equal(0.5f, w.BodyRef(b).Pose.pos.y, 0.02f);
+        Assert.InRange(w.BodyRef(c).Pose.pos.y, 0.45f, 1.05f);
+        Assert.Equal(-4f, w.BodyRef(a).Pose.pos.x, 0.02f);
+    }
+
+    [Fact]
+    public void ScaleStretchesTheShape()
+    {
+        var asset = UnityEngine.ScriptableObject.CreateInstance<PyBodyAsset>();
+        asset.Center = new UVector3(0f, 1f, 0f);
+        var box = Defined(asset, default, new UVector3(2f, -1f, 3f));
+        Assert.Equal(new V3(1f, 0.5f, 1.5f), box.Size);
+        Assert.Equal(new V3(0f, 1f, 0f), box.Center);
+        asset.Shape = PyShapeKind.Sphere;
+        Assert.Equal(1.5f, Defined(asset, default, new UVector3(1f, 3f, 2f)).Size.x);
+        asset.Shape = PyShapeKind.Capsule;
+        var capsule = Defined(asset, default, new UVector3(0.5f, 2f, 0.5f));
+        Assert.Equal(0.25f, capsule.Size.x);
+        Assert.Equal(1.75f, capsule.Size.y);
+        Assert.Equal(0f, Defined(asset, default, new UVector3(4f, 1f, 1f)).Size.y);
+    }
+
+    [Fact]
+    public void ModesLayersAndMaterialsReachTheWorld()
+    {
+        var crate = UnityEngine.ScriptableObject.CreateInstance<PyBodyAsset>();
+        crate.Friction = 0.9f;
+        crate.BelongsTo = 2;
+        crate.CollidesWith = 6;
+        int a = Add(crate, new UVector3(0f, 5f, 0f));
+        int b = Add(crate, new UVector3(3f, 5f, 0f));
+        Assert.Equal(w.BodyRef(a).Material, w.BodyRef(b).Material);
+        Assert.Equal(0.9f, w.Materials[w.BodyRef(a).Material].Friction);
+        Assert.Equal(new Filter(2u, 6u), w.BodyRef(a).Filter);
+        crate.Friction = 0.1f;
+        int c = Add(crate, new UVector3(6f, 5f, 0f));
+        Assert.NotEqual(w.BodyRef(a).Material, w.BodyRef(c).Material);
+        crate.Mode = PyBodyMode.Kinematic;
+        int k = Add(crate, new UVector3(9f, 5f, 0f));
+        Assert.True((w.BodyRef(k).Flags & BodyFlags.Kinematic) != 0);
+        crate.Mode = PyBodyMode.Static;
+        int s = Add(crate, new UVector3(12f, 5f, 0f));
+        Assert.False(w.BodyRef(s).IsDynamic);
+        Assert.True(w.BodyRef(a).IsDynamic);
+        Run(10);
+        Assert.Equal(5f, w.BodyRef(k).Pose.pos.y);
+        Assert.True(w.BodyRef(a).Pose.pos.y < 5f);
+    }
+
+    [Fact]
+    public void CharacterAssetDefaultsAreTheLibrarysOwn()
+    {
+        var asset = UnityEngine.ScriptableObject.CreateInstance<PyCharacterAsset>();
+        var definition = asset.ToDefinition();
+        var control = asset.ToControl();
+        var expected = CharacterProperties.Default;
+        Assert.Equal(expected.MaxGroundedSlopeDotProduct, definition.Properties.MaxGroundedSlopeDotProduct, 1e-6f);
+        definition.Properties.MaxGroundedSlopeDotProduct = expected.MaxGroundedSlopeDotProduct;
+        AssertFieldsEqual(expected, definition.Properties);
+        AssertFieldsEqual(BasicControlParams.Default, control.Control);
+        AssertFieldsEqual(StepParams.Default, control.Steps);
+        Assert.Equal(DefaultRules.Create().GravityVector, control.Gravity);
+        Assert.Equal(Filter.Default, definition.Filter);
+    }
+
+    [Fact]
+    public void CharacterWalksJumpsAndLeaves()
+    {
+        var asset = UnityEngine.ScriptableObject.CreateInstance<PyCharacterAsset>();
+        var host = PyCharacterHost.Create();
+        try
+        {
+            int body = host.Add(ref w, asset.ToDefinition(), new Pose(Q.Identity, new V3(0f, 0.05f, 0f)));
+            Assert.Equal(1, host.Count);
+            Assert.True((w.BodyRef(body).Flags & BodyFlags.Character) != 0);
+            var control = asset.ToControl();
+            void Tick(float3 move, bool jump)
+            {
+                host.BeginInputs();
+                host.SetInput(body, new PyCharacterInput { Move = move, Jump = jump }, control);
+                host.Tick(ref w, Dt);
+                w.Step();
+            }
+            for (int i = 0; i < 30; i++) Tick(default, false);
+            Assert.True(host.StateOf(body).IsGrounded);
+            Assert.Equal(0f, w.BodyRef(body).Pose.pos.y, 0.05f);
+            for (int i = 0; i < 60; i++) Tick(new float3(1f, 0f, 0f), false);
+            Assert.InRange(w.BodyRef(body).Pose.pos.x, 5f, 10.5f);
+            Assert.Equal(asset.GroundMaxSpeed, host.StateOf(body).Velocity.x, 0.5f);
+            Tick(default, true);
+            for (int i = 0; i < 10; i++) Tick(default, false);
+            Assert.True(w.BodyRef(body).Pose.pos.y > 0.5f);
+            Assert.False(host.StateOf(body).IsGrounded);
+            host.Remove(ref w, body);
+            Assert.Equal(0, host.Count);
+            Assert.False(w.BodyRef(body).IsAlive);
+        }
+        finally
+        {
+            host.Dispose();
+        }
+    }
+
+    [Fact]
+    public void VehicleAssetDefaultsAreThePresetCar()
+    {
+        var asset = UnityEngine.ScriptableObject.CreateInstance<PyVehicleAsset>();
+        var definition = asset.ToDefinition();
+        AssertFieldsEqual(VehiclePresets.Car(0, 0), definition.Spec);
+        Assert.Equal(VehiclePresets.CarSize * 0.5f, definition.HalfExtents);
+        Assert.Equal(VehiclePresets.CarCenterOfMass, definition.CenterOfMass);
+        Assert.Equal(VehiclePresets.CarMass, definition.Mass);
+        var wheels = new WheelSpec[VehiclePresets.CarWheelCount];
+        VehiclePresets.WriteCarWheels(wheels, 0, true, false);
+        for (int i = 0; i < wheels.Length; i++)
+        {
+            var wheel = asset.ToWheel(i);
+            Assert.Equal(wheels[i].MaxSteerAngle, wheel.MaxSteerAngle, 1e-6f);
+            wheel.MaxSteerAngle = wheels[i].MaxSteerAngle;
+            AssertFieldsEqual(wheels[i], wheel);
+        }
+        var table = new float[VehiclePresets.CarTableLength];
+        VehiclePresets.WriteCarTable(table, 0);
+        Assert.Equal(VehiclePresets.CarTableLength - 1, asset.TableLength);
+        for (int i = 0; i < asset.TableLength; i++) Assert.Equal(table[i], asset.TableValue(i));
+    }
+
+    [Fact]
+    public void VehicleHostDrivesBitForBitLikeTheDirectStep()
+    {
+        var asset = UnityEngine.ScriptableObject.CreateInstance<PyVehicleAsset>();
+        var definition = asset.ToDefinition();
+        var wheels = new PyWheel[asset.Wheels.Length];
+        for (int i = 0; i < wheels.Length; i++) wheels[i] = new PyWheel { Spec = asset.ToWheel(i) };
+        var table = new float[asset.TableLength];
+        for (int i = 0; i < table.Length; i++) table[i] = asset.TableValue(i);
+        var start = new Pose(Q.Identity, new V3(0f, 0.75f, 0f));
+
+        var direct = World.Create(64);
+        direct.FixedDelta = Dt;
+        var ground = UnityEngine.ScriptableObject.CreateInstance<PyBodyAsset>();
+        ground.Mode = PyBodyMode.Static;
+        var slab = Defined(ground, new UVector3(0f, -0.5f, 0f), new UVector3(80f, 1f, 80f));
+        PyBodies.Add(ref direct, slab, slab.Pose);
+        int directBody = PyVehicleHost.AddChassis(ref direct, definition, start);
+        var bodies = new[] { directBody };
+        var chassis = new VehicleBody[1];
+        var specs = new[] { definition.Spec };
+        var states = new VehicleState[1];
+        var inputs = new[] { new VehicleInput { Throttle = 1f, Steering = 0.3f } };
+        var wheelStates = new WheelState[wheels.Length];
+        var wheelSpecs = new WheelSpec[wheels.Length];
+        for (int i = 0; i < wheels.Length; i++) wheelSpecs[i] = wheels[i].Spec;
+        var contacts = new WheelContact[wheels.Length];
+        var telemetry = new VehicleTelemetry[1];
+
+        int hostBody = PyVehicleHost.AddChassis(ref w, definition, start);
+        var host = PyVehicleHost.Create();
+        var state = new PyVehicleState();
+        var input = new PyVehicleInput { Throttle = 1f, Steering = 0.3f };
+        try
+        {
+            Assert.Equal(directBody, hostBody);
+            for (int t = 0; t < 180; t++)
+            {
+                direct.UpdateBroadphase();
+                VehicleWorld.Step(in direct, bodies, chassis, specs, states, inputs, wheelStates, wheelSpecs, contacts, telemetry, table, Dt, 0, 1);
+                VehicleWorld.StoreMotions(in direct, bodies, chassis, telemetry, 0, 1);
+                VehicleWorld.Wake(ref direct, bodies, telemetry);
+                VehicleWorld.ApplyReactions(ref direct, specs, telemetry, contacts);
+                direct.Step();
+
+                host.Clear();
+                fixed (PyWheel* wp = wheels)
+                fixed (float* tp = table)
+                {
+                    host.Gather(hostBody, definition.Spec, state, input, wp, wheels.Length, tp, table.Length);
+                    host.Step(ref w, Dt);
+                    host.Scatter(0, ref state, wp);
+                }
+                w.Step();
+                Assert.Equal(direct.Digest(1), w.Digest(1));
+            }
+            Assert.True(w.BodyRef(hostBody).Pose.pos.z > 5f);
+            Assert.True(state.State.Gear > 0);
+            Assert.Equal(states[0].EngineAngularVelocity, state.State.EngineAngularVelocity);
+            for (int i = 0; i < wheels.Length; i++) Assert.Equal(wheelStates[i].SuspensionLength, wheels[i].State.SuspensionLength);
+        }
+        finally
+        {
+            host.Dispose();
+            direct.Dispose();
+        }
+    }
+
+    [Fact]
+    public void VehicleHostPlacesEachVehiclesWheelsAndTable()
+    {
+        var host = PyVehicleHost.Create();
+        try
+        {
+            var wheels = new PyWheel[3];
+            var table = new float[] { 1f, 2f, 3f, 4f };
+            var spec = new VehicleSpec { TorqueCurveStart = 0, ForwardGearStart = 2, ReverseGearStart = 3 };
+            fixed (PyWheel* wp = wheels)
+            fixed (float* tp = table)
+            {
+                Assert.Equal(0, host.Gather(7, spec, default, default, wp, 3, tp, 4));
+                Assert.Equal(1, host.Gather(9, spec, default, default, wp, 2, tp, 4));
+            }
+            Assert.Equal(2, host.Count);
+            Assert.Equal(3, host.Specs[1].FirstWheel);
+            Assert.Equal(2, host.Specs[1].WheelCount);
+            Assert.Equal(4, host.Specs[1].TorqueCurveStart);
+            Assert.Equal(6, host.Specs[1].ForwardGearStart);
+            Assert.Equal(7, host.Specs[1].ReverseGearStart);
+            Assert.Equal(5, host.WheelSpecs.Length);
+            Assert.Equal(8, host.Table.Length);
+        }
+        finally
+        {
+            host.Dispose();
+        }
+    }
+
+    static void AssertFieldsEqual<T>(T expected, T actual) where T : struct
+    {
+        foreach (var f in typeof(T).GetFields(BindingFlags.Public | BindingFlags.Instance))
+            Assert.True(Equals(f.GetValue(expected), f.GetValue(actual)), $"{typeof(T).Name}.{f.Name}: expected {f.GetValue(expected)}, got {f.GetValue(actual)}");
+    }
+}

@@ -26,7 +26,7 @@ public class SyncTests
     public void EveryAssetHasAStableMeta()
     {
         string pkg = Repo.Package;
-        var entries = Directory.EnumerateFileSystemEntries(pkg, "*", SearchOption.AllDirectories).Where(p => !p.EndsWith(".meta")).ToArray();
+        var entries = Directory.EnumerateFileSystemEntries(pkg, "*", SearchOption.AllDirectories).Where(p => !p.EndsWith(".meta") && Repo.Rel(pkg, p) != "Samples~").ToArray();
         var guids = new HashSet<string>();
         foreach (var e in entries)
         {
