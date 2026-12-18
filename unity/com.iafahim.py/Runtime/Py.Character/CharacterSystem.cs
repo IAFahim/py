@@ -183,12 +183,22 @@ namespace Py.Character
         {
             fixed (World* w = &world)
             fixed (CharacterSystem* self = &this)
+            {
+                var env = new PyCharacterWorld(w, self);
+                UpdateRange(ref world, ref rules, ref env, ref ctx, start, end, dt);
+            }
+        }
+
+        public void UpdateRange<R, W>(ref World world, ref R rules, ref W env, ref CharacterContext ctx, int start, int end, float dt) where R : struct, ICharacterRules where W : struct, ICharacterWorld
+        {
+            fixed (World* w = &world)
+            fixed (CharacterSystem* self = &this)
             fixed (CharacterContext* c = &ctx)
             {
                 for (int i = start; i < end; i++)
                 {
                     var s = StepFor(w, self, c, i, dt);
-                    CharacterUpdate.UpdateCharacter(ref rules, ref s);
+                    CharacterUpdate.UpdateCharacter(ref rules, ref env, ref s);
                 }
             }
         }

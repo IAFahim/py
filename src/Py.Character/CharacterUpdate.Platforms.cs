@@ -2,11 +2,11 @@ namespace Py.Character
 {
     public static unsafe partial class CharacterUpdate
     {
-        public static void ParentMovement<R>(ref R rules, ref CharacterStep s, bool constrainRotationToGroundingUp) where R : struct, ICharacterRules
+        public static void ParentMovement<R, W>(ref R rules, ref W world, ref CharacterStep s, bool constrainRotationToGroundingUp) where R : struct, ICharacterRules where W : struct, ICharacterWorld
         {
             ref var b = ref *s.State;
             ref var sys = ref *s.System;
-            if (b.Parent >= 0 && !sys.HasTrackedTransform(*s.World, b.Parent)) b.Parent = CharacterConstants.None;
+            if (b.Parent >= 0 && !IsTracked(ref world, sys, b.Parent)) b.Parent = CharacterConstants.None;
             if (b.PreviousParent < 0) b.ParentVelocity = default;
             if (b.Parent < 0) return;
 
@@ -29,8 +29,8 @@ namespace Py.Character
             {
                 float len = M.Length(disp);
                 var dir = disp / len;
-                CharacterQueries.CastAll(ref s, b.Pose, dir, len);
-                if (CharacterQueries.FilterForMove(ref rules, ref s, dir, b.Parent, false, out var closest, out _))
+                CharacterQueries.CastAll(ref world, ref s, b.Pose, dir, len);
+                if (CharacterQueries.FilterForMove(ref rules, ref world, ref s, dir, b.Parent, false, out var closest, out _))
                     b.Pose.pos += dir * (len * closest.Fraction);
                 else
                     b.Pose.pos += disp;
@@ -39,14 +39,14 @@ namespace Py.Character
                 b.Pose.pos = targetPos;
         }
 
-        public static void MovingPlatformDetection(ref CharacterStep s)
+        public static void MovingPlatformDetection<W>(ref W world, ref CharacterStep s) where W : struct, ICharacterWorld
         {
             ref var b = ref *s.State;
             ref var sys = ref *s.System;
-            if (b.IsGrounded && b.GroundHit.Body >= 0 && sys.HasTrackedTransform(*s.World, b.GroundHit.Body))
+            if (b.IsGrounded && b.GroundHit.Body >= 0 && sys.PlatformOf(b.GroundHit.Body) >= 0 && world.BodyPose(b.GroundHit.Body, out var platform))
             {
                 b.Parent = b.GroundHit.Body;
-                b.ParentLocalAnchorPoint = s.World->Bodies.Ptr[b.Parent].Pose.InverseApply(b.GroundHit.Position);
+                b.ParentLocalAnchorPoint = platform.InverseApply(b.GroundHit.Position);
             }
             else
             {
@@ -55,11 +55,11 @@ namespace Py.Character
             }
         }
 
-        public static void ParentMomentum(ref CharacterStep s)
+        public static void ParentMomentum<W>(ref W world, ref CharacterStep s) where W : struct, ICharacterWorld
         {
             ref var b = ref *s.State;
             ref var sys = ref *s.System;
-            if (b.Parent >= 0 && !sys.HasTrackedTransform(*s.World, b.Parent)) b.Parent = CharacterConstants.None;
+            if (b.Parent >= 0 && !IsTracked(ref world, sys, b.Parent)) b.Parent = CharacterConstants.None;
             if (b.Parent == b.PreviousParent) return;
             if (b.PreviousParent >= 0)
             {
@@ -75,6 +75,8 @@ namespace Py.Character
                     CharacterMath.ProjectVelocityOnGrounding(ref b.RelativeVelocity, b.GroundHit.Normal, b.GroundingUp);
             }
         }
+
+        static bool IsTracked<W>(ref W world, in CharacterSystem sys, int body) where W : struct, ICharacterWorld => sys.PlatformOf(body) >= 0 && world.BodyPose(body, out _);
 
         public static void ProcessStatefulHits(ref CharacterStep s)
         {

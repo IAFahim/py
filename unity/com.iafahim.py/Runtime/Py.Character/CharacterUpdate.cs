@@ -2,20 +2,20 @@ namespace Py.Character
 {
     public static unsafe partial class CharacterUpdate
     {
-        public static void UpdateCharacter<R>(ref R rules, ref CharacterStep s) where R : struct, ICharacterRules
+        public static void UpdateCharacter<R, W>(ref R rules, ref W world, ref CharacterStep s) where R : struct, ICharacterRules where W : struct, ICharacterWorld
         {
             var steps = rules.Steps;
-            Initialize(ref rules, ref s, s.Dt);
-            ParentMovement(ref rules, ref s, s.State->WasGroundedBeforeCharacterUpdate);
+            Initialize(ref rules, ref world, ref s, s.Dt);
+            ParentMovement(ref rules, ref world, ref s, s.State->WasGroundedBeforeCharacterUpdate);
             ApplyRotationFromParent(ref s);
-            Grounding(ref rules, ref s);
-            rules.ControlVelocity(ref s);
+            Grounding(ref rules, ref world, ref s);
+            rules.ControlVelocity(ref world, ref s);
             ApplyExternalAcceleration(ref s);
-            PreventGroundingFromFutureSlopeChange(ref rules, ref s, steps);
-            GroundPushing(ref rules, ref s, rules.Gravity(ref s), 1f);
-            MovementAndDecollisions(ref rules, ref s);
-            MovingPlatformDetection(ref s);
-            ParentMomentum(ref s);
+            PreventGroundingFromFutureSlopeChange(ref rules, ref world, ref s, steps);
+            GroundPushing(ref rules, ref world, ref s, rules.Gravity(ref s), 1f);
+            MovementAndDecollisions(ref rules, ref world, ref s);
+            MovingPlatformDetection(ref world, ref s);
+            ParentMomentum(ref world, ref s);
             ProcessStatefulHits(ref s);
             RecordDeferred(ref s);
         }
@@ -34,7 +34,7 @@ namespace Py.Character
             s.System->DeferredRanges.Ptr[s.Index] = new DeferredRange { Context = ctx.Id, Start = ctx.DeferredStart, Count = ctx.Deferred.Length - ctx.DeferredStart };
         }
 
-        public static void Initialize<R>(ref R rules, ref CharacterStep s, float dt) where R : struct, ICharacterRules
+        public static void Initialize<R, W>(ref R rules, ref W world, ref CharacterStep s, float dt) where R : struct, ICharacterRules where W : struct, ICharacterWorld
         {
             ref var ctx = ref *s.Context;
             ctx.Hits.Clear();
@@ -58,13 +58,13 @@ namespace Py.Character
             b.Pose.rot = M.Normalize(b.Pose.rot * b.RotationFromParent);
         }
 
-        public static void Grounding<R>(ref R rules, ref CharacterStep s) where R : struct, ICharacterRules
+        public static void Grounding<R, W>(ref R rules, ref W world, ref CharacterStep s) where R : struct, ICharacterRules where W : struct, ICharacterWorld
         {
             ref var b = ref *s.State;
             ref var props = ref *s.Props;
             if (!props.EvaluateGrounding) return;
             float probe = props.SnapToGround && b.WasGroundedBeforeCharacterUpdate ? props.GroundSnappingDistance : CharacterConstants.DefaultGroundProbeLength;
-            bool grounded = GroundDetection(ref rules, ref s, probe, out var groundHit, out float distance);
+            bool grounded = GroundDetection(ref rules, ref world, ref s, probe, out var groundHit, out float distance);
 
             if (grounded && props.SnapToGround)
             {
@@ -89,13 +89,13 @@ namespace Py.Character
             b.GroundHit = finalHit;
         }
 
-        public static bool GroundDetection<R>(ref R rules, ref CharacterStep s, float probeLength, out BasicHit groundHit, out float distance) where R : struct, ICharacterRules
+        public static bool GroundDetection<R, W>(ref R rules, ref W world, ref CharacterStep s, float probeLength, out BasicHit groundHit, out float distance) where R : struct, ICharacterRules where W : struct, ICharacterWorld
         {
             groundHit = BasicHit.None;
             distance = 0f;
             ref var b = ref *s.State;
             var castDir = -b.GroundingUp;
-            CharacterQueries.CastAll(ref s, b.Pose, castDir, probeLength);
+            CharacterQueries.CastAll(ref world, ref s, b.Pose, castDir, probeLength);
             ref var hits = ref s.Context->CastHits;
             bool ignoreDynamic = s.Props->ShouldIgnoreDynamicBodies;
             int w = 0;
@@ -104,7 +104,7 @@ namespace Py.Character
                 var h = hits.Ptr[i];
                 if (h.Body == s.Self) continue;
                 if (M.Dot(h.Normal, castDir) >= -CharacterConstants.DotProductSimilarityEpsilon) continue;
-                if (ignoreDynamic && BodyMath.IsDynamic(*s.World, h.Body)) continue;
+                if (ignoreDynamic && world.IsDynamic(h.Body)) continue;
                 if (!rules.CanCollideWithHit(ref s, BasicHit.From(h))) continue;
                 hits.Ptr[w++] = h;
             }
@@ -115,10 +115,10 @@ namespace Py.Character
 
             distance = probeLength * closest.Fraction;
             if (s.Props->EnhancedGroundPrecision && closest.Fraction <= 0f)
-                distance = RefineGroundDistance(ref s, closest);
+                distance = RefineGroundDistance(ref world, ref s, closest);
 
             groundHit = BasicHit.From(closest);
-            bool grounded = rules.IsGroundedOnHit(ref s, groundHit, GroundingEvaluation.GroundProbing);
+            bool grounded = rules.IsGroundedOnHit(ref world, ref s, groundHit, GroundingEvaluation.GroundProbing);
             if (!grounded && w > 1)
             {
                 for (int i = 1; i < hits.Length; i++)
@@ -129,7 +129,7 @@ namespace Py.Character
                     float diff = hd - distance;
                     if (diff * diff > CharacterConstants.GroundedHitDistanceToleranceSq) break;
                     var bh = BasicHit.From(h);
-                    if (rules.IsGroundedOnHit(ref s, bh, GroundingEvaluation.GroundProbing))
+                    if (rules.IsGroundedOnHit(ref world, ref s, bh, GroundingEvaluation.GroundProbing))
                     {
                         grounded = true;
                         groundHit = bh;
@@ -141,11 +141,9 @@ namespace Py.Character
             return grounded;
         }
 
-        static float RefineGroundDistance(ref CharacterStep s, in CastHit hit)
+        static float RefineGroundDistance<W>(ref W world, ref CharacterStep s, in CastHit hit) where W : struct, ICharacterWorld
         {
-            ref var self = ref s.SelfBody;
-            ref var other = ref s.World->Bodies.Ptr[hit.Body];
-            if (!Narrow.DistanceShape(s.World->Shapes, self.Shape, s.State->Pose, other.Shape, other.Pose, 1f, out float d, out _, out var n, out _))
+            if (!world.BodyDistance(ref s, hit.Body, out float d, out var n))
                 return 0f;
             var down = -s.State->GroundingUp;
             if (M.Dot(-n, down) > 0f)
@@ -157,18 +155,18 @@ namespace Py.Character
             return M.Clamp(d, 0f, CharacterConstants.CollisionOffset);
         }
 
-        public static void PreventGroundingFromFutureSlopeChange<R>(ref R rules, ref CharacterStep s, in StepParams p, float verticalOffset = 0.05f, float downDetectionDepth = 0.05f, float secondaryNoGroundingCheckDistance = 0.25f) where R : struct, ICharacterRules
+        public static void PreventGroundingFromFutureSlopeChange<R, W>(ref R rules, ref W world, ref CharacterStep s, in StepParams p, float verticalOffset = 0.05f, float downDetectionDepth = 0.05f, float secondaryNoGroundingCheckDistance = 0.25f) where R : struct, ICharacterRules where W : struct, ICharacterWorld
         {
             ref var b = ref *s.State;
             if (!b.IsGrounded) return;
             if (!(p.PreventGroundingWhenMovingTowardsNoGrounding || p.HasMaxDownwardSlopeChangeAngle)) return;
-            DetectFutureSlopeChange(ref rules, ref s, p, verticalOffset, downDetectionDepth, secondaryNoGroundingCheckDistance, out bool towardNoGrounding, out bool found, out float angle);
+            DetectFutureSlopeChange(ref rules, ref world, ref s, p, verticalOffset, downDetectionDepth, secondaryNoGroundingCheckDistance, out bool towardNoGrounding, out bool found, out float angle);
             if ((p.PreventGroundingWhenMovingTowardsNoGrounding && towardNoGrounding)
                 || (p.HasMaxDownwardSlopeChangeAngle && found && angle / M.DegToRad < -p.MaxDownwardSlopeChangeAngle))
                 b.IsGrounded = false;
         }
 
-        public static void DetectFutureSlopeChange<R>(ref R rules, ref CharacterStep s, in StepParams p, float verticalOffset, float downDepth, float secondaryDistance, out bool towardNoGrounding, out bool found, out float angle) where R : struct, ICharacterRules
+        public static void DetectFutureSlopeChange<R, W>(ref R rules, ref W world, ref CharacterStep s, in StepParams p, float verticalOffset, float downDepth, float secondaryDistance, out bool towardNoGrounding, out bool found, out float angle) where R : struct, ICharacterRules where W : struct, ICharacterWorld
         {
             towardNoGrounding = false;
             found = false;
@@ -184,14 +182,14 @@ namespace Py.Character
             var velDir = M.NormalizeSafe(move);
             var start = b.GroundHit.Position + up * verticalOffset;
 
-            if (CharacterQueries.RaycastClosest(ref rules, ref s, start, velDir, rayLen, out var r, out _))
+            if (CharacterQueries.RaycastClosest(ref rules, ref world, ref s, start, velDir, rayLen, out var r, out _))
             {
                 found = true;
                 angle = CharacterMath.CalculateAngleOfHitWithGroundUp(groundN, r.Normal, velDir, up);
                 return;
             }
             var end = start + velDir * rayLen;
-            if (CharacterQueries.RaycastClosest(ref rules, ref s, end, -up, depth, out r, out _))
+            if (CharacterQueries.RaycastClosest(ref rules, ref world, ref s, end, -up, depth, out r, out _))
             {
                 found = true;
                 angle = CharacterMath.CalculateAngleOfHitWithGroundUp(groundN, r.Normal, velDir, up);
@@ -202,7 +200,7 @@ namespace Py.Character
 
             if (!towardNoGrounding) return;
             var s2 = end + velDir * secondaryDistance;
-            if (CharacterQueries.RaycastClosest(ref rules, ref s, s2, -up, depth, out r, out _))
+            if (CharacterQueries.RaycastClosest(ref rules, ref world, ref s, s2, -up, depth, out r, out _))
             {
                 if (!found)
                 {
@@ -211,7 +209,7 @@ namespace Py.Character
                 }
                 if (CharacterDefaults.IsGroundedOnSlopeNormal(ref s, r.Normal)) towardNoGrounding = false;
             }
-            else if (CharacterQueries.RaycastClosest(ref rules, ref s, s2 - up * depth, -velDir, rayLen + secondaryDistance, out r, out _))
+            else if (CharacterQueries.RaycastClosest(ref rules, ref world, ref s, s2 - up * depth, -velDir, rayLen + secondaryDistance, out r, out _))
             {
                 found = true;
                 angle = CharacterMath.CalculateAngleOfHitWithGroundUp(groundN, r.Normal, velDir, up);

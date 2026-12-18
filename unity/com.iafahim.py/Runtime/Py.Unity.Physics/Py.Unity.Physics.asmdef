@@ -4,6 +4,7 @@
     "references": [
         "Py",
         "Py.Vehicles",
+        "Py.Character",
         "Py.Unity",
         "Unity.Mathematics",
         "Unity.Collections",

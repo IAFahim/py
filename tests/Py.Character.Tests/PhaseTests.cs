@@ -63,7 +63,7 @@ public unsafe class PhaseTests
         r.BeginFrame();
         r.Init(c);
         var s = r.Step(c);
-        CharacterUpdate.ParentMovement(ref r.Rules, ref s, false);
+        CharacterUpdate.ParentMovement(ref r.Rules, ref r.Env, ref s, false);
         CharacterUpdate.ApplyRotationFromParent(ref s);
 
         ref var b = ref r.S(c);
@@ -177,7 +177,7 @@ public unsafe class PhaseTests
         r.Ground(c);
         r.S(c).RelativeVelocity = velocity;
         var s = r.Step(c);
-        CharacterUpdate.PreventGroundingFromFutureSlopeChange(ref r.Rules, ref s, p);
+        CharacterUpdate.PreventGroundingFromFutureSlopeChange(ref r.Rules, ref r.Env, ref s, p);
     }
 
     [Fact]
@@ -229,7 +229,7 @@ public unsafe class PhaseTests
         r.Ground(c);
         Assert.True(r.S(c).IsGrounded);
         var s = r.Step(c);
-        CharacterUpdate.GroundPushing(ref r.Rules, ref s, r.Rules.GravityVector, 20f);
+        CharacterUpdate.GroundPushing(ref r.Rules, ref r.Env, ref s, r.Rules.GravityVector, 20f);
         Near.Eq(r.Mot(floor).Linear, default, 1e-9f);
         Near.Eq(r.Mot(floor).Angular, default, 1e-9f);
         Assert.Equal(1, r.Context.DeferredCount);
@@ -249,7 +249,7 @@ public unsafe class PhaseTests
         r.Init(c);
         r.Ground(c);
         var s = r.Step(c);
-        CharacterUpdate.GroundPushing(ref r.Rules, ref s, r.Rules.GravityVector, 20f);
+        CharacterUpdate.GroundPushing(ref r.Rules, ref r.Env, ref s, r.Rules.GravityVector, 20f);
         r.BodyOf(floor).Flags |= BodyFlags.Sleeping;
         Assert.True(r.World.IsSleeping(floor));
         r.ApplyDeferred();
@@ -267,7 +267,7 @@ public unsafe class PhaseTests
         r.Init(c);
         r.Ground(c);
         var s = r.Step(c);
-        CharacterUpdate.GroundPushing(ref r.Rules, ref s, r.Rules.GravityVector, 20f);
+        CharacterUpdate.GroundPushing(ref r.Rules, ref r.Env, ref s, r.Rules.GravityVector, 20f);
         r.ApplyDeferred();
         Near.Eq(r.Mot(floor).Linear, default, 1e-9f);
         Near.Eq(r.Mot(floor).Angular, default, 1e-9f);
@@ -428,7 +428,7 @@ public unsafe class PhaseTests
         r.Init(c);
         r.Ground(c);
         var s = r.Step(c);
-        CharacterUpdate.MovingPlatformDetection(ref s);
+        CharacterUpdate.MovingPlatformDetection(ref r.Env, ref s);
         ref var b = ref r.S(c);
         if (tracked)
         {

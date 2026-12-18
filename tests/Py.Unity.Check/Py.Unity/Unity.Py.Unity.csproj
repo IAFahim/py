@@ -15,6 +15,7 @@
   <ItemGroup>
     <ProjectReference Include="../Py/Unity.Py.csproj" />
     <ProjectReference Include="../Py.Vehicles/Unity.Py.Vehicles.csproj" />
+    <ProjectReference Include="../Py.Character/Unity.Py.Character.csproj" />
     <ProjectReference Include="../Stubs/Unity.Stubs.csproj" />
   </ItemGroup>
   <ItemGroup>

@@ -2,7 +2,7 @@ namespace Py.Character
 {
     public static unsafe class CharacterQueries
     {
-        public static int CastAll(ref CharacterStep s, in Pose from, V3 direction, float length)
+        public static int CastAll<W>(ref W world, ref CharacterStep s, in Pose from, V3 direction, float length) where W : struct, ICharacterWorld
         {
             ref var self = ref s.SelfBody;
             CastInput input;
@@ -12,13 +12,12 @@ namespace Py.Character
             input.Filter = self.Filter;
             input.IgnoreBody = s.Self;
             var c = new AllCollector<CastHit>(1f, s.Context->CastHits);
-            if (s.Context->UseWorldQueries) s.World->CastShape(input, ref c);
-            else CastCandidates(ref s, input, ref c);
+            world.CastAll(ref s, input, ref c);
             s.Context->CastHits = c.Hits;
             return c.Hits.Length;
         }
 
-        public static int DistanceAll(ref CharacterStep s, in Pose pose, float maxDistance)
+        public static int DistanceAll<W>(ref W world, ref CharacterStep s, in Pose pose, float maxDistance) where W : struct, ICharacterWorld
         {
             ref var self = ref s.SelfBody;
             DistanceInput input;
@@ -28,13 +27,12 @@ namespace Py.Character
             input.Filter = self.Filter;
             input.IgnoreBody = s.Self;
             var c = new AllCollector<DistanceHit>(maxDistance, s.Context->DistanceHits);
-            if (s.Context->UseWorldQueries) s.World->Distance(input, ref c);
-            else DistanceCandidates(ref s, input, ref c);
+            world.DistanceAll(ref s, input, ref c);
             s.Context->DistanceHits = c.Hits;
             return c.Hits.Length;
         }
 
-        public static bool RaycastClosest<R>(ref R rules, ref CharacterStep s, V3 start, V3 direction, float length, out RayHit hit, out float distance) where R : struct, ICharacterRules
+        public static bool RaycastClosest<R, W>(ref R rules, ref W world, ref CharacterStep s, V3 start, V3 direction, float length, out RayHit hit, out float distance) where R : struct, ICharacterRules where W : struct, ICharacterWorld
         {
             hit = default;
             distance = 0f;
@@ -42,8 +40,7 @@ namespace Py.Character
             ref var self = ref s.SelfBody;
             var input = new RayInput(start, start + direction * length, self.Filter, s.Self);
             var c = new AllCollector<RayHit>(1f, s.Context->RayHits);
-            if (s.Context->UseWorldQueries) s.World->CastRay(input, ref c);
-            else RayCandidates(ref s, input, ref c);
+            world.RayAll(ref s, input, ref c);
             s.Context->RayHits = c.Hits;
             bool found = false;
             for (int i = 0; i < c.Hits.Length; i++)
@@ -60,7 +57,7 @@ namespace Py.Character
             return found;
         }
 
-        public static bool FilterForMove<R>(ref R rules, ref CharacterStep s, V3 castDirection, int ignoredBody, bool checkOverlaps, out CastHit closest, out bool foundAnyOverlaps) where R : struct, ICharacterRules
+        public static bool FilterForMove<R, W>(ref R rules, ref W world, ref CharacterStep s, V3 castDirection, int ignoredBody, bool checkOverlaps, out CastHit closest, out bool foundAnyOverlaps) where R : struct, ICharacterRules where W : struct, ICharacterWorld
         {
             closest = default;
             foundAnyOverlaps = false;
@@ -73,7 +70,7 @@ namespace Py.Character
                 ref var h = ref hits.Ptr[i];
                 if (h.Body == ignoredBody || h.Body == s.Self) continue;
                 if (!rules.CanCollideWithHit(ref s, BasicHit.From(h))) continue;
-                bool dynamic = BodyMath.IsDynamic(*s.World, h.Body);
+                bool dynamic = world.IsDynamic(h.Body);
                 if (checkOverlaps && (h.Fraction <= 0f || (ignoreDynamic && dynamic))) foundAnyOverlaps = true;
                 if (ignoreDynamic && dynamic) continue;
                 float d = M.Dot(h.Normal, castDirection);
@@ -88,13 +85,13 @@ namespace Py.Character
             return found;
         }
 
-        public static bool CastClosestObstruction<R>(ref R rules, ref CharacterStep s, in Pose from, V3 direction, float length, int ignoredBody, out CastHit hit, out float distance) where R : struct, ICharacterRules
+        public static bool CastClosestObstruction<R, W>(ref R rules, ref W world, ref CharacterStep s, in Pose from, V3 direction, float length, int ignoredBody, out CastHit hit, out float distance) where R : struct, ICharacterRules where W : struct, ICharacterWorld
         {
             hit = default;
             distance = 0f;
             if (length <= 0f) return false;
-            CastAll(ref s, from, direction, length);
-            if (!FilterForMove(ref rules, ref s, direction, ignoredBody, false, out hit, out _)) return false;
+            CastAll(ref world, ref s, from, direction, length);
+            if (!FilterForMove(ref rules, ref world, ref s, direction, ignoredBody, false, out hit, out _)) return false;
             distance = hit.Fraction * length;
             return true;
         }
@@ -126,7 +123,7 @@ namespace Py.Character
             inner.min.x >= outer.min.x && inner.min.y >= outer.min.y && inner.min.z >= outer.min.z &&
             inner.max.x <= outer.max.x && inner.max.y <= outer.max.y && inner.max.z <= outer.max.z;
 
-        static void CastCandidates(ref CharacterStep s, in CastInput input, ref AllCollector<CastHit> c)
+        internal static void CastCandidates(ref CharacterStep s, in CastInput input, ref AllCollector<CastHit> c)
         {
             ref var w = ref *s.World;
             var bb = Aabb.Transform(input.Start, w.Shapes[input.Shape].LocalBounds);
@@ -161,7 +158,7 @@ namespace Py.Character
             }
         }
 
-        static void RayCandidates(ref CharacterStep s, in RayInput input, ref AllCollector<RayHit> c)
+        internal static void RayCandidates(ref CharacterStep s, in RayInput input, ref AllCollector<RayHit> c)
         {
             ref var w = ref *s.World;
             var delta = input.End - input.Start;
@@ -185,7 +182,7 @@ namespace Py.Character
             }
         }
 
-        static void DistanceCandidates(ref CharacterStep s, in DistanceInput input, ref AllCollector<DistanceHit> c)
+        internal static void DistanceCandidates(ref CharacterStep s, in DistanceInput input, ref AllCollector<DistanceHit> c)
         {
             ref var w = ref *s.World;
             var box = Aabb.Transform(input.Pose, w.Shapes[input.Shape].LocalBounds).Expanded(M.Max(input.MaxDistance, 0f));
