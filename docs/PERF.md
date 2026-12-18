@@ -700,3 +700,22 @@ Paired runs, 4 vCPU VM, `Py.Bench solver 1000 2000 w=4` median step ms (1000 / 2
 | 4 busy `yes` loops, run 1 | 91.96 / 91.60 | 10.91 / 14.49 | 11.52 / 17.26 |
 | 4 busy `yes` loops, run 2 | 71.53 / 110.95 | 11.04 / 16.00 | 12.84 / 16.46 |
 | Py.Tests wall, s | 24.4 / 19.1 / 21.5 | 20.6 / 20.1 / 21.3 | 42.9 / 36.4 / 40.9 |
+
+# Vehicle body load in place (`vehicles/load-in-place`)
+
+## What changed
+
+`VehicleWorld.Load` wrote each chassis as `chassis[v] = VehicleBody.Load(pose, motion)`. The 96-byte struct was built in a stack temporary and then block-copied into the span. The loop now calls `chassis[v].LoadFrom(pose, motion)`, which writes each field straight into the span slot. `VehicleBody.Load` keeps its by-value signature and calls the same `LoadFrom`, so both paths share one body with the same operation order.
+
+## Results
+
+Same machine, builds interleaved, pinned to one core, median of 41 rounds over 1024 cars, ns per vehicle:
+
+| method | main c4152b1 | in place |
+|---|---|---|
+| VehicleWorld.Load | 38.2 / 38.3 / 38.3 | 7.9 / 7.8 / 7.9 |
+| VehicleBody.Load | 43.7 / 42.8 / 43.0 | 40.1 / 39.7 / 48.5 |
+
+`VehicleWorld.Load` is 4.8x faster. `VehicleBody.Load` still returns a copy, so it does not change. At 10k vehicles the load is about 0.3 ms of an 18 ms frame, under this VM's noise, so the whole-frame figure moves within noise (18.4 ms main, 18.4 ms branch).
+
+Digests at 10k are identical for `--world` (8206849932D86005), `--round` (820A5C895F3A8B1F), `--solver` (7EA35711DEF4BE22), `--solver --round` (CF58D1385642D58D), `--parallel` (8206849932D86005) and `--parked` (7D06C75A6F57E4B5). `--verify` digests at 10k, 100k and 1M are unchanged. Goldens are identical at w1 and w4.

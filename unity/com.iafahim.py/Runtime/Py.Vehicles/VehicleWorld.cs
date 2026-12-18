@@ -228,7 +228,7 @@ namespace Py.Vehicles
             for (int v = start; v < end; v++)
             {
                 int id = bodies[v];
-                chassis[v] = VehicleBody.Load(world.BodyRef(id).Pose, world.MotionRef(id));
+                chassis[v].LoadFrom(world.BodyRef(id).Pose, world.MotionRef(id));
             }
         }
 
