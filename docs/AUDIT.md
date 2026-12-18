@@ -14,10 +14,10 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Module | Types | Methods | Kernels | Wrappers | Benchmarked | Missing | Alloc yes | Alloc no | Alloc measured | Alloc unknown | SIMD |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Py | 40 | 299 | 195 | 34 | 299 | 0 | 223 | 0 | 75 | 1 | 100 |
+| Py | 40 | 303 | 198 | 34 | 303 | 0 | 225 | 0 | 77 | 1 | 104 |
 | Py.Character | 24 | 162 | 87 | 21 | 162 | 0 | 61 | 0 | 101 | 0 | 25 |
 | Py.Vehicles | 15 | 52 | 37 | 9 | 52 | 0 | 52 | 0 | 0 | 0 | 6 |
-| all | 79 | 513 | 319 | 64 | 513 | 0 | 336 | 0 | 176 | 1 | 131 |
+| all | 79 | 517 | 322 | 64 | 517 | 0 | 338 | 0 | 178 | 1 | 135 |
 
 ## Py
 
@@ -31,7 +31,10 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `Aabb.Overlaps(in Aabb)` | instance | Py.Micro: GeometryBench.AabbOverlaps | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `Aabb.Contains(V3)` | instance | Py.Micro: GeometryBench.AabbContains | measured | no |
 | `Aabb.Transform(Pose, Aabb)` | kernel | Py.Micro: GeometryBench.AabbTransform | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
-| `Aabb.RayHit(V3, V3, float, out float)` | wrapper -> M.Min | Py.Micro: GeometryBench.AabbRayHit | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | via M.Max |
+| `Aabb.RayAbove(V3, V3)` | kernel | Py.Micro: GeometryBench.AabbRayAboveBelow; Py.Micro: WideBench.RayMaskAboveBelow | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | via M.Max |
+| `Aabb.RayBelow(V3, V3)` | kernel | Py.Micro: GeometryBench.AabbRayAboveBelow; Py.Micro: WideBench.RayMaskAboveBelow | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | via M.Max |
+| `Aabb.RayHit(V3, V3, float, out float)` | instance | Py.Micro: GeometryBench.AabbRayHit | measured | via M.Max |
+| `Aabb.RayHit(V3, V3, V3, float, out float)` | wrapper -> M.Min | Py.Micro: GeometryBench.AabbRayHitAboveBelow | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | via M.Max |
 
 ### AlignedBuf<T> (`src/Py/Memory/AlignedBuf.cs`)
 
@@ -444,10 +447,10 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `V3.operator Addition(V3, V3)` | kernel | Py.Micro: GeometryBench.AabbExpanded; Py.Micro: GeometryBench.AabbTransform; +51 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
-| `V3.operator Subtraction(V3, V3)` | kernel | Py.Micro: GeometryBench.AabbUnion; Py.Micro: GeometryBench.AabbInclude; +19 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
+| `V3.operator Addition(V3, V3)` | kernel | Py.Micro: GeometryBench.AabbExpanded; Py.Micro: GeometryBench.AabbTransform; +52 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
+| `V3.operator Subtraction(V3, V3)` | kernel | Py.Micro: GeometryBench.AabbUnion; Py.Micro: GeometryBench.AabbInclude; +20 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `V3.operator UnaryNegation(V3)` | kernel | Py.Micro: MathBench.Negate; Py.Character.Bench: Raycast.Run | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
-| `V3.operator Multiply(V3, float)` | kernel | Py.Micro: GeometryBench.AabbRayHit; Py.Micro: RayBench.CastRayClosest; +32 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
+| `V3.operator Multiply(V3, float)` | kernel | Py.Micro: GeometryBench.AabbRayHit; Py.Micro: GeometryBench.AabbRayHitAboveBelow; +33 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `V3.operator Multiply(float, V3)` | kernel | Py.Micro: MathBench.ScaleLeft | measured | no |
 | `V3.operator Multiply(V3, V3)` | kernel | Py.Vehicles.Bench: Program.MeasureWorld | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `V3.operator Division(V3, float)` | kernel | Py.Micro: MathBench.DivideScalar | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
@@ -463,7 +466,8 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 |---|---|---|---|---|
 | `Wide.Collapse(TreeNode*, int, ref AlignedBuf<WideNode>, ref Buf<int>, int)` | kernel | Py.Micro: WideBench.Collapse | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `Wide.Refresh(TreeNode*, WideNode*, int*, int)` | kernel | Py.Micro: WideBench.Refresh | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
-| `Wide.RayMask(WideNode*, V3, V3, V3, float, float*)` | kernel | Py.Micro: WideBench.RayMask | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | yes |
+| `Wide.RayMask(WideNode*, V3, V3, V3, float, float*)` | kernel | Py.Micro: WideBench.RayMask | measured | via Wide.RayMask |
+| `Wide.RayMask(WideNode*, V3, V3, V3, V3, float, float*)` | kernel | Py.Micro: WideBench.RayMaskAboveBelow | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | yes |
 | `Wide.OverlapMask(WideNode*, in Aabb)` | kernel | Py.Micro: WideBench.OverlapMask | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | yes |
 | `Wide.GapMask(WideNode*, in Aabb, float, float*)` | kernel | Py.Micro: WideBench.GapMask | measured | yes |
 | `Wide.Code(WideNode*, int)` | kernel | Py.Micro: WideBench.Code | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |

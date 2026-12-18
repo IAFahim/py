@@ -148,28 +148,39 @@ namespace Py
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static int RayMask(WideNode* n, V3 origin, V3 inv, V3 inflate, float max, float* enter)
         {
+            var above = Aabb.RayAbove(origin, inv);
+            var below = Aabb.RayBelow(origin, inv);
+            return RayMask(n, above, below, inv, inflate, max, enter);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static int RayMask(WideNode* n, V3 above, V3 below, V3 inv, V3 inflate, float max, float* enter)
+        {
 #if NET
             if (Sse2.IsSupported)
             {
-                var ox = Vector128.Create(origin.x);
-                var oy = Vector128.Create(origin.y);
-                var oz = Vector128.Create(origin.z);
+                var ax = Vector128.Create(above.x);
+                var ay = Vector128.Create(above.y);
+                var az = Vector128.Create(above.z);
+                var bx = Vector128.Create(below.x);
+                var by = Vector128.Create(below.y);
+                var bz = Vector128.Create(below.z);
                 var ix = Vector128.Create(inv.x);
                 var iy = Vector128.Create(inv.y);
                 var iz = Vector128.Create(inv.z);
                 var fx = Vector128.Create(inflate.x);
                 var fy = Vector128.Create(inflate.y);
                 var fz = Vector128.Create(inflate.z);
-                var t1 = Sse.Multiply(Sse.Subtract(Sse.Subtract(Sse.LoadVector128(n->MinX), fx), ox), ix);
-                var t2 = Sse.Multiply(Sse.Subtract(Sse.Add(Sse.LoadVector128(n->MaxX), fx), ox), ix);
+                var t1 = Sse.Multiply(Sse.Subtract(Sse.Subtract(Sse.LoadVector128(n->MinX), fx), ax), ix);
+                var t2 = Sse.Multiply(Sse.Subtract(Sse.Add(Sse.LoadVector128(n->MaxX), fx), bx), ix);
                 var lo = Sse.Min(t1, t2);
                 var hi = Sse.Max(t1, t2);
-                t1 = Sse.Multiply(Sse.Subtract(Sse.Subtract(Sse.LoadVector128(n->MinY), fy), oy), iy);
-                t2 = Sse.Multiply(Sse.Subtract(Sse.Add(Sse.LoadVector128(n->MaxY), fy), oy), iy);
+                t1 = Sse.Multiply(Sse.Subtract(Sse.Subtract(Sse.LoadVector128(n->MinY), fy), ay), iy);
+                t2 = Sse.Multiply(Sse.Subtract(Sse.Add(Sse.LoadVector128(n->MaxY), fy), by), iy);
                 lo = Sse.Max(lo, Sse.Min(t1, t2));
                 hi = Sse.Min(hi, Sse.Max(t1, t2));
-                t1 = Sse.Multiply(Sse.Subtract(Sse.Subtract(Sse.LoadVector128(n->MinZ), fz), oz), iz);
-                t2 = Sse.Multiply(Sse.Subtract(Sse.Add(Sse.LoadVector128(n->MaxZ), fz), oz), iz);
+                t1 = Sse.Multiply(Sse.Subtract(Sse.Subtract(Sse.LoadVector128(n->MinZ), fz), az), iz);
+                t2 = Sse.Multiply(Sse.Subtract(Sse.Add(Sse.LoadVector128(n->MaxZ), fz), bz), iz);
                 lo = Sse.Max(lo, Sse.Min(t1, t2));
                 hi = Sse.Min(hi, Sse.Max(t1, t2));
                 var ok = Sse.And(Sse.CompareGreaterThanOrEqual(hi, Sse.Max(lo, Vector128<float>.Zero)), Sse.CompareLessThanOrEqual(lo, Vector128.Create(max)));
@@ -183,7 +194,7 @@ namespace Py
             {
                 if (n->Count[k] < 0) continue;
                 var b = new Aabb(new V3(n->MinX[k], n->MinY[k], n->MinZ[k]) - inflate, new V3(n->MaxX[k], n->MaxY[k], n->MaxZ[k]) + inflate);
-                if (b.RayHit(origin, inv, max, out float t)) mask |= 1 << k;
+                if (b.RayHit(above, below, inv, max, out float t)) mask |= 1 << k;
                 enter[k] = t;
             }
             return mask;

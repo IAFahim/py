@@ -118,6 +118,31 @@ namespace Py.Micro
         }
 
         [Benchmark(OperationsPerInvoke = N)]
+        public float AabbRayHitAboveBelow()
+        {
+            float s = 0f;
+            for (int i = 0; i < N; i++)
+            {
+                var o = a[(i * 5) & (N - 1)] * 3f;
+                if (boxes[i].RayHit(o, o, inv[i], 10f, out float tEnter)) s += tEnter;
+            }
+            return s;
+        }
+
+        [Benchmark(OperationsPerInvoke = N)]
+        public float AabbRayAboveBelow()
+        {
+            V3 s = default;
+            for (int i = 0; i < N; i++)
+            {
+                var d = new V3(a[i].x, 0f, a[i].z);
+                var invDir = new V3(1f / d.x, 1f / d.y, 1f / d.z);
+                s += Aabb.RayAbove(b[i], invDir) - Aabb.RayBelow(b[i], invDir);
+            }
+            return Data.Sum(s);
+        }
+
+        [Benchmark(OperationsPerInvoke = N)]
         public int FilterIsEnabled()
         {
             int s = 0;

@@ -80,16 +80,25 @@ namespace Py
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public readonly bool RayHit(V3 origin, V3 invDir, float maxFraction, out float tEnter)
+        public static V3 RayAbove(V3 origin, V3 invDir) => new V3(M.Above(origin.x, invDir.x), M.Above(origin.y, invDir.y), M.Above(origin.z, invDir.z));
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static V3 RayBelow(V3 origin, V3 invDir) => new V3(M.Below(origin.x, invDir.x), M.Below(origin.y, invDir.y), M.Below(origin.z, invDir.z));
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public readonly bool RayHit(V3 origin, V3 invDir, float maxFraction, out float tEnter) => RayHit(origin, origin, invDir, maxFraction, out tEnter);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public readonly bool RayHit(V3 above, V3 below, V3 invDir, float maxFraction, out float tEnter)
         {
-            float t1 = (min.x - origin.x) * invDir.x, t2 = (max.x - origin.x) * invDir.x;
+            float t1 = (min.x - above.x) * invDir.x, t2 = (max.x - below.x) * invDir.x;
             float lo = M.Min(t1, t2), hi = M.Max(t1, t2);
-            t1 = (min.y - origin.y) * invDir.y;
-            t2 = (max.y - origin.y) * invDir.y;
+            t1 = (min.y - above.y) * invDir.y;
+            t2 = (max.y - below.y) * invDir.y;
             lo = M.Max(lo, M.Min(t1, t2));
             hi = M.Min(hi, M.Max(t1, t2));
-            t1 = (min.z - origin.z) * invDir.z;
-            t2 = (max.z - origin.z) * invDir.z;
+            t1 = (min.z - above.z) * invDir.z;
+            t2 = (max.z - below.z) * invDir.z;
             lo = M.Max(lo, M.Min(t1, t2));
             hi = M.Min(hi, M.Max(t1, t2));
             tEnter = lo;

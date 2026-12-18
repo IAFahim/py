@@ -71,6 +71,8 @@ namespace Py
             var nodes = store.Nodes.Ptr + s.Data;
             var items = store.NodeItems.Ptr;
             var inv = new V3(1f / delta.x, 1f / delta.y, 1f / delta.z);
+            var above = Aabb.RayAbove(origin, inv);
+            var below = Aabb.RayBelow(origin, inv);
             int* st = stackalloc int[Wide.StackSize];
             float* sd = stackalloc float[Wide.StackSize];
             float* enter = stackalloc float[4];
@@ -92,7 +94,7 @@ namespace Py
                     continue;
                 }
                 var n = nodes + code;
-                int mask = Wide.RayMask(n, origin, inv, inflate, max, enter);
+                int mask = Wide.RayMask(n, above, below, inv, inflate, max, enter);
                 sp = Wide.PushNear(n, mask, enter, order, st, sd, sp);
             }
         }

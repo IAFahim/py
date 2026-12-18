@@ -57,6 +57,8 @@ namespace Py
             public int Leaf;
             public int Stage;
             public V3 Origin;
+            public V3 Above;
+            public V3 Below;
             public V3 Delta;
             public V3 Inv;
             public float Max;
@@ -101,6 +103,8 @@ namespace Py
                     v.Start = input.Origin;
                     v.Delta = delta;
                     v.InvDelta = new V3(1f / delta.x, 1f / delta.y, 1f / delta.z);
+                    v.Above = Aabb.RayAbove(v.Start, v.InvDelta);
+                    v.Below = Aabb.RayBelow(v.Start, v.InvDelta);
                     v.Filter = input.Filter;
                     v.Ignore = input.IgnoreBody;
                     v.Best = 1f;
@@ -224,7 +228,7 @@ namespace Py
                                 continue;
                             }
                             var n = lane.Nodes + code;
-                            int mask = Wide.RayMask(n, lane.Origin, lane.Inv, default, lane.Max, enter);
+                            int mask = Wide.RayMask(n, lane.Above, lane.Below, lane.Inv, default, lane.Max, enter);
                             lane.Sp = Wide.PushNear(n, mask, enter, order, st, sd, lane.Sp);
                         }
                     }
@@ -260,6 +264,8 @@ namespace Py
             lane.Origin = b.Pose.InverseApply(slot.Start);
             lane.Delta = b.Pose.InverseRotate(slot.Delta);
             lane.Inv = new V3(1f / lane.Delta.x, 1f / lane.Delta.y, 1f / lane.Delta.z);
+            lane.Above = Aabb.RayAbove(lane.Origin, lane.Inv);
+            lane.Below = Aabb.RayBelow(lane.Origin, lane.Inv);
             lane.Max = slot.Best;
             lane.Best = slot.Best;
             lane.Normal = default;
@@ -324,6 +330,8 @@ namespace Py
             public V3 Start;
             public V3 Delta;
             public V3 InvDelta;
+            public V3 Above;
+            public V3 Below;
             public Filter Filter;
             public int Ignore;
             public float Best;
@@ -343,7 +351,7 @@ namespace Py
                 var r = Materials[b.Material].Response;
                 if (r != CollisionResponse.Collide && r != CollisionResponse.CollideRaiseEvents) return true;
                 float max = Best;
-                if (!Bounds[body].RayHit(Start, InvDelta, max, out _)) return true;
+                if (!Bounds[body].RayHit(Above, Below, InvDelta, max, out _)) return true;
                 ref var s = ref Shapes.Shapes.Ptr[b.Shape];
                 if (Deferred != null && DeferredCount < RayPending && s.Type == ShapeType.Mesh)
                 {

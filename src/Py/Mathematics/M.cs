@@ -66,6 +66,12 @@ namespace Py
             return a < b ? a : b;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static float Above(float o, float inv) => MathF.Abs(inv) < float.PositiveInfinity ? o : o + Max(MathF.Abs(o) * 1.1920929E-7f, 1.17549435E-38f);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static float Below(float o, float inv) => MathF.Abs(inv) < float.PositiveInfinity ? o : o - Max(MathF.Abs(o) * 1.1920929E-7f, 1.17549435E-38f);
+
         public static int TrailingZeros(ulong v)
         {
 #if NET
