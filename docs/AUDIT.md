@@ -336,7 +336,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `PyHash.Init(int)` | kernel | Py.Micro: HashBench.SmallHash | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Digest | no |
 | `PyHash.Secret(int)` | kernel | Py.Micro: HashBench.SmallHash | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `PyHash.Start(ulong*)` | kernel | Py.Micro: HashBench.BlocksScalarPerByte; Py.Micro: HashBench.Blocks128PerByte; +4 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Digest | no |
-| `PyHash.Mix(ulong)` | kernel | Py.Micro: HashBench.SmallHash; Py.Bench: ScaleBench.Agents; +1 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Digest | no |
+| `PyHash.Mix(ulong)` | kernel | Py.Micro: HashBench.SmallHash; Py.Bench: ScaleBench.Agents; +1 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `PyHash.Finish(ulong*, long)` | kernel | Py.Micro: HashBench.SmallHash | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Digest | no |
 | `PyHash.Of(byte*, long)` | kernel | Py.Micro: HashBench.HashPerByte; Py.Bench: ScaleBench.Agents; +1 more | measured | via PyHash.Blocks |
 | `PyHash.Tail(ulong*, byte*, long, ulong)` | kernel | Py.Micro: HashBench.SmallHash | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via PyHash.Blocks |
