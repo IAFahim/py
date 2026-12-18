@@ -157,6 +157,48 @@ public unsafe class DeterminismTests
     }
 
     [Fact]
+    public void SplitDeferredApplyMatchesOrderedApply()
+    {
+        ulong a = Run(1, 0, null, null, out _, out _);
+        using var t = new Town(Characters, 4);
+        var assign = Shuffle(4);
+        long impulses = 0;
+        const int Parts = 3;
+        int per = (Characters + Parts - 1) / Parts;
+        for (int k = 0; k < Ticks; k++)
+        {
+            t.SetInputs();
+            t.R.PhysicsStep();
+            t.R.System.BeginTick(t.R.World);
+            var tt = t;
+            Parallel.For(0, 4, b =>
+            {
+                int c = assign[b];
+                for (int i = b * 25; i < Math.Min(tt.Count, (b + 1) * 25); i++)
+                {
+                    var s = tt.R.System.StepFor(tt.R.W, tt.R.Sys, tt.Contexts + c, i, Rig.Dt);
+                    var env = new PyCharacterWorld(tt.R.W, tt.R.Sys);
+                    CharacterUpdate.UpdateCharacter(ref tt.Rules, ref env, ref s);
+                }
+            });
+            for (int c = 0; c < 4; c++) impulses += t.Contexts[c].Deferred.Length;
+            Parallel.For(0, Parts, w =>
+            {
+                int s0 = Math.Min(tt.Count, w * per), s1 = Math.Min(tt.Count, s0 + per);
+                tt.R.System.ApplyDeferredRange(ref tt.R.World, tt.Contexts, 4, s0, s1, w == Parts - 1);
+                tt.R.System.WriteBack(ref tt.R.World, s0, s1);
+            });
+            t.R.System.FinishDeferred(t.Contexts, 4);
+            for (int c = 0; c < 4; c++) Assert.Equal(0, t.Contexts[c].Deferred.Length);
+            for (int i = 0; i < t.R.System.DeferredRanges.Length; i++) Assert.Equal(0, t.R.System.DeferredRanges.Ptr[i].Count);
+            t.R.World.UpdateBroadphase();
+            t.TickIndex++;
+        }
+        Assert.True(impulses > 0);
+        Assert.Equal(a, t.Digest());
+    }
+
+    [Fact]
     public void RollbackAndResimulateIsBitIdentical()
     {
         using var t = new Town(Characters, 1);

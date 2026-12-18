@@ -137,11 +137,24 @@ public static unsafe class Program
             int b0 = (int)((long)n * worker / Workers), b1 = (int)((long)n * (worker + 1) / Workers);
             if (job == 0) Sys->BeginRange(s0, s1);
             else if (job == 1) Range(worker);
-            else if (job == 2) Sys->WriteBack(ref *W, s0, s1);
             else if (job == 3) W->UpdateBounds(b0, b1);
             else if (job == 4) for (int k = worker; k < Pieces; k += Workers) W->RefitPiece(k);
             else if (job == 5) SetInputs(s0, s1);
-            else MoveBoxes(b0, b1);
+            else if (job == 6) MoveBoxes(b0, b1);
+            else if (job == 7)
+            {
+                for (int k = Chunks * worker / Workers, e = Chunks * (worker + 1) / Workers; k < e; k++) Sys->Neighbors.MeasureChunk(*W, k);
+                Sys->BeginRange(s0, s1);
+            }
+            else if (job == 11) for (int k = Chunks * worker / Workers, e = Chunks * (worker + 1) / Workers; k < e; k++) Sys->Neighbors.BoundChunk(*W, k);
+            else if (job == 12) for (int k = Chunks * worker / Workers, e = Chunks * (worker + 1) / Workers; k < e; k++) Sys->Neighbors.BuildChunk(*W, k);
+            else if (job == 10)
+            {
+                Sys->ApplyDeferredRange(ref *W, Contexts, Workers, s0, s1, worker == 0);
+                Sys->WriteBack(ref *W, s0, s1);
+            }
+            else if (job == 8) Sys->Neighbors.CountCells(*W, (int)((long)Cells * worker / Workers), (int)((long)Cells * (worker + 1) / Workers));
+            else Sys->Neighbors.ScatterCells(*W, (int)((long)Cells * worker / Workers), (int)((long)Cells * (worker + 1) / Workers));
         }
 
         void MoveBoxes(int b0, int b1)
@@ -211,20 +224,44 @@ public static unsafe class Program
         }
 
         public double CharacterMs, BroadphaseMs, OtherMs, HarnessMs;
-        int Pieces;
+        int Pieces, Cells, Chunks;
 
         public void Step()
         {
             long h0 = Stopwatch.GetTimestamp();
             RunJob(5);
             long t0 = Stopwatch.GetTimestamp();
-            Sys->EnsureMaps(*W);
-            RunJob(0);
+            if (Workers == 1)
+            {
+                Sys->EnsureMaps(*W);
+                Sys->BeginRange(0, Count);
+            }
+            else if (Sys->BeginMaps(*W))
+            {
+                Chunks = Sys->Neighbors.Chunks.Length;
+                RunJob(7);
+                Sys->Neighbors.FinishMeasure();
+                RunJob(11);
+                Cells = Sys->Neighbors.FinishBounds(*W);
+                RunJob(12);
+                RunJob(8);
+                Sys->Neighbors.FinishCount(*W);
+                RunJob(9);
+            }
+            else RunJob(0);
             long t1 = Stopwatch.GetTimestamp();
             RunJob(1);
             long t2 = Stopwatch.GetTimestamp();
-            Sys->ApplyDeferredOrdered(ref *W, Contexts, Workers);
-            RunJob(2);
+            if (Workers == 1)
+            {
+                Sys->ApplyDeferredOrdered(ref *W, Contexts, 1);
+                Sys->WriteBack(ref *W);
+            }
+            else
+            {
+                RunJob(10);
+                Sys->FinishDeferred(Contexts, Workers);
+            }
             long h1 = Stopwatch.GetTimestamp();
             RunJob(6);
             long t3 = Stopwatch.GetTimestamp();

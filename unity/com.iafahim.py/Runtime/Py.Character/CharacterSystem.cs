@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 
 namespace Py.Character
 {
@@ -110,16 +111,23 @@ namespace Py.Character
 
         public void EnsureMaps(in World world)
         {
+            if (BeginMaps(world)) Neighbors.FinishBuild(world);
+        }
+
+        public bool BeginMaps(in World world)
+        {
             int n = world.Bodies.Length;
             while (characterOfBody.Length < n) characterOfBody.Add(CharacterConstants.None);
             while (platformOfBody.Length < n) platformOfBody.Add(CharacterConstants.None);
-            if (world.BroadphaseStamp != 0 && !Neighbors.IsCurrent(world)) Neighbors.Build(world);
             if (StaticKey != world.StaticTreeStamp || StaticSource != world.Bounds.Ptr)
             {
                 StaticKey = world.StaticTreeStamp;
                 StaticSource = world.Bounds.Ptr;
                 StaticEpoch++;
             }
+            if (world.BroadphaseStamp == 0 || Neighbors.IsCurrent(world)) return false;
+            Neighbors.BeginBuild(world);
+            return true;
         }
 
         public readonly int CharacterOf(int body) => (uint)body < (uint)characterOfBody.Length ? characterOfBody.Ptr[body] : CharacterConstants.None;
@@ -254,16 +262,55 @@ namespace Py.Character
             for (int c = 0; c < contextCount; c++) contexts[c].ClearDeferred();
         }
 
+        public readonly void ApplyDeferredRange(ref World world, CharacterContext* contexts, int contextCount, int start, int end, bool bodies)
+        {
+            var ranges = DeferredRanges.Ptr;
+            int n = DeferredRanges.Length;
+            for (int i = 0; i < n; i++)
+            {
+                var r = ranges[i];
+                if (r.Count == 0 || (uint)r.Context >= (uint)contextCount) continue;
+                var list = contexts[r.Context].Deferred.Ptr + r.Start;
+                for (int k = 0; k < r.Count; k++)
+                {
+                    int ci = CharacterOf(list[k].Body);
+                    if (ci >= 0)
+                    {
+                        if (ci >= start && ci < end) ApplyCharacter(ci, list[k]);
+                    }
+                    else if (bodies) ApplyBody(ref world, list[k]);
+                }
+            }
+        }
+
+        public void FinishDeferred(CharacterContext* contexts, int contextCount)
+        {
+            bool any = false;
+            for (int c = 0; c < contextCount; c++)
+            {
+                any |= contexts[c].Deferred.Length != 0;
+                contexts[c].ClearDeferred();
+            }
+            if (any) new Span<DeferredRange>(DeferredRanges.Ptr, DeferredRanges.Length).Clear();
+        }
+
         void Apply(ref World world, in DeferredImpulse imp)
         {
-            bool moved = imp.Displacement.x != 0f || imp.Displacement.y != 0f || imp.Displacement.z != 0f;
             int ci = CharacterOf(imp.Body);
-            if (ci >= 0)
-            {
-                if (Stored.Ptr[ci].SimulateDynamicBody) States.Ptr[ci].RelativeVelocity += imp.LinearVelocityChange;
-                if (moved) States.Ptr[ci].Pose.pos += imp.Displacement;
-                return;
-            }
+            if (ci >= 0) ApplyCharacter(ci, imp);
+            else ApplyBody(ref world, imp);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        readonly void ApplyCharacter(int ci, in DeferredImpulse imp)
+        {
+            if (Stored.Ptr[ci].SimulateDynamicBody) States.Ptr[ci].RelativeVelocity += imp.LinearVelocityChange;
+            if (imp.Displacement.x != 0f || imp.Displacement.y != 0f || imp.Displacement.z != 0f) States.Ptr[ci].Pose.pos += imp.Displacement;
+        }
+
+        static void ApplyBody(ref World world, in DeferredImpulse imp)
+        {
+            bool moved = imp.Displacement.x != 0f || imp.Displacement.y != 0f || imp.Displacement.z != 0f;
             if (BodyMath.HasVelocityAndMass(world, imp.Body))
             {
                 world.Wake(imp.Body);

@@ -638,3 +638,26 @@ Bench `Step` 15 %, `QuietAround` (neighbour gather) 12.6 %, `ProcessStatefulHits
 | this branch | 4.85, 4.99, 4.61 | 8.14, 8.53, 7.66 (harness 1.61, 1.73, 1.64 untimed) |
 
 Where the 4-worker broadphase goes now, per frame: bounds 1.3 ms (parallel), refit pieces 1.1 ms, serial finish 1.3 ms, and a full rebuild about every 24 frames at about 37 ms (1.5 ms averaged). The rebuild is a 37 ms hitch on the frame it lands on and is the next broadphase target: building the top of the tree serially and the subtrees in parallel can keep the same node layout.
+
+# Parallel grid build and impulse apply (`character/grid-build`)
+
+## What changed
+
+- `DynamicGrid` builds in phases that split over workers: `MeasureChunk`, `FinishMeasure`, `BoundChunk`, `FinishBounds`, `BuildChunk`, `CountCells`, `FinishCount`, `ScatterCells`. The ids are cut into fixed 4096-id chunks, and the per-chunk extent sums are added in chunk order, so the grid is the same for any worker count. `Build` runs the same phases in one thread.
+- The grid's cell size now comes from chunked sums, so its cells can differ from the old build. Results do not depend on the cell layout (`ScopedQueriesMatchWholeWorldQueries` already pins grid queries to whole-world queries), and every golden and digest is unchanged.
+- `CharacterSystem.ApplyDeferredRange` applies the impulses whose target character is in one range, in the same global order as `ApplyDeferredOrdered`. One caller also applies the impulses on other bodies. Each worker then writes back its own range. `FinishDeferred` clears the lists and ranges after the barrier.
+- The bench uses the split paths at more than one worker and the old serial calls at one worker.
+
+## Results
+
+100k characters, 120 frames, 4 vCPU VM, against `character/broadphase`. "Other" is the grid build, begin range, impulse apply and write-back.
+
+| Run | Other ms (base) | Other ms (this) |
+|---|---|---|
+| 4 workers, 5 runs | 8.07, 7.36, 8.14, 8.02, 8.28 | 4.22, 4.70, 4.51, 5.00, 5.75 |
+| 4 workers, rest mode | 8.18 | 4.83 |
+| 1 worker, 3 runs | 10.60, 10.28, 10.97 | 9.86, 10.20, 10.67 |
+
+At 4 workers "other" drops by about 3.1 ms per frame (about 40%), with grounded counts identical. One worker is unchanged.
+
+What remains at 4 workers, from a probe of each job: impulse apply and write-back about 1.6 ms (write-back is memory bound: one cache line read and one written per character), begin range and extent sums about 0.9 ms, scatter 0.55 ms, the two sizing passes about 0.35 ms each, counting 0.25 ms, and the serial cell prefix sum 0.25 ms. Each further cut is worth well under 1% of the frame, so the next targets are the 37 ms tree rebuild every ~24 frames and reusing each character's gathered region across frames (about 20% of character time).

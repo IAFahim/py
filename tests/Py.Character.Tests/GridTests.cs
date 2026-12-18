@@ -91,6 +91,54 @@ public unsafe class GridTests
         grid.Dispose();
     }
 
+    static void SameBytes<T>(in Buf<T> a, in Buf<T> b) where T : unmanaged
+    {
+        Assert.Equal(a.Length, b.Length);
+        Assert.True(new ReadOnlySpan<byte>(a.Ptr, a.Length * sizeof(T)).SequenceEqual(new ReadOnlySpan<byte>(b.Ptr, b.Length * sizeof(T))));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    [InlineData(7)]
+    public void PhasedBuildMatchesBuild(int parts)
+    {
+        using var r = new Rig();
+        Populate(r, 12000);
+        var whole = DynamicGrid.Create(16);
+        var phased = DynamicGrid.Create(16);
+        for (int frame = 0; frame < 3; frame++)
+        {
+            whole.Build(r.World);
+            int chunks = phased.BeginBuild(r.World);
+            Assert.True(chunks > 2);
+            for (int p = parts - 1; p >= 0; p--) for (int k = chunks * p / parts; k < chunks * (p + 1) / parts; k++) phased.MeasureChunk(r.World, k);
+            phased.FinishMeasure();
+            for (int p = parts - 1; p >= 0; p--) for (int k = chunks * p / parts; k < chunks * (p + 1) / parts; k++) phased.BoundChunk(r.World, k);
+            int cells = phased.FinishBounds(r.World);
+            for (int p = parts - 1; p >= 0; p--) for (int k = chunks * p / parts; k < chunks * (p + 1) / parts; k++) phased.BuildChunk(r.World, k);
+            for (int p = parts - 1; p >= 0; p--) phased.CountCells(r.World, (int)((long)cells * p / parts), (int)((long)cells * (p + 1) / parts));
+            phased.FinishCount(r.World);
+            for (int p = parts - 1; p >= 0; p--) phased.ScatterCells(r.World, (int)((long)cells * p / parts), (int)((long)cells * (p + 1) / parts));
+            Assert.True(phased.IsCurrent(r.World));
+            SameBytes(whole.Start, phased.Start);
+            SameBytes(whole.Ids, phased.Ids);
+            SameBytes(whole.Boxes, phased.Boxes);
+            SameBytes(whole.Large, phased.Large);
+            SameBytes(whole.Cells, phased.Cells);
+            Assert.Equal(whole.Width, phased.Width);
+            Assert.Equal(whole.Height, phased.Height);
+            Assert.Equal(BitConverter.SingleToInt32Bits(whole.Reach), BitConverter.SingleToInt32Bits(phased.Reach));
+            Assert.Equal(BitConverter.SingleToInt32Bits(whole.CellSize), BitConverter.SingleToInt32Bits(phased.CellSize));
+            Assert.Equal(BitConverter.SingleToInt32Bits(whole.OriginX), BitConverter.SingleToInt32Bits(phased.OriginX));
+            Assert.Equal(BitConverter.SingleToInt32Bits(whole.OriginZ), BitConverter.SingleToInt32Bits(phased.OriginZ));
+            for (int b = 0; b < r.World.Bodies.Length; b += 3) r.World.Bodies.Ptr[b].Pose.pos += new V3(Signed(3f), 0f, Signed(3f));
+            r.World.UpdateBroadphase();
+        }
+        whole.Dispose();
+        phased.Dispose();
+    }
+
     [Fact]
     public void GridGoesStaleWhenTheBroadphaseRuns()
     {
