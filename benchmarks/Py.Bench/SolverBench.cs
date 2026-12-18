@@ -50,6 +50,19 @@ namespace Py.Bench
             return 0;
         }
 
+        public static int Shape(string[] all)
+        {
+            var list = new System.Collections.Generic.List<string>();
+            foreach (var arg in all) if (!Option(arg)) list.Add(arg);
+            int count = int.Parse(list[1]);
+            int ticks = list.Count > 2 ? int.Parse(list[2]) : 240;
+            var w = Build(count);
+            for (int t = 0; t < ticks; t++) w.Step(4);
+            w.SolveShape(workers);
+            w.Dispose();
+            return 0;
+        }
+
         static double Time(ref World w, int stage, int reps)
         {
             var samples = new double[reps];

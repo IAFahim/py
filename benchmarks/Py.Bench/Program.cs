@@ -45,6 +45,7 @@ namespace Py.Bench
         public static int Main(string[] args)
         {
             if (args.Length > 0 && args[0] == "solver") return SolverBench.Run(args);
+            if (args.Length > 0 && args[0] == "shape") return SolverBench.Shape(args);
             if (args.Length > 0 && args[0] == "stages") return SolverBench.Stages(args);
             if (args.Length > 0 && (args[0] == "rays" || args[0] == "agents" || args[0] == "snapshot" || args[0] == "rewind")) return ScaleBench.Run(args);
             int side = 708;

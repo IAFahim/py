@@ -77,7 +77,7 @@ namespace Py
         public float Pushout;
     }
 
-    public static unsafe class ContactSolver
+    public static unsafe partial class ContactSolver
     {
         public const int TrackMax = 1;
         public const int TrackTotal = 2;
