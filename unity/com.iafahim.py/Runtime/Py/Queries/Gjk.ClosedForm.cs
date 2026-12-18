@@ -366,7 +366,7 @@ namespace Py
             return true;
         }
 
-        static float SegmentBoxClosest(V3 p0, V3 p1, V3 h, out V3 sp, out V3 bp)
+        internal static float SegmentBoxClosest(V3 p0, V3 p1, V3 h, out V3 sp, out V3 bp)
         {
             sp = p0;
             bp = ClampBox(p0, h);
@@ -379,29 +379,46 @@ namespace Py
                 sp = p1;
                 bp = q1;
             }
-            for (int axis = 0; axis < 3; axis++)
+            var lo = M.Min(p0, p1);
+            var hi = M.Max(p0, p1);
+            float scale = MathF.Abs(p0.x) + MathF.Abs(p0.y) + MathF.Abs(p0.z) + MathF.Abs(p1.x) + MathF.Abs(p1.y) + MathF.Abs(p1.z) + h.x + h.y + h.z;
+            float reach = MathF.Sqrt(best) + 1e-5f * (scale + 1f);
+            float reach2 = reach * reach;
+            var below = M.Max(M.Max(lo + h, -h - hi), default);
+            var above = M.Max(M.Max(lo - h, h - hi), default);
+            var along = M.Max(M.Max(lo - h, -h - hi), default);
+            below *= below;
+            above *= above;
+            along *= along;
+            var near = M.Min(below, above);
+            if (along.x + near.y + near.z <= reach2) BoxEdges(0, p0, p1, h, along.x, below.y, above.y, below.z, above.z, reach2, ref best, ref sp, ref bp);
+            if (along.y + near.x + near.z <= reach2) BoxEdges(1, p0, p1, h, along.y, below.x, above.x, below.z, above.z, reach2, ref best, ref sp, ref bp);
+            if (along.z + near.x + near.y <= reach2) BoxEdges(2, p0, p1, h, along.z, below.x, above.x, below.y, above.y, reach2, ref best, ref sp, ref bp);
+            return best;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static void BoxEdges(int axis, V3 p0, V3 p1, V3 h, float ga2, float um, float up, float vm, float vp, float reach2, ref float best, ref V3 sp, ref V3 bp)
+        {
+            for (int k = 0; k < 4; k++)
             {
-                int u = axis == 0 ? 1 : 0;
-                int v = axis == 2 ? 1 : 2;
-                for (int k = 0; k < 4; k++)
+                bool hu = (k & 1) != 0, hv = (k & 2) != 0;
+                if (ga2 + (hu ? up : um) + (hv ? vp : vm) > reach2) continue;
+                float eu, ev, ea = axis == 0 ? h.x : axis == 1 ? h.y : h.z;
+                if (axis == 0) { eu = hu ? h.y : -h.y; ev = hv ? h.z : -h.z; }
+                else if (axis == 1) { eu = hu ? h.x : -h.x; ev = hv ? h.z : -h.z; }
+                else { eu = hu ? h.x : -h.x; ev = hv ? h.y : -h.y; }
+                var e0 = axis == 0 ? new V3(-ea, eu, ev) : axis == 1 ? new V3(eu, -ea, ev) : new V3(eu, ev, -ea);
+                var e1 = axis == 0 ? new V3(ea, eu, ev) : axis == 1 ? new V3(eu, ea, ev) : new V3(eu, ev, ea);
+                SegmentSegment(p0, p1, e0, e1, out _, out _, out var c0, out var c1);
+                float dd = M.LengthSq(c0 - c1);
+                if (dd < best)
                 {
-                    var e0 = default(V3);
-                    e0[u] = (k & 1) != 0 ? h[u] : -h[u];
-                    e0[v] = (k & 2) != 0 ? h[v] : -h[v];
-                    var e1 = e0;
-                    e0[axis] = -h[axis];
-                    e1[axis] = h[axis];
-                    SegmentSegment(p0, p1, e0, e1, out _, out _, out var c0, out var c1);
-                    float dd = M.LengthSq(c0 - c1);
-                    if (dd < best)
-                    {
-                        best = dd;
-                        sp = c0;
-                        bp = c1;
-                    }
+                    best = dd;
+                    sp = c0;
+                    bp = c1;
                 }
             }
-            return best;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
