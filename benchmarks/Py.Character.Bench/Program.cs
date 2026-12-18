@@ -29,7 +29,8 @@ public static unsafe class Program
             Count = count;
             W = (World*)NativeMemory.AllocZeroed((nuint)sizeof(World));
             Sys = (CharacterSystem*)NativeMemory.AllocZeroed((nuint)sizeof(CharacterSystem));
-            Contexts = (CharacterContext*)NativeMemory.AllocZeroed((nuint)(sizeof(CharacterContext) * workers));
+            Contexts = (CharacterContext*)NativeMemory.AlignedAlloc((nuint)(sizeof(CharacterContext) * workers), 64);
+            NativeMemory.Clear(Contexts, (nuint)(sizeof(CharacterContext) * workers));
             *W = World.Create(count + 4096);
             *Sys = CharacterSystem.Create(count);
             for (int i = 0; i < workers; i++) Contexts[i] = CharacterContext.Create(32, i);
@@ -265,7 +266,7 @@ public static unsafe class Program
             Inputs.Dispose();
             Sys->Dispose();
             W->Dispose();
-            NativeMemory.Free(Contexts);
+            NativeMemory.AlignedFree(Contexts);
             NativeMemory.Free(Sys);
             NativeMemory.Free(W);
         }
