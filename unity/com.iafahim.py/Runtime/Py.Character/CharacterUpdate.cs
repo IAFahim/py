@@ -8,8 +8,15 @@ namespace Py.Character
     {
         public static void UpdateCharacter<R, W>(ref R rules, ref W world, ref CharacterStep s) where R : struct, ICharacterRules where W : struct, ICharacterWorld
         {
-            var steps = rules.Steps;
             PrefetchCharacter(ref s);
+            if (s.System->Rest.Enabled && TryRest(ref rules, ref world, ref s)) return;
+            UpdateAwake(ref rules, ref world, ref s);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void UpdateAwake<R, W>(ref R rules, ref W world, ref CharacterStep s) where R : struct, ICharacterRules where W : struct, ICharacterWorld
+        {
+            var steps = rules.Steps;
             Initialize(ref rules, ref world, ref s, s.Dt);
             ParentMovement(ref rules, ref world, ref s, s.State->WasGroundedBeforeCharacterUpdate);
             ApplyRotationFromParent(ref s);
@@ -92,27 +99,46 @@ namespace Py.Character
             float probe = props.SnapToGround && b.WasGroundedBeforeCharacterUpdate ? props.GroundSnappingDistance : CharacterConstants.DefaultGroundProbeLength;
             bool grounded = GroundDetection(ref rules, ref world, ref s, probe, out var groundHit, out float distance);
 
-            if (grounded && props.SnapToGround)
+            if (!grounded)
+            {
+                b.IsGrounded = false;
+                b.GroundHit = groundHit;
+                return;
+            }
+            if (props.SnapToGround)
             {
                 b.Pose.pos -= b.GroundingUp * distance;
                 b.Pose.pos += b.GroundingUp * CharacterConstants.CollisionOffset;
             }
+            Land(ref rules, ref s, groundHit);
+        }
 
-            var finalHit = groundHit;
-            if (grounded)
-            {
-                s.Context->ProjectionHits.Add(ProjectionHit.Create(groundHit, true));
-                bool tmpGrounded = b.WasGroundedBeforeCharacterUpdate;
-                var tmpGroundHit = groundHit;
-                var before = b.RelativeVelocity;
-                rules.ProjectVelocityOnHits(ref s, ref b.RelativeVelocity, ref tmpGrounded, ref tmpGroundHit, M.NormalizeSafe(before));
-                var hit = CharacterHit.Create(groundHit, b.WasGroundedBeforeCharacterUpdate, true, before);
-                hit.CharacterVelocityAfterHit = b.RelativeVelocity;
-                s.Context->Hits.Add(hit);
-                finalHit = tmpGroundHit;
-            }
-            b.IsGrounded = grounded;
-            b.GroundHit = finalHit;
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static void Land<R>(ref R rules, ref CharacterStep s, in BasicHit groundHit) where R : struct, ICharacterRules
+        {
+            ref var b = ref *s.State;
+            ref var ph = ref Next(ref s.Context->ProjectionHits);
+            ph.Hit = groundHit;
+            ph.IsGroundedOnHit = true;
+            bool tmpGrounded = b.WasGroundedBeforeCharacterUpdate;
+            var tmpGroundHit = groundHit;
+            var before = b.RelativeVelocity;
+            rules.ProjectVelocityOnHits(ref s, ref b.RelativeVelocity, ref tmpGrounded, ref tmpGroundHit, M.NormalizeSafe(before));
+            ref var hit = ref Next(ref s.Context->Hits);
+            hit.Hit = groundHit;
+            hit.WasCharacterGroundedOnHitEnter = b.WasGroundedBeforeCharacterUpdate;
+            hit.IsGroundedOnHit = true;
+            hit.CharacterVelocityBeforeHit = before;
+            hit.CharacterVelocityAfterHit = b.RelativeVelocity;
+            b.IsGrounded = true;
+            b.GroundHit = tmpGroundHit;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static ref T Next<T>(ref Buf<T> buf) where T : unmanaged
+        {
+            if (buf.Length == buf.Capacity) buf.Reserve(buf.Length + 1);
+            return ref buf.Ptr[buf.Length++];
         }
 
         public static bool GroundDetection<R, W>(ref R rules, ref W world, ref CharacterStep s, float probeLength, out BasicHit groundHit, out float distance) where R : struct, ICharacterRules where W : struct, ICharacterWorld
