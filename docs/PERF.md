@@ -747,3 +747,23 @@ Same machine, builds interleaved, pinned to one core, median of 41 rounds over 1
 `VehicleWorld.Load` is 4.8x faster. `VehicleBody.Load` still returns a copy, so it does not change. At 10k vehicles the load is about 0.3 ms of an 18 ms frame, under this VM's noise, so the whole-frame figure moves within noise (18.4 ms main, 18.4 ms branch).
 
 Digests at 10k are identical for `--world` (8206849932D86005), `--round` (820A5C895F3A8B1F), `--solver` (7EA35711DEF4BE22), `--solver --round` (CF58D1385642D58D), `--parallel` (8206849932D86005) and `--parked` (7D06C75A6F57E4B5). `--verify` digests at 10k, 100k and 1M are unchanged. Goldens are identical at w1 and w4.
+
+# Lane solver vectors by reference (`vehicles/lane-in`)
+
+## What changed
+
+`SolveLanes` cannot tier up (it uses `stackalloc`), so it is compiled once with full opts and no PGO. It passed `gravity` and `com` by value to `SolveConstants` and `Gather`. On x64 SysV a 12-byte `V3` travels in two XMM registers, so the JIT stored the three floats to stack slots one at a time and read the first two back with one 8-byte load. That load cannot be forwarded from two 4-byte stores and stalls until the stores retire. `perf annotate` put 15% of the `SolveLanes` samples on those reloads. `Solve`, `SolveLanes`, `SolveScalar`, `SolveConstants` and `Gather` now take `in V3` (and `in Q` for the inertia frame), so each call passes an address. The public `VehicleSimulation.Step` keeps its by-value `V3 gravity`.
+
+## Results
+
+Scanning the JIT output of every optimized method in a `--world` run, `SolveLanes` had 4 of these repacks and now has 0. The other matches are small methods that are inlined on the hot path.
+
+Builds interleaved on the same VM, median ns per vehicle:
+
+| method | main | `in` |
+|---|---|---|
+| VehicleSimulation.Step 2 substeps (8 pairs) | 818 | 810 |
+| VehicleSimulation.Step 12 substeps (8 pairs) | 2160 | 2144 |
+| VehicleSimulation.Solve 1 substep (10 pairs) | 236 | 238 |
+
+The gain is about 1% of a step, which is the size of the stall. The single-substep path, which uses `SolveScalar`, is unchanged. Digests at 10k are identical for default, `--round`, `--solver`, `--solver --round`, `--parallel`, `--parked` and `--substeps 12`; `--verify` at 1k, 10k, 100k and 1M is unchanged; goldens are identical at w1 and w4.

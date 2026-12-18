@@ -86,16 +86,16 @@ namespace Py.Vehicles
             ReadOnlySpan<WheelSpec> wheelSpecs,
             Span<WheelContact> contacts,
             Span<WheelFrame> frames,
-            V3 gravity,
+            in V3 gravity,
             float deltaTime)
         {
             if (spec.Substeps < 2 || wheels.Length < 2)
             {
-                SolveScalar(ref body, in spec, wheels, wheelSpecs, contacts, frames, gravity, deltaTime);
+                SolveScalar(ref body, in spec, wheels, wheelSpecs, contacts, frames, in gravity, deltaTime);
             }
             else
             {
-                SolveLanes(ref body, in spec, wheels, wheelSpecs, contacts, frames, gravity, deltaTime);
+                SolveLanes(ref body, in spec, wheels, wheelSpecs, contacts, frames, in gravity, deltaTime);
             }
         }
 
@@ -107,7 +107,7 @@ namespace Py.Vehicles
             ReadOnlySpan<WheelSpec> wheelSpecs,
             Span<WheelContact> contacts,
             Span<WheelFrame> frames,
-            V3 gravity,
+            in V3 gravity,
             float deltaTime)
         {
             int count = wheels.Length;
@@ -126,7 +126,7 @@ namespace Py.Vehicles
             float anchorGain = StaticAnchorBias * inverseH;
             V3 com = body.WorldCenterOfMass;
             Q inertiaFrame = body.InertiaFrame;
-            SolveConstants(in body, wheelSpecs, contacts, frames, gravity, sliceTime, com, inertiaFrame);
+            SolveConstants(in body, wheelSpecs, contacts, frames, in gravity, sliceTime, in com, in inertiaFrame);
 
             int groupCount = (count + LaneWidth - 1) / LaneWidth;
             Span<WheelGroup> groups = stackalloc WheelGroup[groupCount];
@@ -158,7 +158,7 @@ namespace Py.Vehicles
 
             for (int g = 0; g < groupCount; g++)
             {
-                Gather(ref groups[g], g * LaneWidth, count, wheels, wheelSpecs, contacts, frames, com, h);
+                Gather(ref groups[g], g * LaneWidth, count, wheels, wheelSpecs, contacts, frames, in com, h);
             }
 
             F4 hLane = Wide.Splat(h);
@@ -380,7 +380,7 @@ namespace Py.Vehicles
             ReadOnlySpan<WheelSpec> wheelSpecs,
             Span<WheelContact> contacts,
             Span<WheelFrame> frames,
-            V3 com,
+            in V3 com,
             float h)
         {
             int last = count - 1;
