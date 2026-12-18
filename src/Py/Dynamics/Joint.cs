@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.InteropServices;
 
 namespace Py
 {
@@ -7,16 +8,20 @@ namespace Py
         BallSocket,
         Distance,
         Hinge,
-        Fixed
+        Fixed,
+        Prismatic
     }
 
     [Serializable]
+    [StructLayout(LayoutKind.Explicit, Size = 28)]
     public struct JointDrive
     {
-        public Q Target;
-        public float Stiffness;
-        public float Damping;
-        public float MaxTorque;
+        [FieldOffset(0)] public Q Target;
+        [FieldOffset(0)] public float TargetPosition;
+        [FieldOffset(16)] public float Stiffness;
+        [FieldOffset(20)] public float Damping;
+        [FieldOffset(24)] public float MaxTorque;
+        [FieldOffset(24)] public float MaxForce;
     }
 
     [Serializable]
@@ -85,6 +90,17 @@ namespace Py
         }
 
         public static Joint Fixed(int bodyA, Pose frameA, int bodyB, Pose frameB) => Make(JointType.Fixed, bodyA, bodyB, frameA, frameB);
+
+        public static Joint Prismatic(int bodyA, Pose frameA, int bodyB, Pose frameB) => Make(JointType.Prismatic, bodyA, bodyB, frameA, frameB);
+
+        public static Joint Prismatic(int bodyA, Pose frameA, int bodyB, Pose frameB, float lower, float upper)
+        {
+            var j = Make(JointType.Prismatic, bodyA, bodyB, frameA, frameB);
+            j.EnableLimit = 1;
+            j.MinDistance = lower;
+            j.MaxDistance = upper;
+            return j;
+        }
     }
 
     [Serializable]
