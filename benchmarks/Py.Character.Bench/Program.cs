@@ -231,7 +231,12 @@ public static unsafe class Program
             long h0 = Stopwatch.GetTimestamp();
             RunJob(5);
             long t0 = Stopwatch.GetTimestamp();
-            if (Sys->BeginMaps(*W))
+            if (Workers == 1)
+            {
+                Sys->EnsureMaps(*W);
+                Sys->BeginRange(0, Count);
+            }
+            else if (Sys->BeginMaps(*W))
             {
                 Chunks = Sys->Neighbors.Chunks.Length;
                 RunJob(7);
@@ -247,8 +252,16 @@ public static unsafe class Program
             long t1 = Stopwatch.GetTimestamp();
             RunJob(1);
             long t2 = Stopwatch.GetTimestamp();
-            RunJob(10);
-            Sys->FinishDeferred(Contexts, Workers);
+            if (Workers == 1)
+            {
+                Sys->ApplyDeferredOrdered(ref *W, Contexts, 1);
+                Sys->WriteBack(ref *W);
+            }
+            else
+            {
+                RunJob(10);
+                Sys->FinishDeferred(Contexts, Workers);
+            }
             long h1 = Stopwatch.GetTimestamp();
             RunJob(6);
             long t3 = Stopwatch.GetTimestamp();

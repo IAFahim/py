@@ -705,7 +705,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `CharacterSystem.Add(ref World, int, Pose, Filter, in CharacterProperties, ushort, ulong)` | instance | Py.Character.Bench: AddRemove.Run | measured | via M.Max |
 | `CharacterSystem.Attach(in World, int, in CharacterProperties)` | instance | Py.Character.Bench: AttachRemove.Run | measured | via M.Max |
 | `CharacterSystem.Remove(int)` | instance | Py.Character.Bench: AddRemove.Run; Py.Character.Bench: AttachRemove.Run | measured | no |
-| `CharacterSystem.EnsureMaps(in World)` | instance | Py.Character.Bench: EnsureMaps.Run | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing | via M.Max |
+| `CharacterSystem.EnsureMaps(in World)` | instance | Py.Character.Bench: Bench.Step; Py.Character.Bench: EnsureMaps.Run | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing | via M.Max |
 | `CharacterSystem.BeginMaps(in World)` | instance | Py.Character.Bench: Bench.Step | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterSystem.EnsureMaps | no |
 | `CharacterSystem.CharacterOf(int)` | instance | Py.Character.Bench: CharacterOf.Run | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterUpdate.UpdateCharacter | no |
 | `CharacterSystem.PlatformOf(int)` | instance | Py.Character.Bench: PlatformOf.Run | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterUpdate.UpdateCharacter | no |
@@ -722,10 +722,10 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `CharacterSystem.UpdateRange<R>(ref World, ref R, ref CharacterContext, int, int, float)` | instance | Py.Character.Bench: UpdateRange.Run | measured | via M.Max |
 | `CharacterSystem.UpdateRange<R, W>(ref World, ref R, ref W, ref CharacterContext, int, int, float)` | wrapper -> CharacterUpdate.UpdateCharacter | Py.Character.Bench: UpdateRangeWorld.Run; Py.Character.Bench: UpdateRangeGeneric.Run | measured | via M.Max |
 | `CharacterSystem.ApplyDeferred(ref World, ref CharacterContext)` | instance | Py.Character.Bench: ApplyDeferred.Run | measured | no |
-| `CharacterSystem.ApplyDeferredOrdered(ref World, CharacterContext*, int)` | instance | Py.Character.Bench: ApplyOrdered.Run | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing | no |
+| `CharacterSystem.ApplyDeferredOrdered(ref World, CharacterContext*, int)` | instance | Py.Character.Bench: Bench.Step; Py.Character.Bench: ApplyOrdered.Run | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing | no |
 | `CharacterSystem.ApplyDeferredRange(ref World, CharacterContext*, int, int, int, bool)` | instance | Py.Character.Bench: Bench.Step; Py.Character.Bench: ApplyRange.Run | measured | no |
 | `CharacterSystem.FinishDeferred(CharacterContext*, int)` | instance | Py.Character.Bench: Bench.Step; Py.Character.Bench: ApplyRange.Run | measured | no |
-| `CharacterSystem.WriteBack(ref World)` | instance | Py.Character.Bench: WriteBack.Run | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing | no |
+| `CharacterSystem.WriteBack(ref World)` | instance | Py.Character.Bench: Bench.Step; Py.Character.Bench: WriteBack.Run | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing | no |
 | `CharacterSystem.WriteBack(ref World, int, int)` | instance | Py.Character.Bench: Bench.Step | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing | no |
 | `CharacterSystem.Tick<R>(ref World, ref R, ref CharacterContext, float)` | instance | Py.Character.Bench: Tick.Run | measured | via M.Max |
 | `CharacterSystem.StatefulCount(int)` | instance | Py.Character.Bench: StatefulCount.Run | measured | no |
