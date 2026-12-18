@@ -86,6 +86,20 @@ namespace Py.Micro
         }
 
         [Benchmark(OperationsPerInvoke = Data.N)]
+        public int RayMaskAboveBelow()
+        {
+            float* enter = stackalloc float[4];
+            var inv = new V3(1f / 3f, 1f / 0f, 1f / 7f);
+            int m = 0;
+            for (int i = 0; i < Data.N; i++)
+            {
+                var o = origins[i];
+                m += Wide.RayMask(wide.Ptr + (i & 63), Aabb.RayAbove(o, inv), Aabb.RayBelow(o, inv), inv, new V3(0.3f), 1f, enter);
+            }
+            return m;
+        }
+
+        [Benchmark(OperationsPerInvoke = Data.N)]
         public int OverlapMask()
         {
             int m = 0;

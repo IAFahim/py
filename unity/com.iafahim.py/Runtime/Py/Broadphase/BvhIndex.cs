@@ -324,6 +324,8 @@ namespace Py
                 return;
             }
             var inv = new V3(1f / delta.x, 1f / delta.y, 1f / delta.z);
+            var above = Aabb.RayAbove(origin, inv);
+            var below = Aabb.RayBelow(origin, inv);
             float max = maxFraction;
             var wide = Wide.Ptr;
             var items = Items.Ptr;
@@ -339,14 +341,14 @@ namespace Py
             {
                 hugeMask = cellHuge.Ptr[ci];
                 var cell = cells.Ptr + ci;
-                int mask = Py.Wide.RayMask(cell, origin, inv, inflate, max, enter);
+                int mask = Py.Wide.RayMask(cell, above, below, inv, inflate, max, enter);
                 sp = Py.Wide.PushOrdered(cell, mask, enter, st, sd, 0);
             }
             else
             {
                 hugeMask = 0;
                 for (int j = 0; j < huge.Length; j++)
-                    hugeMask |= Py.Wide.RayMask(huge.Ptr + j, origin, inv, inflate, max, enter) << (j * 4);
+                    hugeMask |= Py.Wide.RayMask(huge.Ptr + j, above, below, inv, inflate, max, enter) << (j * 4);
                 st[0] = 0;
                 sd[0] = float.NegativeInfinity;
                 sp = 1;
@@ -381,7 +383,7 @@ namespace Py
                     continue;
                 }
                 var n = wide + code;
-                int m = Py.Wide.RayMask(n, origin, inv, inflate, max, enter);
+                int m = Py.Wide.RayMask(n, above, below, inv, inflate, max, enter);
                 sp = Py.Wide.PushOrdered(n, m, enter, st, sd, sp);
             }
             for (; h < hn; h++)

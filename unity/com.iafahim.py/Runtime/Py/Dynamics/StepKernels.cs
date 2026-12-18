@@ -805,9 +805,10 @@ namespace Py
         }
 
         [SkipLocalsInit]
-        public static int Prepare(in PrepareJob job, int start, int end, out bool bouncy)
+        public static int Prepare(in PrepareJob job, int start, int end, out bool bouncy, out bool reports)
         {
             bouncy = false;
+            reports = false;
             var sb = job.SolverBodies;
             var st = job.States;
             var map = job.Map;
@@ -820,6 +821,7 @@ namespace Py
             {
                 ref var info = ref job.Infos[p];
                 if (info.ConstraintCount == 0) continue;
+                if (info.Report != 0 && info.Trigger == 0) reports = true;
                 int a = info.A, b = info.B;
                 if (cursor < 0) cursor = WarmStart(job, a, b);
                 while (cursor < warmCount && (warm[cursor].BodyA < a || (warm[cursor].BodyA == a && warm[cursor].BodyB < b))) cursor++;
@@ -852,8 +854,6 @@ namespace Py
                     c->T1x[l] = t1.x;
                     c->T1y[l] = t1.y;
                     c->T1z[l] = t1.z;
-                    c->MA[l] = A.InvMass;
-                    c->MB[l] = B.InvMass;
                     StoreSym(c->IA, l, A.InvI);
                     StoreSym(c->IB, l, B.InvI);
                     c->Friction[l] = friction;
@@ -875,18 +875,18 @@ namespace Py
                         var pa = pb + n * cp.Distance;
                         var rA = ia == 0 ? default : pa - A.Com;
                         var rB = ib == 0 ? default : pb - B.Com;
-                        c->RAx[s] = rA.x;
-                        c->RAy[s] = rA.y;
-                        c->RAz[s] = rA.z;
-                        c->RBx[s] = rB.x;
-                        c->RBy[s] = rB.y;
-                        c->RBz[s] = rB.z;
-                        c->Sep[s] = cp.Distance;
+                        c->P[ContactBlock.At(s) + ContactBlock.RAx] = rA.x;
+                        c->P[ContactBlock.At(s) + ContactBlock.RAy] = rA.y;
+                        c->P[ContactBlock.At(s) + ContactBlock.RAz] = rA.z;
+                        c->P[ContactBlock.At(s) + ContactBlock.RBx] = rB.x;
+                        c->P[ContactBlock.At(s) + ContactBlock.RBy] = rB.y;
+                        c->P[ContactBlock.At(s) + ContactBlock.RBz] = rB.z;
+                        c->P[ContactBlock.At(s) + ContactBlock.Sep] = cp.Distance;
                         var angA = M.Cross(rA, n);
                         var angB = M.Cross(rB, n);
-                        c->NMass[s] = InvK(A, B, angA, angB);
-                        c->T1Mass[s] = InvK(A, B, M.Cross(rA, t1), M.Cross(rB, t1));
-                        c->T2Mass[s] = InvK(A, B, M.Cross(rA, t2), M.Cross(rB, t2));
+                        c->P[ContactBlock.At(s) + ContactBlock.NMass] = InvK(A, B, angA, angB);
+                        c->P[ContactBlock.At(s) + ContactBlock.T1Mass] = InvK(A, B, M.Cross(rA, t1), M.Cross(rB, t1));
+                        c->P[ContactBlock.At(s) + ContactBlock.T2Mass] = InvK(A, B, M.Cross(rA, t2), M.Cross(rB, t2));
                         rv[s] = M.Dot(n, SA.V - SB.V) + M.Dot(SA.W, angA) - M.Dot(SB.W, angB);
                         float ni = 0f, f1 = 0f, f2 = 0f;
                         for (int w = cursor; w < warmEnd; w++)
@@ -898,9 +898,9 @@ namespace Py
                             f2 = M.Dot(e.Friction, t2);
                             break;
                         }
-                        c->Nimp[s] = ni;
-                        c->T1imp[s] = f1;
-                        c->T2imp[s] = f2;
+                        c->P[ContactBlock.At(s) + ContactBlock.Nimp] = ni;
+                        c->P[ContactBlock.At(s) + ContactBlock.T1imp] = f1;
+                        c->P[ContactBlock.At(s) + ContactBlock.T2imp] = f2;
                         c->MaxN[s] = 0f;
                         c->TotalN[s] = 0f;
                     }
@@ -956,8 +956,8 @@ namespace Py
                             KeyA = m.KeyA,
                             KeyB = m.KeyB,
                             Feature = Contacts.Get(m, q).Feature,
-                            Normal = c->Nimp[s],
-                            Friction = t1 * c->T1imp[s] + t2 * c->T2imp[s]
+                            Normal = c->P[ContactBlock.At(s) + ContactBlock.Nimp],
+                            Friction = t1 * c->P[ContactBlock.At(s) + ContactBlock.T1imp] + t2 * c->P[ContactBlock.At(s) + ContactBlock.T2imp]
                         };
                     }
                 }
@@ -1026,7 +1026,7 @@ namespace Py
             }
         }
 
-        public static void Integrate(SolverBody* sb, BodyState* st, float h, int start, int end)
+        public static void Integrate(SolverBody* sb, BodyState* st, float h, int start, int end, bool inertia)
         {
             for (int i = start; i < end; i++)
             {
@@ -1041,7 +1041,7 @@ namespace Py
                 if (M.LengthSq(s.W) > 0f)
                 {
                     b.Rot = M.Integrate(b.Rot, s.W, h);
-                    if (b.InvMass > 0f) b.InvI = Mat.WorldInverseInertia(b.Rot * b.InertiaRot, b.InvLocal);
+                    if (inertia && b.InvMass > 0f) b.InvI = Mat.WorldInverseInertia(b.Rot * b.InertiaRot, b.InvLocal);
                 }
             }
         }

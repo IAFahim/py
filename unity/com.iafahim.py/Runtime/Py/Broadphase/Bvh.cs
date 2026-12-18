@@ -553,6 +553,8 @@ namespace Py
             var inv = new V3(1f / delta.x, 1f / delta.y, 1f / delta.z);
             float max = maxFraction;
             if (Wide.Length == 0) return;
+            var above = Aabb.RayAbove(origin, inv);
+            var below = Aabb.RayBelow(origin, inv);
             var wide = Wide.Ptr;
             var items = Items.Ptr;
             int* st = stackalloc int[Py.Wide.StackSize];
@@ -575,7 +577,7 @@ namespace Py
                     continue;
                 }
                 var n = wide + code;
-                int mask = Py.Wide.RayMask(n, origin, inv, inflate, max, enter);
+                int mask = Py.Wide.RayMask(n, above, below, inv, inflate, max, enter);
                 sp = Py.Wide.PushOrdered(n, mask, enter, st, sd, sp);
             }
         }

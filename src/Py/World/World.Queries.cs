@@ -23,6 +23,8 @@ namespace Py
             v.Collector = collector;
             var delta = input.End - input.Start;
             v.InvDelta = new V3(1f / delta.x, 1f / delta.y, 1f / delta.z);
+            v.Above = Aabb.RayAbove(input.Start, v.InvDelta);
+            v.Below = Aabb.RayBelow(input.Start, v.InvDelta);
             float max = collector.MaxFraction;
             StaticTree.SweepPruned(input.Start, delta, default, max, ref v);
             if (!v.Stop) DynamicTree.Sweep(input.Start, delta, default, max, ref v);
@@ -44,6 +46,8 @@ namespace Py
             public Body* Bodies;
             public Aabb* Bounds;
             public V3 InvDelta;
+            public V3 Above;
+            public V3 Below;
             public ShapeStore Shapes;
             public RayInput Input;
             public C Collector;
@@ -53,7 +57,7 @@ namespace Py
             {
                 if (!Accept(Bodies, body, Input.Filter, Input.IgnoreBody)) return true;
                 float max = M.Min(maxFraction, Collector.MaxFraction);
-                if (!Bounds[body].RayHit(Input.Start, InvDelta, max, out _)) return true;
+                if (!Bounds[body].RayHit(Above, Below, InvDelta, max, out _)) return true;
                 ref var b = ref Bodies[body];
                 var delta = Input.End - Input.Start;
                 if (!Narrow.RayShape(Shapes, b.Shape, b.Pose, Input.Start, delta, max, out float f, out var n, out int sk)) return true;
@@ -88,6 +92,8 @@ namespace Py
                 v.Origin = bb.Center;
                 v.Inflate = bb.Extents * 0.5f;
                 v.InvDelta = new V3(1f / ip->Translation.x, 1f / ip->Translation.y, 1f / ip->Translation.z);
+                v.Above = Aabb.RayAbove(v.Origin, v.InvDelta);
+                v.Below = Aabb.RayBelow(v.Origin, v.InvDelta);
                 float max = collector.MaxFraction;
                 StaticTree.SweepPruned(v.Origin, ip->Translation, v.Inflate, max, ref v);
                 if (!v.Stop) DynamicTree.Sweep(v.Origin, ip->Translation, v.Inflate, max, ref v);
@@ -112,6 +118,8 @@ namespace Py
             public V3 Origin;
             public V3 Inflate;
             public V3 InvDelta;
+            public V3 Above;
+            public V3 Below;
             public ShapeStore* Shapes;
             public CastInput* Input;
             public C Collector;
@@ -122,7 +130,7 @@ namespace Py
                 if (!Accept(Bodies, body, Input->Filter, Input->IgnoreBody)) return true;
                 float max = M.Min(maxFraction, Collector.MaxFraction);
                 var bb = Bounds[body];
-                if (!new Aabb(bb.min - Inflate, bb.max + Inflate).RayHit(Origin, InvDelta, max, out _)) return true;
+                if (!new Aabb(bb.min - Inflate, bb.max + Inflate).RayHit(Above, Below, InvDelta, max, out _)) return true;
                 ref var b = ref Bodies[body];
                 if (!Narrow.CastShape(*Shapes, Input->Shape, Input->Start, Input->Translation, b.Shape, b.Pose, max, out float f, out var p, out var n, out int sk)) return true;
                 var hit = new CastHit { Fraction = f, Position = p, Normal = n, Body = body, SubKey = sk, Material = b.Material };

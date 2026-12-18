@@ -8,6 +8,7 @@ namespace Py
         public const int MaxColors = 64;
 
         const int TailBlocksPerWorker = 8;
+        const int BlockCost = 4;
 
         public readonly int ColorCount => dyn.ColorCount;
 
@@ -31,6 +32,7 @@ namespace Py
             var start = dyn.ColorStart.Ptr;
             var lanes = dyn.ColorLanes.Ptr;
             var blocks = dyn.Blocks.Ptr;
+            var st = dyn.States.Ptr;
             for (int c = 0; c < dyn.ColorCount; c++)
             {
                 for (int i = 0; i < lanes[c]; i++)
@@ -41,7 +43,7 @@ namespace Py
                         var bj = blocks + start[c] + (j >> ContactBlock.Shift);
                         int li = i & ContactBlock.Mask, lj = j & ContactBlock.Mask;
                         int ai = bi->A[li], bbi = bi->B[li], aj = bj->A[lj], bbj = bj->B[lj];
-                        bool mai = bi->MA[li] > 0f, mbi = bi->MB[li] > 0f, maj = bj->MA[lj] > 0f, mbj = bj->MB[lj] > 0f;
+                        bool mai = st[ai].InvMass > 0f, mbi = st[bbi].InvMass > 0f, maj = st[aj].InvMass > 0f, mbj = st[bbj].InvMass > 0f;
                         if ((mai && ((maj && ai == aj) || (mbj && ai == bbj))) || (mbi && ((maj && bbi == aj) || (mbj && bbi == bbj)))) conflicts++;
                     }
                 }
@@ -59,6 +61,7 @@ namespace Py
             dyn.Slots.Resize(mc);
             dyn.ColorLanes.Resize(MaxColors + 1);
             dyn.ColorStart.Resize(MaxColors + 2);
+            dyn.ColorPoints.Resize((MaxColors + 1) * 5);
             var slots = dyn.Slots.Ptr;
             var lanes = dyn.ColorLanes.Ptr;
             for (int c = 0; c <= MaxColors; c++) lanes[c] = 0;
@@ -93,6 +96,7 @@ namespace Py
             {
                 start[c] = blocks;
                 blocks += (lanes[c] + ContactBlock.Mask) >> ContactBlock.Shift;
+                for (int k = 0; k < 5; k++) dyn.ColorPoints.Ptr[c * 5 + k] = hist[c * 5 + k];
                 int at = start[c] * ContactBlock.Lanes;
                 for (int k = 0; k < 5; k++)
                 {
@@ -144,8 +148,14 @@ namespace Py
             };
             s->Count = dyn.PairInfos.Length;
             StepPool.Phase(s, StepPhase.Prepare);
-            int points = 0;
-            for (int k = 0; k < s->Workers; k++) points += s->Scratch[k].Points;
+            int points = 0, track = 0;
+            for (int k = 0; k < s->Workers; k++)
+            {
+                points += s->Scratch[k].Points;
+                if (s->Scratch[k].Bouncy) track |= ContactSolver.TrackMax;
+                if (s->Scratch[k].Reports) track |= ContactSolver.TrackTotal;
+            }
+            s->Track = track;
             dyn.PointCount = points;
             s->SolverBodies = dyn.SolverBodies.Ptr;
             s->States = dyn.States.Ptr;
@@ -158,6 +168,7 @@ namespace Py
             int least = TailBlocksPerWorker * s->Workers;
             while (tail < dyn.ColorCount && dyn.ColorStart.Ptr[tail + 1] - dyn.ColorStart.Ptr[tail] >= least) tail++;
             s->Tail = tail;
+            SplitColors(s, dyn.ColorCount);
 #if NET
             s->Simd = !dyn.Scalar && ContactSolver.SimdSupported;
             s->Wide = s->Simd && !dyn.Narrow && ContactSolver.WideSupported;
@@ -165,6 +176,51 @@ namespace Py
             s->Simd = false;
             s->Wide = false;
 #endif
+        }
+
+        void SplitColors(StepShared* s, int colors)
+        {
+            int w = s->Workers;
+            dyn.ColorSplit.Resize(colors * (w + 1) + 1);
+            var split = dyn.ColorSplit.Ptr;
+            var start = dyn.ColorStart.Ptr;
+            var counts = dyn.ColorPoints.Ptr;
+            int* weight = stackalloc int[5];
+            for (int c = 0; c < colors; c++)
+            {
+                int b0 = start[c], nb = start[c + 1] - b0;
+                long total = 0;
+                int lane = 0;
+                for (int k = 0; k < 5; k++)
+                {
+                    int first = (lane + ContactBlock.Mask) >> ContactBlock.Shift;
+                    lane += counts[c * 5 + k];
+                    int end = (lane + ContactBlock.Mask) >> ContactBlock.Shift;
+                    weight[k] = end - first;
+                    total += (long)(end - first) * (BlockCost + ContactBlock.Points - k);
+                }
+                var row = split + c * (w + 1);
+                row[0] = b0;
+                int at = 0, cls = 0, left = weight[0];
+                long done = 0;
+                for (int i = 1; i < w; i++)
+                {
+                    long goal = total * i / w;
+                    while (at < nb)
+                    {
+                        while (left == 0 && cls < 4) left = weight[++cls];
+                        long cost = BlockCost + ContactBlock.Points - cls;
+                        if (done + cost > goal) break;
+                        done += cost;
+                        left--;
+                        at++;
+                    }
+                    row[i] = b0 + at;
+                }
+                row[w] = b0 + nb;
+            }
+            s->ColorSplit = split;
+            s->SplitWidth = w;
         }
 
         static SoftParams SoftFor(Soft contact, Soft stiff, float h, float pushout) => new SoftParams

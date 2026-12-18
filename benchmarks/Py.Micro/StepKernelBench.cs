@@ -187,7 +187,7 @@ namespace Py.Micro
         public void GatherFill() => StepKernels.GatherFill(s->Gather, 0, bodies, 1);
 
         [Benchmark]
-        public int Prepare() => StepKernels.Prepare(s->Prepare, 0, infos, out _);
+        public int Prepare() => StepKernels.Prepare(s->Prepare, 0, infos, out _, out _);
 
         [Benchmark]
         public void StoreWarm() => StepKernels.StoreWarm(s->Warm, 0, infos, next);
@@ -243,11 +243,19 @@ namespace Py.Micro
         }
 
         [Benchmark]
+        public int BlockAt()
+        {
+            int n = 0;
+            for (int i = 0; i < ContactBlock.Slots; i++) n += ContactBlock.At(i);
+            return n;
+        }
+
+        [Benchmark]
         public void SolveBlocks()
         {
             int blocks = w.BlockCount;
-            ContactSolver.WarmStartBlocks(s->Blocks, 0, blocks, s->States);
-            ContactSolver.SolveBlocks(s->Blocks, 0, blocks, s->States, s->Soft, true);
+            ContactSolver.WarmStartBlocks(s->Blocks, 0, blocks, s->States, s->Track);
+            ContactSolver.SolveBlocks(s->Blocks, 0, blocks, s->States, s->Soft, true, s->Track);
         }
     }
 
@@ -284,8 +292,8 @@ namespace Py.Micro
         public void ScalarLanes()
         {
             int lanes = blocks * ContactBlock.Lanes;
-            ContactSolver.WarmStartLanes(s->Blocks, 0, lanes, s->States);
-            ContactSolver.SolveLanes(s->Blocks, 0, lanes, s->States, s->Soft, true);
+            ContactSolver.WarmStartLanes(s->Blocks, 0, lanes, s->States, s->Track);
+            ContactSolver.SolveLanes(s->Blocks, 0, lanes, s->States, s->Soft, true, s->Track);
         }
 
         [Benchmark]
@@ -294,8 +302,8 @@ namespace Py.Micro
             for (int b = 0; b < blocks; b++)
                 for (int l = 0; l < ContactBlock.Lanes; l++)
                 {
-                    ContactSolver.WarmStartLane(s->Blocks + b, l, s->States);
-                    ContactSolver.SolveLane(s->Blocks + b, l, s->States, s->Soft, false);
+                    ContactSolver.WarmStartLane(s->Blocks + b, l, s->States, s->Track);
+                    ContactSolver.SolveLane(s->Blocks + b, l, s->States, s->Soft, false, s->Track);
                 }
         }
 

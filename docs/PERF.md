@@ -359,3 +359,52 @@ Stability, with `persist` (tests in `PersistentContactTests`): a 10-box tower st
 - The caches add 140 bytes per touching pair and 56 per separated pair (about 23 MB at 50,000 boxes) to the step's memory traffic and to snapshots of a world that uses the option. Points could be stored in 16-bit fixed point in B's frame.
 - Narrow concat now also copies the cache entries of workers 1 to 3 (0.9 to 1.5 ms); writing them in place needs the per-worker counts up front.
 - The settled step is now the solve (18 to 21 ms, memory bound), narrowphase (6 ms), prepare (5 to 6 ms) and pairs (5 ms).
+
+# Solver memory pass (`core/solve-mem`)
+
+## Method
+
+Same shared 4-core Xeon VM (2.10 GHz, AVX-512, software perf counters only, other agents on it). Main is `origin/main` (cb708cd) built in a separate worktree with the `SolverBench` stage fix below copied in. Main and the branch ran alternately in the same window, three rounds of `solver 50000` each for every configuration (`persist` on and off, 1 and 4 workers); the tables give each round and the median of the settled step (mean of the last 60 of 300 ticks). Phase times come from `-p:PyPhases=true` builds of both, run the same way. Profiles: `perf record -e cpu-clock -g -k 1`, `perf inject -j`, `perf annotate`. Every run printed main's digests at 1 and 4 workers (50,000 boxes `persist` `FFEE50EBF24A9C8E`, 10,000 boxes `persist` `B9D05D299C6704F2`, off `74228CCD738E91B2`), and the `pile`, `pile-persist`, `crowd`, `town` and `cars` goldens are byte-identical at 1 and 4 workers.
+
+## Results
+
+50,000 boxes, ms per step settled, three alternating rounds and the median:
+
+| config | main | branch |
+|---|---|---|
+| 4 workers, `persist` | 57.7 / 59.2 / 64.6, median 59.2 | 52.7 / 57.5 / 60.7, median 57.5 |
+| 4 workers, off | 92.8 / 71.5 / 78.8, median 78.8 | 73.7 / 70.7 / 68.1, median 70.7 |
+| 1 worker, `persist` | 163.2 / 164.7 / 160.3, median 163.2 | 149.7 / 145.2 / 150.2, median 149.7 |
+| 1 worker, off | 229.3 / 230.1 / 230.1, median 230.1 | 210.3 / 217.4 / 212.1, median 212.1 |
+
+Phases builds, solve phase (warm start, solve, relax, restitution) in ms, settled:
+
+| config | main | branch |
+|---|---|---|
+| 4 workers, `persist` | 20.8 / 21.0 / 20.5 | 19.1 / 20.1 / 17.8 |
+| 4 workers, off | 23.2 | 20.0 |
+| 1 worker, `persist` | 67.5 / 70.1 | 56.6 / 59.8 |
+
+`stages 50000 solve` on one thread (warm start, solve and relax over the settled pile): main 12.8 to 13.6 ms, branch 11.3 to 11.6 ms.
+
+## What changed
+
+- `ContactBlock` points are row-major: one 416-float array where each of the four point rows holds 13 columns of 8 lanes (`ContactBlock.Row`, column offsets `RAx` to `T2imp`, `ContactBlock.At(slot)` for the scalar paths). A lane's arms, separation, masses and impulses for one point now sit in 416 contiguous bytes instead of 13 arrays 128 bytes apart, so a block with one or two points touches one or two rows.
+- The per-block inverse masses `MA` and `MB` are gone. The SIMD gathers already load each body's 64-byte state, so they return its `InvMass` lane as well, and the scalar paths read it from the state. The block shrinks from 2,688 to 2,624 bytes and `Prepare` writes 64 fewer bytes per block.
+- `MaxN` and `TotalN` are only for restitution and contact reports. `Prepare` tells the step whether any pair in the step is bouncy or reports (`ContactSolver.TrackMax`, `TrackTotal`), and the solver skips those stores when nothing reads them. The values stay as they were when something does, so restitution and events are unchanged.
+- Each graph colour is split across workers by cost (4 plus the points of each block, from a per-colour point histogram made during colouring) instead of by block count. Every block is still solved by exactly one worker in the same colour order, so the bits do not depend on the split.
+- `Integrate` refreshes the world inverse inertia only when the world has joints; contacts read it at prepare.
+- `benchmarks/Py.Bench` `stages ... solve` measured the narrowphase because of a mapping slip; fixed.
+
+## Tried and reverted
+
+- Prefetching the next block's header and its bodies' states inside `SolveWide`: about 6 % slower on one thread.
+
+## Remaining
+
+- At 4 workers with `persist` the profile is `SolveWide` 22 %, `Prepare` 11.7 %, the colour barrier spin 6.9 %, `TreePairs` 5.2 %, `NarrowCached` 4.6 %. The solve still streams every block and both bodies' states 8 times per step (4 substeps of solve and relax).
+- `Count` and the body index arrays could shrink to 16 bits per lane; `Prepare` could reuse last step's rows for manifolds that the persistent cache reused unchanged.
+
+# Ray slab fix (`core/solve-mem`)
+
+An axis-parallel ray whose origin lies exactly on a bounds face (for example a vertical ground ray starting on a box's side plane) computed `(face - origin) * inf = 0 * inf = NaN` in the slab test, and `Min`/`Max` let the NaN reject the box, so `World.CastRay` and `World.CastRays` missed bodies that `Narrow.RayShape` hits. The slab test now takes two origins: on an axis whose inverse direction is infinite the origin is moved one ulp (at least the smallest normal float) out of the min face and out of the max face, so `0 * inf` cannot happen and a ray on the face is accepted; on every other axis both are the exact origin, so every non-parallel result and every entry fraction is main's bit for bit. The scalar `Aabb.RayHit`, the SSE and AVX `Wide.RayMask` paths and the world visitors share it and agree bit for bit (`RaySlabTests`: every face, axis and spot of a box, then 20,000 random rays against 4-box nodes, at least a thousand of them axis-parallel and touching a box). It may accept a box one or two ulp outside the ray, which only costs a narrowphase test. `Aabb.RayHit(origin, invDir, ...)` keeps main's behaviour because Py.Character pins its `CandidateBlocks.RayLane` to it. No golden or digest changed; the 1M-agent digest is still `D1285CE0266B696C`. The agents bench (all its ground rays are parallel) is about 5 % slower on one thread (291 to 298 ns against 275 to 282); `rays` is unchanged within noise.
