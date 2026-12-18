@@ -864,3 +864,26 @@ Dropped on the way, all bit-identical and all slower or no better: the indexed g
 
 Digests at 10k are identical to main for all nine flag sets, `--verify` is unchanged, and goldens are identical at w1 and w4. New tests cast 6000 random rays with random filters (including zero, default, negative and positive groups) at 900 bodies with and without layers after a build, 30 steps, a filter change and a rebuild, under three seeds, and compare every hit field bit for bit; others check that a filter span reaches the unions when nothing moves and that a positive-group query finds its body in a mixed node.
 
+
+# Step start in the parallel bounds pass (`core/apply-external`)
+
+## What changed
+
+`World.Step` started with `ApplyExternal` on the main thread: the pushes, `WakeForced`, `ApplyForces`, then a damping loop over every body. `WakeForced` and the damping loop each walked all 80-byte `Body` records, and `perf annotate` put 97% of `WakeForced`'s samples on the load of the sleeping flag. Right after it, the `MovedBounds` phase walked the same records again on the workers. At 50k cars `ApplyExternal` was about 0.9% of one-core samples, all of it serial.
+
+- Damping now runs inside the bounds phase (`StepPhase.DampMovedBounds`, `StepKernels.DampMovedBounds`), per body, just before that body's bounds. Nothing between the two reads velocities (the bounds use only the pose), each body is damped with the same expressions and the same filter as before, and no body depends on another, so the bits are the same at any worker count.
+- `WakeForced` first scans the six force and torque columns (24 bytes a body, 8 or 4 bodies a step with `Vector256` or `Vector128`, a scalar loop otherwise) with `WorldKernels.NextForced`, and reads a body's flags only where a force is not ±0. It wakes the same bodies in the same order.
+
+## Results
+
+Time from the start of `ApplyExternal` to the end of the bounds phase, paired in one process (old and new code alternating every 2 frames), median, `--world --solver`, two runs:
+
+| cars | 1 core old → new | 4 cores old → new |
+|---|---|---|
+| 1k | 0.045 → 0.029 ms | 0.17 → 0.16 ms |
+| 10k | 0.37 → 0.26 ms | 0.36 → 0.27 ms |
+| 50k | 2.3 → 1.6 ms | 1.9 → 0.72 ms |
+
+At 1k on 4 cores the phase barrier dominates. Whole frames are 60 to 180 ms at 50k on this VM, so the 0.7 to 1.2 ms saved is inside frame noise. One-core samples at 50k: `ApplyExternal` + `WakeForced` + `ApplyForces` go from about 1750 to 130; the bounds pass grows from about 1230 to 1630. `StepKernelBench.NextForced` scans 4096 bodies in 1.2 us.
+
+Digests at 10k are identical to main for all nine flag sets, `--verify` is unchanged, the 50k pile digest is the same at 1 and 4 workers, and goldens are identical at w1 and w4. A new test checks `NextForced` against the scalar rule for every start and length up to 70, with ±0, NaN, infinities and denormals in the columns.

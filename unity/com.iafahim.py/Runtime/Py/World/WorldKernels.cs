@@ -129,6 +129,35 @@ namespace Py
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static uint Bits(float f) => *(uint*)&f;
 
+        internal static int NextForced(float* fx, float* fy, float* fz, float* tx, float* ty, float* tz, int i, int n)
+        {
+#if NET
+            if (Vector256.IsHardwareAccelerated)
+            {
+                var keep = Vector256.Create(0x7fffffffu);
+                for (; i + 8 <= n; i += 8)
+                {
+                    var v = (Vector256.Load((uint*)(fx + i)) | Vector256.Load((uint*)(fy + i)) | Vector256.Load((uint*)(fz + i)) | Vector256.Load((uint*)(tx + i)) | Vector256.Load((uint*)(ty + i)) | Vector256.Load((uint*)(tz + i))) & keep;
+                    uint m = ~Vector256.Equals(v, Vector256<uint>.Zero).ExtractMostSignificantBits() & 0xffu;
+                    if (m != 0u) return i + BitOperations.TrailingZeroCount(m);
+                }
+            }
+            else if (Vector128.IsHardwareAccelerated)
+            {
+                var keep = Vector128.Create(0x7fffffffu);
+                for (; i + 4 <= n; i += 4)
+                {
+                    var v = (Vector128.Load((uint*)(fx + i)) | Vector128.Load((uint*)(fy + i)) | Vector128.Load((uint*)(fz + i)) | Vector128.Load((uint*)(tx + i)) | Vector128.Load((uint*)(ty + i)) | Vector128.Load((uint*)(tz + i))) & keep;
+                    uint m = ~Vector128.Equals(v, Vector128<uint>.Zero).ExtractMostSignificantBits() & 0xfu;
+                    if (m != 0u) return i + BitOperations.TrailingZeroCount(m);
+                }
+            }
+#endif
+            for (; i < n; i++)
+                if (((Bits(fx[i]) | Bits(fy[i]) | Bits(fz[i]) | Bits(tx[i]) | Bits(ty[i]) | Bits(tz[i])) & 0x7fffffffu) != 0u) return i;
+            return n;
+        }
+
         public static void ApplyForces(Body* bodies, Motion* motions, float* fx, float* fy, float* fz, float* tx, float* ty, float* tz, int start, int count, float dt)
         {
 #if NET

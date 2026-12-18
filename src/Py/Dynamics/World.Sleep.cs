@@ -105,10 +105,9 @@ namespace Py
             bool any = false;
             var bodies = Bodies.Ptr;
             float* fx = ForceX.Ptr, fy = ForceY.Ptr, fz = ForceZ.Ptr, tx = TorqueX.Ptr, ty = TorqueY.Ptr, tz = TorqueZ.Ptr;
-            for (int i = 0; i < n; i++)
+            for (int i = WorldKernels.NextForced(fx, fy, fz, tx, ty, tz, 0, n); i < n; i = WorldKernels.NextForced(fx, fy, fz, tx, ty, tz, i + 1, n))
             {
                 if ((bodies[i].Flags & BodyFlags.Sleeping) == 0) continue;
-                if (fx[i] == 0f && fy[i] == 0f && fz[i] == 0f && tx[i] == 0f && ty[i] == 0f && tz[i] == 0f) continue;
                 if (!any) dyn.WakeMarks.Resize(n);
                 any = true;
                 MarkWake(i);

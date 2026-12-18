@@ -14,10 +14,10 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Module | Types | Methods | Kernels | Wrappers | Benchmarked | Missing | Alloc yes | Alloc no | Alloc measured | Alloc unknown | SIMD |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Py | 41 | 312 | 199 | 34 | 312 | 0 | 231 | 0 | 80 | 1 | 110 |
+| Py | 41 | 313 | 200 | 34 | 313 | 0 | 232 | 0 | 80 | 1 | 110 |
 | Py.Character | 25 | 180 | 88 | 24 | 180 | 0 | 74 | 0 | 106 | 0 | 37 |
 | Py.Vehicles | 15 | 55 | 40 | 9 | 55 | 0 | 54 | 0 | 0 | 1 | 6 |
-| all | 81 | 547 | 327 | 67 | 547 | 0 | 359 | 0 | 186 | 2 | 153 |
+| all | 81 | 548 | 328 | 67 | 548 | 0 | 360 | 0 | 186 | 2 | 153 |
 
 ## Py
 
@@ -253,7 +253,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `M.CMin(V3)` | kernel | Py.Micro: MathBench.CMin | measured | via M.Min |
 | `M.ProjectOnPlane(V3, V3)` | kernel | Py.Micro: MathBench.ProjectOnPlane | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterUpdate.UpdateCharacter | no |
 | `M.Project(V3, V3)` | kernel | Py.Micro: MathBench.Project | measured | no |
-| `M.ClampLength(V3, float)` | kernel | Py.Micro: MathBench.ClampLength | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `M.ClampLength(V3, float)` | kernel | Py.Micro: MathBench.ClampLength | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `M.Conjugate(Q)` | kernel | Py.Vehicles.Bench: Program.MeasureWorld | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `M.Dot(Q, Q)` | kernel | Py.Micro: MathBench.DotQ | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `M.Normalize(Q)` | kernel | Py.Micro: NarrowBench.DistanceBoxBox; Py.Micro: QueryBench.CollideBoxBox; +2 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
@@ -411,6 +411,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `StepKernels.SleepBlock(in SleepJob, int, int)` | kernel | Py.Micro: StepKernelBench.SleepIslands | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `StepKernels.SleepApply(in SleepJob, int, int)` | kernel | Py.Micro: StepKernelBench.SleepIslands | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `StepKernels.MovedBounds(Body*, Shape*, Aabb*, int, int)` | kernel | Py.Micro: StepKernelBench.MovedBounds | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
+| `StepKernels.DampMovedBounds(Body*, Motion*, Shape*, Aabb*, float, int, int)` | kernel | Py.Micro: StepKernelBench.DampMovedBounds | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `StepKernels.Sweep(in SweepJob, int, int, ref V3)` | kernel | Py.Micro: StepKernelBench.Sweep | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via M.Max |
 | `StepKernels.SweepBody(in SweepJob, int, ref V3)` | kernel | Py.Micro: StepKernelBench.SweepBody | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via M.Max |
 | `StepKernels.GatherCount(in GatherJob, int, int)` | kernel | Py.Micro: StepKernelBench.GatherCount | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
