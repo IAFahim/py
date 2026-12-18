@@ -257,3 +257,105 @@ Pair stage alone on one thread (`stages 50000 pairs`, median of 21): main 35.7 t
 
 - 50,000 boxes are about 73 ms settled on 4 workers, still short of 16.6 ms. The step is now narrowphase (24 ms, 125,000 box pairs from scratch every step), the solve (about 20 ms, memory bound) and prepare (6.6 ms). Neither moves much without persistent manifolds, which change results.
 - 1M agents, one thread, after this branch: 36 % `Bvh.Sweep` (19 % the casts, 17 % the ground rays), 15 % the cast visitor (sphere against posts and walls), 11 % the vertical heightfield ray, 9.5 % the heightfield sphere sweep, 7 % the ray visitor, 7 % `World.CastShape`. The ray cost is now the two `RayTriangle` tests (six divisions and a normalize), which must stay to keep the bits. Packet traversal of the static tree for a chunk of coherent agents was not done: `Wide.RayMask` already tests four children in one SSE pass, so a packet saves only the loop and stack work (an estimated 4 % of the tick), and the casts would need a batched `World.CastShape`. 4 threads scale 3.7 times over one.
+
+# Agents pass (`core/agents`)
+
+## Method
+
+Same shared 4-core Xeon VM (2.10 GHz, AVX-512, software perf counters only, other agents building and testing on it, load average 2 to 8). Main is `origin/main` (78d36fa) built in a separate worktree; main and the branch ran interleaved in the same window. Profiles: `perf record -k 1 -e cpu-clock` with `DOTNET_PerfMapEnabled=1 DOTNET_EnableWriteXorExecute=0`, `perf inject -j`, `perf annotate` on the JIT code. Every agents run printed `D1285CE0266B696C` on 1 and 4 threads (also with `DOTNET_EnableHWIntrinsic=0`), and `tools/Py.Golden` wrote `pile`, `crowd`, `town` and `cars` byte-identical to main and to `tests/Py.Tests/Golden` on 1 worker, 4 workers and 4 workers with hardware intrinsics off.
+
+## Results
+
+1M kinematic agents, `agents n=1000000`, ms per tick, three interleaved rounds:
+
+| | main | branch |
+|---|---|---|
+| 1 thread | 550.8 / 540.7 / 560.4 | 277.9 / 279.6 / 281.5 |
+| 4 threads | 276.2 / 218.6 / 433.0 (141.1 in a quieter earlier round) | 138.3 / 73.8 / 152.8 (71.8 in the same earlier round) |
+
+One thread is 1.97x; the 4-thread rows follow the load (the quiet pair was 141.1 against 71.8). Other scenarios, main then branch in the same window: `World.CastRay` against the 1M-triangle mesh 808.9 / 812.7 ns, coherent patch 307.3 / 285.1 ns, capsule distance 3,637 / 3,532 ns, capsule cast 6,535 / 6,454 ns, 2048² heightfield ray 54.8 / 53.3 µs, `rays w=1` 762, 754 / 765, 749 ns per ray, characters (100,000, 1 worker) 230.5, 231.0 / 226.1, 227.5 ms per frame, vehicles 1,000 to 1M with the same digests and 302 to 312 ns per wheel on both. All 0 B warm.
+
+### Step by step (1 thread, ns per agent, taken as each change landed)
+
+| Change | ns per agent |
+|---|---|
+| main | 551 |
+| Static tree index: huge items merged by position, 2D entry grid | 404 |
+| `HeightfieldClear` pre-reject for sphere casts | 351 |
+| `World.CastShape` without the store-forward stalls | 339 |
+| Vertical heightfield rays four at a time (`World.FieldRays`) | 302 |
+| Per-cell huge-item mask (no huge `RayMask` on the cell path) | 278 |
+
+## What changed
+
+- The static tree keeps an index for world queries (`Bvh.Indexed`, set for `World.StaticTree`; built at the end of `BuildPrepared` and `Refit`). Up to 8 huge items (an extent of at least a quarter of the root on one of its two largest axes: the heightfield and the walls) are taken out of new "lean" child bounds, so a query near the ground no longer opens every node on the way down because the heightfield's box sits in it. A 2D grid over the lean root (about one cell per leaf, cells overlapping by half a cell on the high side, edge cells open to infinity) stores for each cell a `WideNode` of at most four subtrees or leaves that cover every non-huge item touching the cell, plus a byte mask of the huge items touching it. A query whose padded footprint fits in one cell starts at that cell's node; any other query starts at the root and tests the huge items with `Wide.RayMask` or `OverlapMask`. Huge items are visited by merging their tree positions into the leaf walk, so the visit order is still ascending tree position (the order `Bvh.Sweep` gives) and a huge item inside a visited leaf is skipped there. This is the separate list tried on `core/queries` without the order change that moved the `town` golden.
+- The index is used only by `Bvh.SweepPruned` and `Bvh.OverlapPruned`, called from `World.CastRay`, `CastRays`, `CastShape`, `Distance` and `OverlapAabb`, whose visitors test each body's own bounds. `Bvh.Sweep` and `Overlap` are unchanged, because `StepKernels.PairsFor` relies on getting every item of an overlapping leaf. `PrunedQueryTests` checks over seven scenes (field with walls, mixed sizes, identical boxes, under 16 items, all huge, a 1e6 m slab, flat boxes), before and after a refit, with NaN and infinite inputs, shrinking max and early stops, that the pruned walk yields exactly the bodies the tree walk yields after the own-bounds test, in the same order. Static walk per agent query: 9.6 to 10.1 node pops before, 0.41 after.
+- `ShapeTraverse.HeightfieldClear`: when both poses have identity rotation, a conservative box around the swept shape (padded by 2^-16 of the coordinates' magnitudes) is tested against the min and max height of each of at most 32 cells; if every cell is clear, `Narrow.CastShape` returns the no-hit outputs the full path would. The full path is `Narrow.CastShapeTraverse`; the test runs 20,000 casts (sphere, box, capsule, radius 0 and 0.2 fields, rotated starts) and checks that every pre-rejected cast misses on the full path with the same output bits.
+- `World.CastRays` defers radius-0 heightfield bodies like meshes and runs them four rays at a time with `Vector128` (`World.FieldLanes`): local ray exactly vertical and inside one cell, the same operations in the same order as `HeightfieldDown`, `HeightfieldCell` and `RayTriangles`, column and row converted through `int` so a `-0` can not appear, the visitor's tie rule (smaller fraction, then lower body) applied at the end. Any other lane, and the scalar build, goes through `Narrow.RayShape`. `PrunedQueryTests.BatchedFieldRaysGiveTheBitsOfSingleRayQueries` compares 4,000 rays (identity, exact quarter turns and tilted fields, cell edges, short rays, ignored bodies) with single-ray brute force bit for bit; 1,731 of its field tests take the vector lanes.
+- `World.CastShape` passed a just-written `CastInput` and the store by value into its visitor; the 32-byte copy reloaded what had just been stored in 4-byte pieces and missed store forwarding. The visitor now holds pointers.
+
+## Found on the way (not changed)
+
+- A ray parallel to an axis that starts exactly on a body's bounds face is missed by `World.CastRay` and `CastRays` but hit by `Narrow.RayShape`: the slab test computes `0 * inf = NaN` for that axis. Main does the same. Fixing it changes which rays hit, so it is left for a change that may move bits.
+
+## Remaining (1M agents, one thread, about 278 ns)
+
+29 % `Bvh.SweepPruned` (17 % the casts, 12 % the ground rays; mostly the cell lookup, the cell's `RayMask` and the posts' leaves), 13 % `HeightfieldClear`, 12 % `FieldLanes`, 11 % the cast visitor (sphere against posts and walls), 7 % `World.CastShape`, 5 % `CastRays`, 4 % the ray visitor, 2.5 % GJK. The heightfield parts read 4 MB of heights at random agent positions and are mostly cache misses; the agents are not sorted spatially and the kernel (`tools/Py.Golden/Crowd.cs`) was left as it is. 1M agents per 16.6 ms frame would need about 66 ns per agent on 4 cores; this VM gets about 72 ms per tick when it is quiet, so about 4.3 times short.
+
+# Persistent contacts (`core/persistent-contacts`)
+
+## Method
+
+Same shared 4-core Xeon VM (2.10 GHz, AVX-512, software perf counters only, other agents building and benchmarking on it). Main is `origin/main` (78d36fa) built in a separate worktree. Main, the branch with the option off and the branch with `persist` ran interleaved in the same window, three rounds each; the load average is given with each table. Two windows were measured: one while another agent ran a benchmark at 100 % of a core (load 4 to 6), and one after it stopped (load 0.5 to 3.5). Profiles: `perf record -e cpu-clock -g -k 1` with `DOTNET_PerfMapEnabled=1`, `perf inject -j`, `perf annotate`. With the option off every run printed main's digests (50,000 boxes `388B16830CF9FF58`, 10,000 boxes `74228CCD738E91B2`) and the `pile`, `crowd`, `town` and `cars` goldens are byte-identical; `pile-persist` is a new golden and is byte-identical on 1 and 4 workers.
+
+## Results
+
+50,000 boxes, `solver 50000 w=4`, ms per step settled (mean of the last 60 of 300 ticks):
+
+| window | main | branch, off | branch, `persist` |
+|---|---|---|---|
+| quiet, load 0.5 to 3.5 | 69.9 / 75.0 / 77.9 | 69.7 / 74.6 / 70.3 | 51.3 / 54.1 / 49.3 |
+| busy, load 4 to 6 | 129.9 / 126.0 / 129.7 | 142.3 / 124.9 / 134.4 | 99.8 / 99.5 / 112.6 |
+
+`solver 50000 w=1`, load 1.8 to 4.1: main 270.0 / 251.7 / 256.0, off 250.6 / 249.4 / 237.5, `persist` 183.2 / 170.2 / 168.4.
+
+Narrow stage alone on one thread (`stages 50000 narrow`, median of 21, settled pile, load 2.9 to 3.1): main 82.6 to 85.6 ms, off 83.0 to 84.6 ms, `persist` 19.7 to 20.6 ms. `StepKernelBench` (BenchmarkDotNet short job, 4,096-box pile after 40 ticks): `Narrow` 6.71 ms, `NarrowCached` 2.04 ms, 0 B allocated.
+
+Phases build (`-p:PyPhases=true`), `solver 50000 w=4`, load 3.0 to 3.3, one run each:
+
+| phase | off | `persist` |
+|---|---|---|
+| settled step | 70.1 | 48.4 |
+| narrow | 22.93 | 5.87 |
+| narrow concat (now also the caches) | 0.87 | 1.52 |
+| solve | 21.45 | 18.39 |
+| prepare | 5.95 | 5.27 |
+| pairs | 4.82 | 5.21 |
+
+In the settled 50,000-box pile 122,578 pairs touch and 107,227 are separated but inside the swept bounds; per step 90 % of the manifolds and 97 % of the gaps are reused. The steps that pay are the ones where many pairs first touch: the largest single step (the first landing) is 366 to 379 ms against main's 344 to 352, because a full collide now also stores the cache entry in B's frame.
+
+Stability, with `persist` (tests in `PersistentContactTests`): a 10-box tower stands 600 ticks; a 400-box pile settles and every island sleeps within 600 ticks on 2 workers; a sphere and a box at 150 m/s stop at a 0.1 m wall; a small box thrown at the top of a resting 3-box stack whose manifolds are cached never sinks more than 2 cm into it and pushes the top box over 0.3 m. The 10,000-box pile goes fully to sleep by tick 300 (settled 1.17 ms on 4 workers; with the option off 9,056 bodies are still awake at tick 300). The settled max speed in the 50,000-box pile is 0.033 m/s against 0.062 off, and 0.036 against 0.093 with sleeping off.
+
+## What changed
+
+- `Solver.PersistentContacts` (default off) with `PersistentDistance` (0.005 m), `PersistentAngle` (0.005 rad) and `PersistentFrames` (32). Off, the step runs the old `StepKernels.Narrow` and the caches stay empty.
+- On, `StepKernels.NarrowCached` walks the sorted pair keys with a cursor into last step's sorted `ContactCache` and `GapCache` (each worker finds its start with a binary search on its first key, so 1 and 4 workers read the same entries). An entry is reused when both shape ids are unchanged, its age is under `PersistentFrames`, A's pose in B's frame moved at most the distance and turned at most the angle since the entry was made. A reused manifold keeps its normal, features and points in B's frame and recomputes only the depths: the point on A is carried with the relative rotation and translation since the full collide and projected on the stored normal. Otherwise the pair is fully collided (`Contacts.Persist`) and a new entry is stored with age 0. Each worker appends to its own cache buffers in key order, and they are concatenated like the manifolds, so the cache is sorted for the next step.
+- A separated box pair keeps a gap entry: the SAT separation over the 15 box axes at the last full collide (a lower bound on the distance) and the reach of A. The pair is skipped while `gap - (|dp| + 2 |dq.xyz| reach)` stays above the current contact margin, which bounds how far any point of A can have come closer, so no contact inside the margin is ever hidden (`AKeptGapNeverHidesAContactWithinTheMargin` checks it against GJK and `ConvexPair` over random poses).
+- Snapshots. The header keeps 128 bytes: the `SolverSettings` copy is replaced by its nine float fields and two ints (`Persistent`, `Reserved`), so it has no padding. When the option is or was in use, a 64-byte `PersistentState` segment (distance, angle, frames, enabled, cache counts) follows the header and the `ContactCache` and `GapCache` segments follow the free list; all three have length 0 otherwise, so an off world has main's exact layout, size and digest. `Restore` reads the settings and caches back, so a rewind replays bit for bit (`RewindReplaysBitForBitInTheSameAndAnotherWorld`, 1 and 4 workers, digest every tick).
+
+## Profile findings that shaped it
+
+- 47 % of the 222,000 broadphase pairs in the settled 50,000-box pile are separated, and main collided all of them every step. A manifold cache alone took the one-thread narrow stage from 84 to 32.5 ms; the gap cache took it to 28.5 to 29.8.
+- With a refresh every 8 frames, 12.5 % of the pairs went back to the full narrowphase every step. 32 frames gives 19 to 20 ms; what is left is the refresh math (two quaternion products and four point transforms per manifold), the margin square root and streaming the 140-byte entries.
+- A reused manifold keeps the reference face of the full collide, so when A owns that face the refreshed depth can be off by up to the angle times the lever arm (as in Bullet and Jolt). `RefreshedDepthsFollowTheFullNarrowphase` holds it within 1e-4 m on flat ground and 4e-3 m box on box; the angle default went from 0.01 to 0.005 rad for that reason.
+
+## Tried and dropped
+
+- Refreshing every 8 frames (narrow 28.5 to 29.8 ms on one thread against 19 to 20 at 32 frames, same stability tests pass).
+- Building each `PairInfo` on the stack and copying it into the output buffer, as `Narrow` does: `NarrowCached` writes the fields in place and commits the length only when the pair has points or reports.
+
+## Remaining
+
+- The caches add 140 bytes per touching pair and 56 per separated pair (about 23 MB at 50,000 boxes) to the step's memory traffic and to snapshots of a world that uses the option. Points could be stored in 16-bit fixed point in B's frame.
+- Narrow concat now also copies the cache entries of workers 1 to 3 (0.9 to 1.5 ms); writing them in place needs the per-worker counts up front.
+- The settled step is now the solve (18 to 21 ms, memory bound), narrowphase (6 ms), prepare (5 to 6 ms) and pairs (5 ms).

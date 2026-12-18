@@ -8,14 +8,40 @@ namespace Py.Bench
     {
         static bool sleep = true;
         static int workers = 1;
+        static bool persist;
+        static float persistDistance;
+        static float persistAngle;
+        static int persistFrames;
+        static int rounds = 3;
 
-        public static int Stages(string[] args)
+        static bool Option(string arg)
         {
+            if (arg == "nosleep") sleep = false;
+            else if (arg == "persist") persist = true;
+            else if (arg.StartsWith("w=", StringComparison.Ordinal)) workers = int.Parse(arg.Substring(2));
+            else if (arg.StartsWith("pd=", StringComparison.Ordinal)) persistDistance = float.Parse(arg.Substring(3), System.Globalization.CultureInfo.InvariantCulture);
+            else if (arg.StartsWith("pa=", StringComparison.Ordinal)) persistAngle = float.Parse(arg.Substring(3), System.Globalization.CultureInfo.InvariantCulture);
+            else if (arg.StartsWith("pf=", StringComparison.Ordinal)) persistFrames = int.Parse(arg.Substring(3));
+            else if (arg.StartsWith("rounds=", StringComparison.Ordinal)) rounds = int.Parse(arg.Substring(7));
+            else return false;
+            return true;
+        }
+
+        public static int Stages(string[] all)
+        {
+            var list = new System.Collections.Generic.List<string>();
+            foreach (var arg in all) if (!Option(arg)) list.Add(arg);
+            var args = list.ToArray();
             int count = args.Length > 1 ? int.Parse(args[1]) : 50000;
             var w = Build(count);
             for (int t = 0; t < 240; t++) w.Step(4);
+            int keyCount, infoCount;
+            unsafe { w.Jobs(out keyCount, out infoCount, out _, out _); }
+            int gapReused = 0;
+            for (int i = 0; i < w.GapCache.Length; i++) if (w.GapCache[i].Age > 0) gapReused++;
+            Console.WriteLine($"pairs {keyCount}, pair infos {infoCount}, manifolds {w.ManifoldCount}, cached {w.ContactCache.Length}, gaps {w.GapCache.Length} ({gapReused} reused)");
             bool only = args.Length > 2;
-            for (int round = 0; round < 3; round++)
+            for (int round = 0; round < rounds; round++)
             {
                 if (only) Console.WriteLine($"{args[2]} {Time(ref w, args[2] == "pairs" ? 2 : 1, 21):F2} ms (median of 21)");
                 else Console.WriteLine($"solve {Time(ref w, 0, 10):F2} ms  narrow {Time(ref w, 1, 5):F2} ms  pairs {Time(ref w, 2, 5):F2} ms  prepare {Time(ref w, 3, 10):F2} ms");
@@ -46,16 +72,12 @@ namespace Py.Bench
             int ticks = 300;
             int sizes = 0;
             for (int a = 1; a < args.Length; a++)
-            {
-                if (args[a] == "nosleep") sleep = false;
-                else if (args[a].StartsWith("w=", StringComparison.Ordinal)) workers = int.Parse(args[a].Substring(2));
-                else sizes++;
-            }
-            Console.WriteLine($"solver: boxes falling onto a ground box and settling, 60 Hz, {ticks} ticks, {workers} worker(s), sleeping {(sleep ? "on" : "off")}");
+                if (!Option(args[a])) sizes++;
+            Console.WriteLine($"solver: boxes falling onto a ground box and settling, 60 Hz, {ticks} ticks, {workers} worker(s), sleeping {(sleep ? "on" : "off")}, persistent contacts {(persist ? $"on (d={persistDistance} a={persistAngle} f={persistFrames})" : "off")}");
             Console.WriteLine($"{"bodies",8} {"falling ms",11} {"settled ms",11} {"median ms",10} {"max ms",8} {"pairs",8} {"points",8} {"alloc B",8} {"max speed",10} {"awake",7} {"digest",18}");
             for (int a = 1; a < args.Length || a == 1; a++)
             {
-                if (a < args.Length && (args[a] == "nosleep" || args[a].StartsWith("w=", StringComparison.Ordinal))) continue;
+                if (a < args.Length && Option(args[a])) continue;
                 int n = a < args.Length ? int.Parse(args[a]) : 0;
                 if (n == 0 && sizes > 0) continue;
                 if (n == 0)
@@ -83,6 +105,10 @@ namespace Py.Bench
             int side = (int)MathF.Ceiling(MathF.Sqrt(count / (float)layers));
             var w = World.Create(count + 16);
             if (!sleep) w.Solver.SleepVelocity = -1f;
+            w.Solver.PersistentContacts = persist;
+            w.Solver.PersistentDistance = persistDistance;
+            w.Solver.PersistentAngle = persistAngle;
+            w.Solver.PersistentFrames = persistFrames;
             float extent = side * 0.6f + 10f;
             int g = w.Shapes.AddBox(new V3(0f, -0.5f, 0f), new V3(extent, 0.5f, extent), Q.Identity);
             w.AddStatic(g, Pose.Identity, Filter.Default);
@@ -149,6 +175,14 @@ namespace Py.Bench
             var sorted = (double[])times.Clone();
             Array.Sort(sorted);
             Console.WriteLine($"{count,8} {falling,11:F2} {settled,11:F2} {sorted[ticks / 2],10:F2} {sorted[ticks - 1],8:F2} {w.ManifoldCount,8} {w.ContactPointCount,8} {alloc,8} {maxSpeed,10:F3} {w.AwakeCount,7} {w.Digest(),18:X16}");
+            if (persist)
+            {
+                int reused = 0;
+                for (int i = 0; i < w.ContactCache.Length; i++) if (w.ContactCache[i].Age > 0) reused++;
+                int gapReused = 0;
+                for (int i = 0; i < w.GapCache.Length; i++) if (w.GapCache[i].Age > 0) gapReused++;
+                Console.WriteLine($"    cached manifolds {w.ContactCache.Length}, reused this step {reused} ({100.0 * reused / Math.Max(1, w.ContactCache.Length):F1} %); cached gaps {w.GapCache.Length}, reused {gapReused}");
+            }
             Laps(ref w, 60);
             w.Dispose();
             return failures;

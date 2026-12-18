@@ -285,6 +285,44 @@ namespace Py
             }
         }
 
+        internal static bool HeightfieldClear(in ShapeStore store, in Shape s, in Shape cast, in Pose start, V3 translation, in Pose pose, float maxFraction)
+        {
+            var scale = s.A;
+            if (!(maxFraction >= 0f && maxFraction <= 1e30f) || !(scale.x > 0f) || !(scale.z > 0f)) return false;
+            var tr = pose.rot;
+            var sr = start.rot;
+            if (tr.x != 0f || tr.y != 0f || tr.z != 0f || tr.w != 1f || sr.x != 0f || sr.y != 0f || sr.z != 0f || sr.w != 1f) return false;
+            var lb = cast.LocalBounds;
+            var h = lb.Extents * 0.5f;
+            var lc = lb.Center;
+            var c = start.pos + lc - pose.pos;
+            var d = translation * maxFraction;
+            float pad = (M.CMax(M.Abs(start.pos)) + M.CMax(M.Abs(lc)) + M.CMax(M.Abs(pose.pos)) + M.CMax(M.Abs(h)) + M.CMax(M.Abs(d)) + 1f) * (1f / 65536f);
+            if (!(pad < 1e30f)) return false;
+            var e = c + d;
+            float r = s.Radius;
+            float xlo = M.Min(c.x, e.x) - h.x - r - pad, xhi = M.Max(c.x, e.x) + h.x + r + pad;
+            float zlo = M.Min(c.z, e.z) - h.z - r - pad, zhi = M.Max(c.z, e.z) + h.z + r + pad;
+            float ylo = M.Min(c.y, e.y) - h.y - pad, yhi = M.Max(c.y, e.y) + h.y + pad;
+            int sx = s.Count;
+            if (!CellSpan(xlo, xhi, scale.x, sx - 1, out int x0, out int x1)) return true;
+            if (!CellSpan(zlo, zhi, scale.z, s.Count2 - 1, out int z0, out int z1)) return true;
+            if ((x1 - x0 + 1) * (z1 - z0 + 1) > 32) return false;
+            var hp = store.Heights.Ptr + s.Data;
+            for (int z = z0; z <= z1; z++)
+            {
+                var row = hp + z * sx;
+                for (int x = x0; x <= x1; x++)
+                {
+                    float h00 = row[x], h10 = row[x + 1], h01 = row[sx + x], h11 = row[sx + x + 1];
+                    float lo = M.Min(M.Min(h00, h10), M.Min(h01, h11)) * scale.y - r;
+                    float hi = M.Max(M.Max(h00, h10), M.Max(h01, h11)) * scale.y + r;
+                    if (!(hi < ylo || lo > yhi)) return false;
+                }
+            }
+            return true;
+        }
+
         static bool CellSpan(float lo, float hi, float cell, int cells, out int c0, out int c1)
         {
             float f0 = MathF.Floor(lo / cell);

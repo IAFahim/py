@@ -33,6 +33,11 @@ namespace Py.Micro
         Buf<PairInfo> pairInfos;
         Buf<V3> scratch;
         Buf<WarmContact> keep;
+        World pw;
+        StepShared* ps;
+        int persistPairs;
+        Buf<CachedManifold> cache;
+        Buf<CachedGap> gaps;
 
         [GlobalSetup]
         public void Setup()
@@ -58,6 +63,13 @@ namespace Py.Micro
             pairInfos = new Buf<PairInfo>(16);
             scratch = new Buf<V3>(16);
             keep = new Buf<WarmContact>(16);
+            cache = new Buf<CachedManifold>(16);
+            gaps = new Buf<CachedGap>(16);
+            pw = Scenes.Pile(Count - 1, false);
+            pw.Solver.PersistentContacts = true;
+            for (int i = 0; i < 40; i++) pw.Step();
+            ps = pw.Jobs(out persistPairs, out _, out _, out _);
+            NarrowCached();
             Narrow();
         }
 
@@ -79,6 +91,9 @@ namespace Py.Micro
             pairInfos.Dispose();
             scratch.Dispose();
             keep.Dispose();
+            pw.Dispose();
+            cache.Dispose();
+            gaps.Dispose();
         }
 
         SleepJob Sleep()
@@ -143,6 +158,22 @@ namespace Py.Micro
             manifolds.Clear();
             pairInfos.Clear();
             StepKernels.Narrow(s->Narrow, 0, pairs, ref manifolds, ref pairInfos, ref scratch);
+            return manifolds.Length;
+        }
+
+        [Benchmark]
+        public int NarrowCached()
+        {
+            var job = ps->Narrow;
+            job.Cache = pw.ContactCache.Ptr;
+            job.CacheCount = pw.ContactCache.Length;
+            job.Gaps = pw.GapCache.Ptr;
+            job.GapCount = pw.GapCache.Length;
+            manifolds.Clear();
+            pairInfos.Clear();
+            cache.Clear();
+            gaps.Clear();
+            StepKernels.NarrowCached(job, 0, persistPairs, ref manifolds, ref pairInfos, ref scratch, ref cache, ref gaps);
             return manifolds.Length;
         }
 

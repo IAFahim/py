@@ -38,6 +38,8 @@ namespace Py
         public Buf<int> Transitions;
         public Buf<WarmContact> WarmContacts;
         public Buf<TouchPair> Touching;
+        public Buf<CachedManifold> ContactCache;
+        public Buf<CachedGap> GapCache;
         public SolverSettings Solver;
         public Buf<ulong> MassDirty;
         public Buf<float> ForceX;
@@ -74,6 +76,7 @@ namespace Py
             w.StaticIds = new Buf<int>(capacity);
             w.DynamicIds = new Buf<int>(capacity);
             w.StaticTree = Bvh.Create(capacity);
+            w.StaticTree.Indexed = true;
             w.DynamicTree = Bvh.Create(capacity);
             w.freeList = new Buf<int>(16);
             w.scratchAabb = new Buf<Aabb>(capacity);

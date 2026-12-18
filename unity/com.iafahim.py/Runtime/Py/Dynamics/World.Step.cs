@@ -277,6 +277,8 @@ namespace Py
             Transitions.Dispose();
             WarmContacts.Dispose();
             Touching.Dispose();
+            ContactCache.Dispose();
+            GapCache.Dispose();
             dyn.Dispose();
         }
     }

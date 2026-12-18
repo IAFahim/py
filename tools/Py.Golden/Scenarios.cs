@@ -10,11 +10,12 @@ namespace Py.Golden
 {
     public static unsafe class Scenarios
     {
-        public static readonly string[] Names = { "pile", "crowd", "town", "cars" };
+        public static readonly string[] Names = { "pile", "crowd", "town", "cars", "pile-persist" };
 
         public static int DefaultTicks(string name) => name switch
         {
             "pile" => 600,
+            "pile-persist" => 600,
             "crowd" => 300,
             "town" => 300,
             _ => 300
@@ -22,7 +23,8 @@ namespace Py.Golden
 
         public static ulong[] Run(string name, int ticks, int workers) => name switch
         {
-            "pile" => Pile(ticks, workers),
+            "pile" => Pile(ticks, workers, false),
+            "pile-persist" => Pile(ticks, workers, true),
             "crowd" => CrowdRun(ticks, workers),
             "town" => Town(ticks, workers),
             "cars" => Cars(ticks, workers),
@@ -67,9 +69,10 @@ namespace Py.Golden
             return w.Shapes.AddHeightfield(h, size, size, new V3(cell, 1f, cell));
         }
 
-        static ulong[] Pile(int ticks, int workers)
+        static ulong[] Pile(int ticks, int workers, bool persist)
         {
             var w = World.Create(512);
+            w.Solver.PersistentContacts = persist;
             var rays = (RayCastInput*)NativeMemory.Alloc((nuint)(64 * sizeof(RayCastInput)));
             var hits = (RayCastHit*)NativeMemory.Alloc((nuint)(64 * sizeof(RayCastHit)));
             var outp = new ulong[ticks * 2];

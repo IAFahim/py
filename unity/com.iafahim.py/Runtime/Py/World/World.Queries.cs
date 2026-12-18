@@ -24,7 +24,7 @@ namespace Py
             var delta = input.End - input.Start;
             v.InvDelta = new V3(1f / delta.x, 1f / delta.y, 1f / delta.z);
             float max = collector.MaxFraction;
-            StaticTree.Sweep(input.Start, delta, default, max, ref v);
+            StaticTree.SweepPruned(input.Start, delta, default, max, ref v);
             if (!v.Stop) DynamicTree.Sweep(input.Start, delta, default, max, ref v);
             collector = v.Collector;
             return collector.Count > 0;
@@ -74,23 +74,26 @@ namespace Py
         [SkipLocalsInit]
         public readonly bool CastShape<C>(in CastInput input, ref C collector) where C : struct, ICollector<CastHit>
         {
-            CastVisitor<C> v;
-            v.Stop = false;
-            v.Bodies = Bodies.Ptr;
-            v.Bounds = Bounds.Ptr;
-            v.Shapes = Shapes;
-            v.Input = input;
-            v.Collector = collector;
-            var bb = Aabb.Transform(input.Start, Shapes[input.Shape].LocalBounds);
-            var inflate = bb.Extents * 0.5f;
-            v.Origin = bb.Center;
-            v.Inflate = inflate;
-            v.InvDelta = new V3(1f / input.Translation.x, 1f / input.Translation.y, 1f / input.Translation.z);
-            float max = collector.MaxFraction;
-            StaticTree.Sweep(bb.Center, input.Translation, inflate, max, ref v);
-            if (!v.Stop) DynamicTree.Sweep(bb.Center, input.Translation, inflate, max, ref v);
-            collector = v.Collector;
-            return collector.Count > 0;
+            fixed (CastInput* ip = &input)
+            fixed (ShapeStore* shapes = &Shapes)
+            {
+                CastVisitor<C> v;
+                v.Stop = false;
+                v.Bodies = Bodies.Ptr;
+                v.Bounds = Bounds.Ptr;
+                v.Shapes = shapes;
+                v.Input = ip;
+                v.Collector = collector;
+                var bb = Aabb.Transform(ip->Start, shapes->Shapes.Ptr[ip->Shape].LocalBounds);
+                v.Origin = bb.Center;
+                v.Inflate = bb.Extents * 0.5f;
+                v.InvDelta = new V3(1f / ip->Translation.x, 1f / ip->Translation.y, 1f / ip->Translation.z);
+                float max = collector.MaxFraction;
+                StaticTree.SweepPruned(v.Origin, ip->Translation, v.Inflate, max, ref v);
+                if (!v.Stop) DynamicTree.Sweep(v.Origin, ip->Translation, v.Inflate, max, ref v);
+                collector = v.Collector;
+                return collector.Count > 0;
+            }
         }
 
         public readonly bool CastShape(in CastInput input, out CastHit hit)
@@ -109,19 +112,19 @@ namespace Py
             public V3 Origin;
             public V3 Inflate;
             public V3 InvDelta;
-            public ShapeStore Shapes;
-            public CastInput Input;
+            public ShapeStore* Shapes;
+            public CastInput* Input;
             public C Collector;
             public bool Stop;
 
             public bool Visit(int body, ref float maxFraction)
             {
-                if (!Accept(Bodies, body, Input.Filter, Input.IgnoreBody)) return true;
+                if (!Accept(Bodies, body, Input->Filter, Input->IgnoreBody)) return true;
                 float max = M.Min(maxFraction, Collector.MaxFraction);
                 var bb = Bounds[body];
                 if (!new Aabb(bb.min - Inflate, bb.max + Inflate).RayHit(Origin, InvDelta, max, out _)) return true;
                 ref var b = ref Bodies[body];
-                if (!Narrow.CastShape(Shapes, Input.Shape, Input.Start, Input.Translation, b.Shape, b.Pose, max, out float f, out var p, out var n, out int sk)) return true;
+                if (!Narrow.CastShape(*Shapes, Input->Shape, Input->Start, Input->Translation, b.Shape, b.Pose, max, out float f, out var p, out var n, out int sk)) return true;
                 var hit = new CastHit { Fraction = f, Position = p, Normal = n, Body = body, SubKey = sk, Material = b.Material };
                 if (Collector.Add(hit))
                 {
@@ -147,7 +150,7 @@ namespace Py
             v.Shapes = Shapes;
             v.Input = input;
             v.Collector = collector;
-            StaticTree.Overlap(box, ref v);
+            StaticTree.OverlapPruned(box, ref v);
             if (!v.Stop) DynamicTree.Overlap(box, ref v);
             collector = v.Collector;
             return collector.Count > 0;
@@ -197,7 +200,7 @@ namespace Py
             v.Box = box;
             v.Filter = filter;
             v.Inner = collector;
-            StaticTree.Overlap(box, ref v);
+            StaticTree.OverlapPruned(box, ref v);
             if (!v.Stop) DynamicTree.Overlap(box, ref v);
             collector = v.Inner;
         }

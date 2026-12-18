@@ -455,6 +455,19 @@ namespace Py
                 if (!Gjk.HasClosedForm(mc.Type, tc.Type)) SnapFaceNormal(store, ts, tc, position, ref normal);
                 return true;
             }
+            if (ts.Type == ShapeType.Heightfield && ShapeTraverse.HeightfieldClear(store, ts, cs, start, translation, targetPose, maxFraction))
+            {
+                fraction = maxFraction;
+                position = targetPose.Apply(default);
+                normal = targetPose.Rotate(default);
+                return false;
+            }
+            return CastShapeTraverse(store, cs, start, translation, ts, targetPose, maxFraction, out fraction, out position, out normal, out subKey);
+        }
+
+        internal static bool CastShapeTraverse(in ShapeStore store, in Shape cs, in Pose start, V3 translation, in Shape ts, in Pose targetPose, float maxFraction, out float fraction, out V3 position, out V3 normal, out int subKey)
+        {
+            subKey = 0;
             var rel = targetPose.Inverse() * start;
             var localMoving = Convex.FromShape(store, cs, rel);
             var lt = targetPose.InverseRotate(translation);
