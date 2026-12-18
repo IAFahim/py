@@ -28,6 +28,8 @@ namespace Py
         public int ColorCount;
         public int PointCount;
         public bool Scalar;
+        public bool Fresh;
+        public long FreshTick;
         public bool Narrow;
         public Buf<byte> WakeMarks;
         public Buf<int> Woken;

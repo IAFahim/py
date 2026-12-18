@@ -60,6 +60,7 @@ namespace Py
         public int Sleeping;
         public bool Wake;
         public bool Bouncy;
+        public bool Moved;
 
         public void Dispose()
         {
@@ -96,6 +97,12 @@ namespace Py
         public const int GatherCount = 18;
         public const int GatherFill = 19;
         public const int NarrowCopy = 20;
+        public const int MovedBounds = 21;
+        public const int SleepTicks = 22;
+        public const int SleepUnion = 23;
+        public const int SleepMin = 24;
+        public const int SleepBlock = 25;
+        public const int SleepApply = 26;
     }
 
     public unsafe struct StepShared
@@ -112,6 +119,7 @@ namespace Py
         public PairJob Pairs;
         public SweepJob Sweep;
         public GatherJob Gather;
+        public SleepJob Sleep;
         public ulong* KeysOut;
         public Manifold* ManifoldsOut;
         public PairInfo* InfosOut;
@@ -141,6 +149,24 @@ namespace Py
             ref var ws = ref s->Scratch[id];
             switch (phase)
             {
+                case StepPhase.SleepTicks:
+                    StepKernels.SleepTicks(s->Sleep, lo, hi);
+                    break;
+                case StepPhase.SleepUnion:
+                    StepKernels.SleepUnion(s->Sleep, lo, hi);
+                    break;
+                case StepPhase.SleepMin:
+                    StepKernels.SleepMin(s->Sleep, lo, hi);
+                    break;
+                case StepPhase.SleepBlock:
+                    StepKernels.SleepBlock(s->Sleep, lo, hi);
+                    break;
+                case StepPhase.SleepApply:
+                    StepKernels.SleepApply(s->Sleep, lo, hi);
+                    break;
+                case StepPhase.MovedBounds:
+                    ws.Moved = StepKernels.MovedBounds(s->Bodies, s->Shapes, s->Bounds, lo, hi);
+                    break;
                 case StepPhase.Bounds:
                     Broadphase.DynamicBounds(s->Bodies, s->Shapes, s->Bounds, lo, hi);
                     break;

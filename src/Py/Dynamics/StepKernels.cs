@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.CompilerServices;
+using System.Threading;
 
 namespace Py
 {
@@ -85,6 +86,19 @@ namespace Py
         public int KeptCount;
     }
 
+    public unsafe struct SleepJob
+    {
+        public SolverBody* SolverBodies;
+        public Motion* Motions;
+        public Body* Bodies;
+        public PairInfo* Infos;
+        public int* Map;
+        public int* Parent;
+        public int* IslandTicks;
+        public float Speed;
+        public int Ticks;
+    }
+
     public static unsafe class StepKernels
     {
         struct Candidates : IBodyCollector
@@ -96,6 +110,129 @@ namespace Py
                 Ids.Add(body);
                 return true;
             }
+        }
+
+        public static void SleepTicks(in SleepJob job, int start, int end)
+        {
+            var sb = job.SolverBodies;
+            for (int i = start; i < end; i++)
+            {
+                job.Parent[i] = i;
+                job.IslandTicks[i] = int.MaxValue;
+                if (i == 0) continue;
+                ref var m = ref job.Motions[sb[i].Body];
+                if (sb[i].InvMass > 0f)
+                {
+                    if (SleepSpeed(m) < job.Speed) m.SleepTicks = m.SleepTicks < job.Ticks ? m.SleepTicks + 1 : job.Ticks;
+                    else m.SleepTicks = 0;
+                }
+                else m.SleepTicks = 0;
+            }
+        }
+
+        public static int Root(int* parent, int i)
+        {
+            while (true)
+            {
+                int p = Volatile.Read(ref parent[i]);
+                if (p == i) return i;
+                int g = Volatile.Read(ref parent[p]);
+                if (g != p) Volatile.Write(ref parent[i], g);
+                i = g;
+            }
+        }
+
+        public static void Link(int* parent, int a, int b)
+        {
+            while (true)
+            {
+                a = Root(parent, a);
+                b = Root(parent, b);
+                if (a == b) return;
+                if (a < b) (a, b) = (b, a);
+                if (Interlocked.CompareExchange(ref parent[a], b, a) == a) return;
+            }
+        }
+
+        public static void SleepUnion(in SleepJob job, int start, int end)
+        {
+            var sb = job.SolverBodies;
+            var map = job.Map;
+            for (int p = start; p < end; p++)
+            {
+                ref var info = ref job.Infos[p];
+                if (info.ConstraintCount == 0 || info.Touching == 0) continue;
+                int a = map[info.A], b = map[info.B];
+                if (sb[a].InvMass > 0f && sb[b].InvMass > 0f) Link(job.Parent, a, b);
+            }
+        }
+
+        public static void SleepMin(in SleepJob job, int start, int end)
+        {
+            var sb = job.SolverBodies;
+            for (int i = start < 1 ? 1 : start; i < end; i++)
+            {
+                int r = Root(job.Parent, i);
+                int t = sb[i].InvMass > 0f ? job.Motions[sb[i].Body].SleepTicks : 0;
+                int cur = Volatile.Read(ref job.IslandTicks[r]);
+                while (t < cur)
+                {
+                    int seen = Interlocked.CompareExchange(ref job.IslandTicks[r], t, cur);
+                    if (seen == cur) break;
+                    cur = seen;
+                }
+            }
+        }
+
+        public static void SleepBlock(in SleepJob job, int start, int end)
+        {
+            var sb = job.SolverBodies;
+            var map = job.Map;
+            for (int p = start; p < end; p++)
+            {
+                ref var info = ref job.Infos[p];
+                if (info.ConstraintCount == 0) continue;
+                int a = map[info.A], b = map[info.B];
+                bool ma = sb[a].InvMass > 0f, mb = sb[b].InvMass > 0f;
+                if (ma && !mb && a > 0 && b > 0) Volatile.Write(ref job.IslandTicks[Root(job.Parent, a)], 0);
+                if (mb && !ma && a > 0 && b > 0) Volatile.Write(ref job.IslandTicks[Root(job.Parent, b)], 0);
+            }
+        }
+
+        public static void SleepApply(in SleepJob job, int start, int end)
+        {
+            var sb = job.SolverBodies;
+            for (int i = start < 1 ? 1 : start; i < end; i++)
+            {
+                if (sb[i].InvMass <= 0f) continue;
+                int r = Root(job.Parent, i);
+                if (job.IslandTicks[r] < job.Ticks) continue;
+                int body = sb[i].Body;
+                ref var m = ref job.Motions[body];
+                job.Bodies[body].Flags |= BodyFlags.Sleeping;
+                m.SleepIsland = sb[r].Body;
+                m.Linear = default;
+                m.Angular = default;
+            }
+        }
+
+        public static bool MovedBounds(Body* bodies, Shape* shapes, Aabb* bounds, int start, int end)
+        {
+            bool moved = false;
+            for (int i = start; i < end; i++)
+            {
+                ref var b = ref bodies[i];
+                if ((b.Flags & (BodyFlags.Alive | BodyFlags.Dynamic | BodyFlags.Sleeping)) != (BodyFlags.Alive | BodyFlags.Dynamic)) continue;
+                var bb = Aabb.Transform(b.Pose, shapes[b.Shape].LocalBounds);
+                if (!moved)
+                {
+                    var o = (uint*)(bounds + i);
+                    var n = (uint*)&bb;
+                    moved = (o[0] ^ n[0] | o[1] ^ n[1] | o[2] ^ n[2] | o[3] ^ n[3] | o[4] ^ n[4] | o[5] ^ n[5]) != 0;
+                }
+                bounds[i] = bb;
+            }
+            return moved;
         }
 
         public static int Sweep(in SweepJob job, int start, int end, ref V3 grow)

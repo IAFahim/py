@@ -45,6 +45,20 @@ namespace Py
             return s;
         }
 
+        void StartBroadphase()
+        {
+            UpdateStaticBroadphase();
+            var s = dyn.Shared;
+            s->Bodies = Bodies.Ptr;
+            s->Shapes = Shapes.Shapes.Ptr;
+            s->Bounds = Bounds.Ptr;
+            s->Count = Bodies.Length;
+            StepPool.Phase(s, StepPhase.MovedBounds);
+            bool moved = !dyn.Fresh || dyn.FreshTick != Tick || builtDynamicVersion != dynamicVersion;
+            for (int k = 0; k < s->Workers; k++) moved |= s->Scratch[k].Moved;
+            if (moved) FinishBroadphase();
+        }
+
         void ParallelBroadphase()
         {
             UpdateStaticBroadphase();
@@ -69,7 +83,7 @@ namespace Py
             WakeSpanEdges(Tick);
             ApplyExternal(dt);
             Lap(0);
-            ParallelBroadphase();
+            StartBroadphase();
             Lap(1);
             FindPairs(dt);
             GatherBodies();
@@ -108,6 +122,8 @@ namespace Py
             BuildEvents();
             Lap(15);
             ParallelBroadphase();
+            dyn.Fresh = true;
+            dyn.FreshTick = Tick + 1;
             Lap(16);
             UpdateSleep(dt);
             Lap(17);
