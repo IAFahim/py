@@ -212,10 +212,17 @@ namespace Unity.Jobs
 {
     public unsafe struct JobHandle
     {
-        IntPtr work;
+        static readonly System.Collections.Concurrent.ConcurrentDictionary<long, System.Threading.Tasks.Task> Running = new System.Collections.Concurrent.ConcurrentDictionary<long, System.Threading.Tasks.Task>();
+        static long last;
 
-        internal static JobHandle Start(System.Threading.Tasks.Task task) =>
-            new JobHandle { work = GCHandle.ToIntPtr(GCHandle.Alloc(task)) };
+        long work;
+
+        internal static JobHandle Start(System.Threading.Tasks.Task task)
+        {
+            long id = System.Threading.Interlocked.Increment(ref last);
+            Running[id] = task;
+            return new JobHandle { work = id };
+        }
 
         public static void ScheduleBatchedJobs()
         {
@@ -223,11 +230,10 @@ namespace Unity.Jobs
 
         public void Complete()
         {
-            if (work == IntPtr.Zero) return;
-            var handle = GCHandle.FromIntPtr(work);
-            ((System.Threading.Tasks.Task)handle.Target!).Wait();
-            handle.Free();
-            work = IntPtr.Zero;
+            if (work == 0 || !Running.TryGetValue(work, out var task)) return;
+            task.Wait();
+            Running.TryRemove(work, out _);
+            work = 0;
         }
     }
 
@@ -254,8 +260,9 @@ namespace Unity.Jobs
     {
         public static JobHandle Schedule<T>(this T jobData, JobHandle dependsOn = default) where T : struct, IJob
         {
+            dependsOn.Complete();
             jobData.Execute();
-            return dependsOn;
+            return default;
         }
     }
 }

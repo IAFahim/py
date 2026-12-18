@@ -14,6 +14,7 @@ namespace Py
         [FieldOffset(132)] internal int Arrived;
         [FieldOffset(136)] internal int Sleepers;
         [FieldOffset(140)] internal int Away;
+        [FieldOffset(144)] internal int Failed;
 
         internal static unsafe void Open(StepShared* s)
         {
@@ -50,6 +51,7 @@ namespace Py
             }
             for (int spins = 0; Volatile.Read(ref s->Team.Finished) != others; spins++) StepPool.Pause(spins);
             Interlocked.MemoryBarrier();
+            if (Volatile.Read(ref s->Team.Failed) != 0) StepPool.Fail();
         }
 
         internal static unsafe void Follow(StepShared* s, int want)
@@ -64,8 +66,17 @@ namespace Py
                     StepPool.Wait(s, spins++);
                     continue;
                 }
-                StepShared.Run(s, s->Phase, id);
-                Interlocked.Increment(ref s->Team.Finished);
+                bool ran = false;
+                try
+                {
+                    StepShared.Run(s, s->Phase, id);
+                    ran = true;
+                }
+                finally
+                {
+                    if (!ran) Volatile.Write(ref s->Team.Failed, 1);
+                    Interlocked.Increment(ref s->Team.Finished);
+                }
                 spins = 0;
             }
         }

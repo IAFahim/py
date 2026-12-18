@@ -1,3 +1,4 @@
+using System;
 using Unity.Burst;
 using Unity.Burst.Intrinsics;
 using Unity.Collections.LowLevel.Unsafe;
@@ -32,6 +33,8 @@ namespace Py
             StepTeam.Close(s);
             Handle(s)->Complete();
         }
+
+        public static void Fail() => throw new InvalidOperationException("py: a worker failed during the step");
 
         public static void Wake()
         {

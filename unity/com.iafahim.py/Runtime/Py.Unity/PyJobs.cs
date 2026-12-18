@@ -44,6 +44,7 @@ namespace Py.Unity
 
         public static JobHandle ScheduleStep(World* world, int workers = 0, JobHandle dependsOn = default)
         {
+            if (workers > World.MaxWorkers) workers = World.MaxWorkers;
             int most = workers > 0 ? workers : Workers;
             if (most < 2) return new PyStepJob { World = world }.Schedule(dependsOn);
             dependsOn = new PyOpenJob { World = world, Workers = workers, Most = most }.Schedule(dependsOn);

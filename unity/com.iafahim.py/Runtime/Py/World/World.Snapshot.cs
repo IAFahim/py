@@ -239,9 +239,15 @@ namespace Py
             s->SnapshotDst = dst;
             s->Count = (int)(l.Total >> 6);
             StepPool.Begin(s, workers);
-            StepTeam.Phase(s, StepPhase.Capture);
-            StepPool.End(s);
-            s->Snapshot = null;
+            try
+            {
+                StepTeam.Phase(s, StepPhase.Capture);
+            }
+            finally
+            {
+                StepPool.End(s);
+                s->Snapshot = null;
+            }
         }
 
         [SkipLocalsInit]
@@ -258,9 +264,15 @@ namespace Py
             s->DigestParts = parts;
             s->Count = (int)(l.Total >> 6);
             StepPool.Begin(s, workers);
-            StepTeam.Phase(s, StepPhase.Digest);
-            StepPool.End(s);
-            s->Snapshot = null;
+            try
+            {
+                StepTeam.Phase(s, StepPhase.Digest);
+            }
+            finally
+            {
+                StepPool.End(s);
+                s->Snapshot = null;
+            }
             ulong* acc = stackalloc ulong[PyHash.Lanes];
             PyHash.Start(acc);
             for (int w = 0; w < workers; w++)
@@ -358,18 +370,24 @@ namespace Py
                 s->SnapshotSrc = src;
                 s->Count = (int)(l.Total >> 6);
                 StepPool.Begin(s, workers);
-                StepTeam.Phase(s, StepPhase.Restore);
-                RestoreStatic();
-                s->Bodies = Bodies.Ptr;
-                s->Shapes = Shapes.Shapes.Ptr;
-                s->Bounds = Bounds.Ptr;
-                s->Ids = DynamicIds.Ptr;
-                s->IdCount = DynamicIds.Length;
-                s->Count = n;
-                StepTeam.Phase(s, StepPhase.RestBounds);
-                StepPool.End(s);
-                s->Snapshot = null;
-                s->SnapshotSrc = null;
+                try
+                {
+                    StepTeam.Phase(s, StepPhase.Restore);
+                    RestoreStatic();
+                    s->Bodies = Bodies.Ptr;
+                    s->Shapes = Shapes.Shapes.Ptr;
+                    s->Bounds = Bounds.Ptr;
+                    s->Ids = DynamicIds.Ptr;
+                    s->IdCount = DynamicIds.Length;
+                    s->Count = n;
+                    StepTeam.Phase(s, StepPhase.RestBounds);
+                }
+                finally
+                {
+                    StepPool.End(s);
+                    s->Snapshot = null;
+                    s->SnapshotSrc = null;
+                }
                 same = true;
                 for (int k = 0; k < workers; k++) same &= !s->Scratch[k].Moved;
             }

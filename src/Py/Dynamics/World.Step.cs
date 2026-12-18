@@ -39,8 +39,14 @@ namespace Py
             }
             var s = EnsureShared(workers);
             StepPool.Begin(s, workers);
-            Advance();
-            StepPool.End(s);
+            try
+            {
+                Advance();
+            }
+            finally
+            {
+                StepPool.End(s);
+            }
         }
 
         public static void Open(World* world, int workers) => StepTeam.Open(world->EnsureShared(Clamp(workers)));
@@ -54,9 +60,17 @@ namespace Py
                 if (id < s->Workers) StepTeam.Follow(s, id);
                 return;
             }
-            world->Advance();
-            StepTeam.Close(s);
+            try
+            {
+                world->Advance();
+            }
+            finally
+            {
+                StepTeam.Close(s);
+            }
         }
+
+        internal readonly int StepJoined => dyn.Shared == null ? 0 : Volatile.Read(ref dyn.Shared->Team.Arrived);
 
         internal readonly int StepWorkersOut => dyn.Shared == null ? -1 : Volatile.Read(ref dyn.Shared->Team.Away);
 

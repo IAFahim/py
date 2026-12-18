@@ -145,7 +145,9 @@ Ways to step:
 
 - `PyJobs.ScheduleStep(world, workers, dependsOn)`: the whole step as jobs, nothing on the main thread. `workers` 0 is automatic.
 - `world.Step(workers)` on the main thread: leads the step there and borrows job threads. Inside a job it runs alone.
-- `World.Open(world, workers)` once, then `World.Join(world)` from any threads: what the jobs call, for a scheduler of your own.
+- `World.Open(world, workers)` once, then `World.Join(world)` from any threads: what the jobs call, for a scheduler of your own. Wait until every `Join` has returned before you open, read, change or dispose the world again. The step is done when the first one returns, but the others may still be on their way out.
+
+If a step throws because memory ran out, every worker is let go and other worlds keep working, but that world is half stepped: restore a snapshot or dispose it. In .NET the exception reaches the caller of `Step`. Under Burst in a player an exception ends the program, as for any Burst job.
 
 Rules:
 

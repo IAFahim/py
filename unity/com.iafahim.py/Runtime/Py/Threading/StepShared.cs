@@ -286,7 +286,8 @@ namespace Py
                 case StepPhase.WarmStart:
                 case StepPhase.Solve:
                 case StepPhase.Relax:
-                    Color(s, phase, s->ColorAt, id, w, phase == StepPhase.Solve);
+                    if (w == 1) Colors(s, phase);
+                    else Color(s, phase, s->ColorAt, id, w, phase == StepPhase.Solve);
                     break;
             }
         }
