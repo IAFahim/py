@@ -14,10 +14,10 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Module | Types | Methods | Kernels | Wrappers | Benchmarked | Missing | Alloc yes | Alloc no | Alloc measured | Alloc unknown | SIMD |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Py | 40 | 310 | 201 | 34 | 310 | 0 | 228 | 0 | 81 | 1 | 108 |
+| Py | 40 | 315 | 201 | 34 | 315 | 0 | 232 | 0 | 82 | 1 | 112 |
 | Py.Character | 25 | 180 | 88 | 24 | 180 | 0 | 74 | 0 | 106 | 0 | 37 |
-| Py.Vehicles | 15 | 52 | 37 | 9 | 52 | 0 | 52 | 0 | 0 | 0 | 6 |
-| all | 80 | 542 | 326 | 67 | 542 | 0 | 354 | 0 | 187 | 1 | 151 |
+| Py.Vehicles | 15 | 55 | 40 | 9 | 55 | 0 | 54 | 0 | 0 | 1 | 6 |
+| all | 80 | 550 | 329 | 67 | 550 | 0 | 360 | 0 | 188 | 2 | 155 |
 
 ## Py
 
@@ -430,7 +430,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
 | `StepShared.Run(StepShared*, int, int)` | kernel | Py.Micro: StepStageBench.RunBoundsPhase | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via M.Max |
-| `StepShared.Colors(StepShared*, int)` | kernel | Py.Micro: StepStageBench.SolveColors | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | via M.Max |
+| `StepShared.Colors(StepShared*, int)` | kernel | Py.Micro: StepStageBench.SolveColors | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via M.Max |
 
 ### TreePairs (`src/Py/Broadphase/TreePairs.cs`)
 
@@ -493,7 +493,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `World.GetManifold(int)` | instance | Py.Micro: WorldEditBench.GetManifold | measured | no |
 | `World.WorkersFor(int)` | instance | Py.Micro: StepStageBench.WorkersFor | measured | no |
 | `World.Step()` | instance | Py.Micro: SnapshotBench.Step; Py.Micro: StepBench.Step; +3 more | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | via M.Max |
-| `World.Step(int)` | wrapper -> StepPool.Begin | Py.Micro: StepBench.StepWorkers2; Py.Bench: SolverBench.Scene | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing (allocates in StepPool.Grow on another path) | via M.Max |
+| `World.Step(int)` | wrapper -> StepPool.Begin | Py.Micro: StepBench.StepWorkers2; Py.Bench: SolverBench.Scene; +1 more | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing (allocates in StepPool.Grow on another path) | via M.Max |
 | `World.Open(World*, int)` | kernel | Py.Micro: StepStageBench.OpenAndJoin | yes: Py.Tests: StepTeamTests.JoinedStepsAllocateNothingWarm | no |
 | `World.Join(World*)` | kernel | Py.Micro: StepStageBench.OpenAndJoin | yes: Py.Tests: StepTeamTests.JoinedStepsAllocateNothingWarm | via M.Max |
 | `World.SetMassDirty(int)` | instance | Py.Micro: MassBench.RefreshOnePercent; Py.Micro: MassBench.SetMassDirty | measured | no |
