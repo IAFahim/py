@@ -25,6 +25,11 @@ namespace Py
     {
         public const int StackSize = 256;
 
+#if NET
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static Vector128<float> Not(Vector128<float> mask) => mask ^ Vector128<float>.AllBitsSet;
+#endif
+
         [SkipLocalsInit]
         public static int Collapse(TreeNode* nodes, int count, ref AlignedBuf<WideNode> wide, ref Buf<int> source, int itemOffset)
         {

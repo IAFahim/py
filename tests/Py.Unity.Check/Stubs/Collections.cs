@@ -124,6 +124,16 @@ namespace Unity.Collections.LowLevel.Unsafe
         public static void* Malloc(long size, int alignment, Allocator allocator) => (void*)Marshal.AllocHGlobal((IntPtr)size);
 
         public static void Free(void* memory, Allocator allocator) => Marshal.FreeHGlobal((IntPtr)memory);
+
+        public static void* MallocTracked(long size, int alignment, Allocator allocator, int callstacksToSkip)
+        {
+            byte* raw = (byte*)Marshal.AllocHGlobal((IntPtr)(size + alignment + 8));
+            byte* p = (byte*)(((long)raw + 8 + alignment - 1) / alignment * alignment);
+            ((byte**)p)[-1] = raw;
+            return p;
+        }
+
+        public static void FreeTracked(void* memory, Allocator allocator) => Marshal.FreeHGlobal((IntPtr)((byte**)memory)[-1]);
     }
 }
 
@@ -132,11 +142,65 @@ namespace Unity.Burst
     [AttributeUsage(AttributeTargets.Struct | AttributeTargets.Class | AttributeTargets.Method)]
     public sealed class BurstCompileAttribute : Attribute
     {
+        public bool CompileSynchronously { get; set; }
+
+        public BurstCompileAttribute()
+        {
+        }
+
+        public BurstCompileAttribute(FloatPrecision floatPrecision, FloatMode floatMode)
+        {
+        }
+    }
+
+    [AttributeUsage(AttributeTargets.Method)]
+    public sealed class BurstDiscardAttribute : Attribute
+    {
+    }
+
+    public enum FloatMode
+    {
+        Default,
+        Strict
+    }
+
+    public enum FloatPrecision
+    {
+        Standard,
+        High
+    }
+
+    public readonly unsafe struct SharedStatic<T> where T : unmanaged
+    {
+        static class Slot<TContext>
+        {
+            public static readonly IntPtr Memory = Make();
+
+            static IntPtr Make()
+            {
+                var p = Marshal.AllocHGlobal(sizeof(T));
+                *(T*)p = default;
+                return p;
+            }
+        }
+
+        readonly T* data;
+
+        SharedStatic(T* data) => this.data = data;
+
+        public ref T Data => ref *data;
+
+        public static SharedStatic<T> GetOrCreate<TContext>(uint alignment = 0) => new SharedStatic<T>((T*)Slot<TContext>.Memory);
     }
 }
 
 namespace Unity.Burst.Intrinsics
 {
+    public static class Common
+    {
+        public static void Pause() => System.Threading.Thread.SpinWait(1);
+    }
+
     public struct v128
     {
         public ulong ULong0;
@@ -146,10 +210,38 @@ namespace Unity.Burst.Intrinsics
 
 namespace Unity.Jobs
 {
-    public struct JobHandle
+    public unsafe struct JobHandle
     {
+        IntPtr work;
+
+        internal static JobHandle Start(System.Threading.Tasks.Task task) =>
+            new JobHandle { work = GCHandle.ToIntPtr(GCHandle.Alloc(task)) };
+
+        public static void ScheduleBatchedJobs()
+        {
+        }
+
         public void Complete()
         {
+            if (work == IntPtr.Zero) return;
+            var handle = GCHandle.FromIntPtr(work);
+            ((System.Threading.Tasks.Task)handle.Target!).Wait();
+            handle.Free();
+            work = IntPtr.Zero;
+        }
+    }
+
+    public interface IJobParallelFor
+    {
+        void Execute(int index);
+    }
+
+    public static class IJobParallelForExtensions
+    {
+        public static JobHandle Schedule<T>(this T jobData, int arrayLength, int innerloopBatchCount, JobHandle dependsOn = default) where T : struct, IJobParallelFor
+        {
+            dependsOn.Complete();
+            return JobHandle.Start(System.Threading.Tasks.Task.Run(() => System.Threading.Tasks.Parallel.For(0, arrayLength, jobData.Execute)));
         }
     }
 
@@ -165,5 +257,15 @@ namespace Unity.Jobs
             jobData.Execute();
             return dependsOn;
         }
+    }
+}
+
+namespace Unity.Jobs.LowLevel.Unsafe
+{
+    public static class JobsUtility
+    {
+        public static bool IsExecutingJob => false;
+
+        public static int JobWorkerCount => Environment.ProcessorCount - 1;
     }
 }

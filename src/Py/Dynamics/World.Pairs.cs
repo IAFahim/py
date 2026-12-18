@@ -44,7 +44,7 @@ namespace Py
                 Sleep = sleep
             };
             s->Count = n;
-            StepPool.Phase(s, StepPhase.Sweep);
+            StepTeam.Phase(s, StepPhase.Sweep);
             int sleeping = 0;
             for (int k = 0; k < s->Workers; k++)
             {
@@ -81,7 +81,7 @@ namespace Py
             dyn.PairKeys.Reserve(total);
             dyn.PairKeys.Length = total;
             s->KeysOut = dyn.PairKeys.Ptr;
-            StepPool.Phase(s, StepPhase.MergeKeys);
+            StepTeam.Phase(s, StepPhase.MergeKeys);
             if (sleep) WakeJointPartners();
             if (dyn.AnyWake)
             {
@@ -138,7 +138,7 @@ namespace Py
                 Count = Bodies.Length
             };
             s->Count = nodes;
-            StepPool.Phase(s, StepPhase.TreeGather);
+            StepTeam.Phase(s, StepPhase.TreeGather);
             TreePairs.Refit(dyn.SweptNodes.Ptr, nodes);
             int capacity = target * 16 + 64;
             dyn.PairTasks.Reserve(capacity);
@@ -147,7 +147,7 @@ namespace Py
             s->Tree.TaskCount = TreePairs.Plan(s->Tree, dyn.PairTasks.Ptr, dyn.PairTaskScratch.Ptr, capacity, target);
             s->TaskNext.Value = 0;
             s->Count = Bodies.Length;
-            StepPool.Phase(s, StepPhase.TreePairs);
+            StepTeam.Phase(s, StepPhase.TreePairs);
         }
 
         internal int PairPathMismatches(int target)
@@ -247,7 +247,7 @@ namespace Py
                 (dyn.CacheNext, ws[0].Cache) = (ws[0].Cache, dyn.CacheNext);
                 (dyn.GapNext, ws[0].Gaps) = (ws[0].Gaps, dyn.GapNext);
             }
-            StepPool.Phase(s, StepPhase.Narrow);
+            StepTeam.Phase(s, StepPhase.Narrow);
             Lap(6);
             (dyn.Manifolds, ws[0].Manifolds) = (ws[0].Manifolds, dyn.Manifolds);
             (dyn.PairInfos, ws[0].Infos) = (ws[0].Infos, dyn.PairInfos);
@@ -281,7 +281,7 @@ namespace Py
                     dyn.GapNext.Length = gc;
                     s->GapsOut = dyn.GapNext.Ptr;
                 }
-                StepPool.Phase(s, StepPhase.NarrowCopy);
+                StepTeam.Phase(s, StepPhase.NarrowCopy);
             }
             if (persist)
             {

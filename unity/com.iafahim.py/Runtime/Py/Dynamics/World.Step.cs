@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 namespace Py
 {
@@ -16,15 +17,41 @@ namespace Py
 
         public const int MaxWorkers = 64;
 
-        public void Step() => Step(1);
+        static int Clamp(int workers) => workers < 1 ? 1 : workers > MaxWorkers ? MaxWorkers : workers;
+
+        public void Step()
+        {
+            EnsureShared(1);
+            Advance();
+        }
 
         public void Step(int workers)
         {
-            workers = workers < 1 ? 1 : workers > MaxWorkers ? MaxWorkers : workers;
+            workers = Clamp(workers);
+            if (workers == 1)
+            {
+                Step();
+                return;
+            }
             var s = EnsureShared(workers);
-            if (workers > 1) StepPool.Begin(s, workers);
+            StepPool.Begin(s, workers);
             Advance();
-            if (workers > 1) StepPool.End(s);
+            StepPool.End(s);
+        }
+
+        public static void Open(World* world, int workers) => StepTeam.Open(world->EnsureShared(Clamp(workers)));
+
+        public static void Join(World* world)
+        {
+            var s = world->dyn.Shared;
+            int id = Interlocked.Increment(ref s->Team.Arrived) - 1;
+            if (id > 0)
+            {
+                StepTeam.Follow(s, id);
+                return;
+            }
+            world->Advance();
+            StepTeam.Close(s);
         }
 
         StepShared* EnsureShared(int workers)
@@ -53,7 +80,7 @@ namespace Py
             s->Shapes = Shapes.Shapes.Ptr;
             s->Bounds = Bounds.Ptr;
             s->Count = Bodies.Length;
-            StepPool.Phase(s, StepPhase.MovedBounds);
+            StepTeam.Phase(s, StepPhase.MovedBounds);
             bool moved = !dyn.Fresh || dyn.FreshTick != Tick || builtDynamicVersion != dynamicVersion;
             for (int k = 0; k < s->Workers; k++) moved |= s->Scratch[k].Moved;
             if (moved) FinishBroadphase();
@@ -67,7 +94,7 @@ namespace Py
             s->Shapes = Shapes.Shapes.Ptr;
             s->Bounds = Bounds.Ptr;
             s->Count = Bodies.Length;
-            StepPool.Phase(s, StepPhase.Bounds);
+            StepTeam.Phase(s, StepPhase.Bounds);
             int pieces = s->Workers > 1 ? PlanRefit(4 * s->Workers) : 0;
             if (pieces > 0)
             {
@@ -76,7 +103,7 @@ namespace Py
                     s->Owner = self;
                     s->Count = pieces;
                     s->TaskNext.Value = 0;
-                    StepPool.Phase(s, StepPhase.RefitTree);
+                    StepTeam.Phase(s, StepPhase.RefitTree);
                     s->Owner = null;
                 }
             }
@@ -146,16 +173,16 @@ namespace Py
         internal void RepeatSolve()
         {
             var s = EnsureShared(1);
-            StepPool.Phase(s, StepPhase.WarmStart);
-            StepPool.Phase(s, StepPhase.Solve);
-            StepPool.Phase(s, StepPhase.Relax);
+            StepShared.Colors(s, StepPhase.WarmStart);
+            StepShared.Colors(s, StepPhase.Solve);
+            StepShared.Colors(s, StepPhase.Relax);
         }
 
         internal void RepeatNarrow()
         {
             var s = EnsureShared(1);
             s->Count = dyn.PairKeys.Length;
-            StepPool.Phase(s, StepPhase.Narrow);
+            StepTeam.Phase(s, StepPhase.Narrow);
         }
 
         internal void RepeatPairs()
@@ -168,7 +195,7 @@ namespace Py
         {
             var s = EnsureShared(1);
             s->Count = dyn.PairInfos.Length;
-            StepPool.Phase(s, StepPhase.Prepare);
+            StepTeam.Phase(s, StepPhase.Prepare);
         }
 
         internal readonly StepShared* Jobs(out int pairs, out int infos, out int solverBodies, out int points)
@@ -244,7 +271,7 @@ namespace Py
                 Map = dyn.SolverMap.Ptr
             };
             s->Count = n;
-            StepPool.Phase(s, StepPhase.GatherCount);
+            StepTeam.Phase(s, StepPhase.GatherCount);
             int total = 1;
             for (int k = 0; k < s->Workers; k++) total += s->Scratch[k].Count;
             dyn.SolverBodies.Reserve(total);
@@ -254,7 +281,7 @@ namespace Py
             dyn.States.Ptr[0] = default;
             s->Gather.SolverBodies = dyn.SolverBodies.Ptr;
             s->Gather.States = dyn.States.Ptr;
-            StepPool.Phase(s, StepPhase.GatherFill);
+            StepTeam.Phase(s, StepPhase.GatherFill);
         }
 
         void IntegrateGravity(float h)
@@ -262,7 +289,7 @@ namespace Py
             var s = dyn.Shared;
             s->H = h;
             s->Count = dyn.SolverBodies.Length - 1;
-            StepPool.Phase(s, StepPhase.Gravity);
+            StepTeam.Phase(s, StepPhase.Gravity);
         }
 
         void IntegratePositions(float h)
@@ -271,7 +298,7 @@ namespace Py
             s->H = h;
             s->Inertia = Joints.Length > 0;
             s->Count = dyn.SolverBodies.Length - 1;
-            StepPool.Phase(s, StepPhase.Integrate);
+            StepTeam.Phase(s, StepPhase.Integrate);
         }
 
         void WriteBack()
@@ -280,7 +307,7 @@ namespace Py
             s->Bodies = Bodies.Ptr;
             s->Motions = Motions.Ptr;
             s->Count = dyn.SolverBodies.Length - 1;
-            StepPool.Phase(s, StepPhase.WriteBack);
+            StepTeam.Phase(s, StepPhase.WriteBack);
         }
 
         void DisposeDynamics()

@@ -169,9 +169,9 @@ namespace Py
                 Ticks = (int)MathF.Ceiling(Solver.SleepTimeOr / dt)
             };
             s->Count = nsb;
-            StepPool.Phase(s, StepPhase.SleepTicks);
+            StepTeam.Phase(s, StepPhase.SleepTicks);
             s->Count = dyn.PairInfos.Length;
-            StepPool.Phase(s, StepPhase.SleepUnion);
+            StepTeam.Phase(s, StepPhase.SleepUnion);
             for (int i = 0; i < Joints.Length; i++)
             {
                 ref var jp = ref dyn.JointPreps.Ptr[i];
@@ -179,9 +179,9 @@ namespace Py
                 if (sb[jp.A].InvMass > 0f && sb[jp.B].InvMass > 0f) StepKernels.Link(parent, jp.A, jp.B);
             }
             s->Count = nsb;
-            StepPool.Phase(s, StepPhase.SleepMin);
+            StepTeam.Phase(s, StepPhase.SleepMin);
             s->Count = dyn.PairInfos.Length;
-            StepPool.Phase(s, StepPhase.SleepBlock);
+            StepTeam.Phase(s, StepPhase.SleepBlock);
             for (int i = 0; i < Joints.Length; i++)
             {
                 ref var jp = ref dyn.JointPreps.Ptr[i];
@@ -190,7 +190,7 @@ namespace Py
                 if (sb[jp.B].InvMass > 0f && jp.A > 0 && sb[jp.A].InvMass == 0f) islandTicks[StepKernels.Root(parent, jp.B)] = 0;
             }
             s->Count = nsb;
-            StepPool.Phase(s, StepPhase.SleepApply);
+            StepTeam.Phase(s, StepPhase.SleepApply);
         }
     }
 }

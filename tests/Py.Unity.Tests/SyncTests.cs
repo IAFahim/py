@@ -13,8 +13,8 @@ public class SyncTests
     {
         string src = Path.Combine(Repo.Root, "src", assembly);
         string dst = Path.Combine(Repo.Package, "Runtime", assembly);
-        var expected = Repo.Sources(src).ToArray();
-        var actual = Repo.Sources(dst).ToArray();
+        var expected = Repo.Sources(src).Where(f => !f.StartsWith("Host/")).ToArray();
+        var actual = Repo.Sources(dst).Where(f => !f.StartsWith("Host/")).ToArray();
         Assert.Equal(expected, actual);
         foreach (var f in expected)
             Assert.True(File.ReadAllBytes(Path.Combine(src, f)).AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(dst, f))), $"{assembly}/{f} differs from src; run tools/sync-unity.sh");
@@ -53,13 +53,21 @@ public class SyncTests
     }
 
     [Fact]
-    public void SyncedCoreTakesNoEngineReferences()
+    public void OnlyTheHostFolderTouchesUnity()
     {
         foreach (var a in new[] { "Py", "Py.Character", "Py.Vehicles" })
         {
-            string asmdef = File.ReadAllText(Path.Combine(Repo.Package, "Runtime", a, a + ".asmdef"));
-            Assert.Contains("\"noEngineReferences\": true", asmdef);
+            string dir = Path.Combine(Repo.Package, "Runtime", a);
+            string asmdef = File.ReadAllText(Path.Combine(dir, a + ".asmdef"));
+            Assert.Contains(a == "Py" ? "\"noEngineReferences\": false" : "\"noEngineReferences\": true", asmdef);
             Assert.Contains("\"allowUnsafeCode\": true", asmdef);
+            foreach (var f in Repo.Sources(dir).Where(f => !f.StartsWith("Host/")))
+                Assert.DoesNotMatch(@"\bUnity(Engine|Editor)?\.", File.ReadAllText(Path.Combine(dir, f)));
         }
     }
+
+    [Fact]
+    public void BothHostsHaveTheSameFiles() => Assert.Equal(
+        Repo.Sources(Path.Combine(Repo.Root, "src", "Py", "Host")),
+        Repo.Sources(Path.Combine(Repo.Package, "Runtime", "Py", "Host")));
 }

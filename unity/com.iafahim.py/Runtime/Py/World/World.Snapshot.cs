@@ -239,7 +239,7 @@ namespace Py
             s->SnapshotDst = dst;
             s->Count = (int)(l.Total >> 6);
             StepPool.Begin(s, workers);
-            StepPool.Phase(s, StepPhase.Capture);
+            StepTeam.Phase(s, StepPhase.Capture);
             StepPool.End(s);
             s->Snapshot = null;
         }
@@ -258,7 +258,7 @@ namespace Py
             s->DigestParts = parts;
             s->Count = (int)(l.Total >> 6);
             StepPool.Begin(s, workers);
-            StepPool.Phase(s, StepPhase.Digest);
+            StepTeam.Phase(s, StepPhase.Digest);
             StepPool.End(s);
             s->Snapshot = null;
             ulong* acc = stackalloc ulong[PyHash.Lanes];
@@ -358,7 +358,7 @@ namespace Py
                 s->SnapshotSrc = src;
                 s->Count = (int)(l.Total >> 6);
                 StepPool.Begin(s, workers);
-                StepPool.Phase(s, StepPhase.Restore);
+                StepTeam.Phase(s, StepPhase.Restore);
                 RestoreStatic();
                 s->Bodies = Bodies.Ptr;
                 s->Shapes = Shapes.Shapes.Ptr;
@@ -366,7 +366,7 @@ namespace Py
                 s->Ids = DynamicIds.Ptr;
                 s->IdCount = DynamicIds.Length;
                 s->Count = n;
-                StepPool.Phase(s, StepPhase.RestBounds);
+                StepTeam.Phase(s, StepPhase.RestBounds);
                 StepPool.End(s);
                 s->Snapshot = null;
                 s->SnapshotSrc = null;
