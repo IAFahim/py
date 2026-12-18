@@ -3,7 +3,9 @@
     "rootNamespace": "Py.Unity",
     "references": [
         "Py",
-        "Py.Unity"
+        "Py.Unity",
+        "Py.Unity.Physics",
+        "Unity.Physics"
     ],
     "includePlatforms": [
         "Editor"
@@ -14,6 +16,12 @@
     "precompiledReferences": [],
     "autoReferenced": true,
     "defineConstraints": [],
-    "versionDefines": [],
+    "versionDefines": [
+        {
+            "name": "com.unity.physics",
+            "expression": "1.0.0",
+            "define": "PY_UNITY_PHYSICS"
+        }
+    ],
     "noEngineReferences": false
 }

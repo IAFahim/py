@@ -10,12 +10,13 @@ using UDistanceHit = Unity.Physics.DistanceHit;
 
 namespace Py.Unity
 {
-    public unsafe struct UnityPhysicsQueries
+    public unsafe struct UnityPhysicsQueries : IQueries
     {
         public CollisionWorld World;
         [ReadOnly] public NativeArray<BlobAssetReference<UCollider>> Shapes;
         [NativeDisableUnsafePtrRestriction] public ushort* BodyMaterials;
         public int BodyMaterialCount;
+        public NativeList<int> Overlaps;
 
         public UnityPhysicsQueries(CollisionWorld world, NativeArray<BlobAssetReference<UCollider>> shapes)
         {
@@ -23,6 +24,29 @@ namespace Py.Unity
             Shapes = shapes;
             BodyMaterials = null;
             BodyMaterialCount = 0;
+            Overlaps = default;
+        }
+
+        public UnityPhysicsQueries(CollisionWorld world, NativeArray<BlobAssetReference<UCollider>> shapes, NativeList<int> overlaps)
+        {
+            World = world;
+            Shapes = shapes;
+            BodyMaterials = null;
+            BodyMaterialCount = 0;
+            Overlaps = overlaps;
+        }
+
+        public bool IsDynamic(int body) => (uint)body < (uint)World.NumDynamicBodies;
+
+        public Aabb BodyBounds(int body) => World.Bodies[body].CalculateAabb().ToPy();
+
+        public void OverlapAabb<C>(in Aabb box, in Filter filter, ref C collector) where C : struct, IBodyCollector
+        {
+            if (!Overlaps.IsCreated) return;
+            Overlaps.Clear();
+            World.OverlapAabb(PyPhysics.ToUnity(box, filter), ref Overlaps);
+            for (int i = 0; i < Overlaps.Length; i++)
+                if (!collector.Add(Overlaps[i])) return;
         }
 
         public static ushort MaterialOf(ushort* materials, int count, int body) => (uint)body < (uint)count ? materials[body] : (ushort)0;
@@ -36,7 +60,7 @@ namespace Py.Unity
 
         public bool CastRay<C>(in RayInput input, ref C collector) where C : struct, ICollector<RayHit>
         {
-            var u = new RaycastInput { Start = input.Start.ToUnity(), End = input.End.ToUnity(), Filter = input.Filter.ToUnity() };
+            var u = PyPhysics.ToUnity(input);
             var a = new RayAdapter<C> { Inner = collector, Ignore = input.IgnoreBody, Materials = BodyMaterials, MaterialCount = BodyMaterialCount };
             World.CastRay(u, ref a);
             collector = a.Inner;
@@ -66,7 +90,7 @@ namespace Py.Unity
 
         public bool PointDistance<C>(in PointInput input, ref C collector) where C : struct, ICollector<DistanceHit>
         {
-            var u = new PointDistanceInput { Position = input.Position.ToUnity(), MaxDistance = input.MaxDistance, Filter = input.Filter.ToUnity() };
+            var u = PyPhysics.ToUnity(input);
             var a = new DistanceAdapter<C> { Inner = collector, Ignore = input.IgnoreBody, Filter = input.Filter, Materials = BodyMaterials, MaterialCount = BodyMaterialCount, Prefiltered = true };
             World.CalculateDistance(u, ref a);
             collector = a.Inner;

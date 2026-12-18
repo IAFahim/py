@@ -129,6 +129,7 @@ namespace Unity.Physics
         public Entity Entity { get; set; }
         public float3 Position { get; set; }
         public float3 SurfaceNormal { get; set; }
+        public ColliderKey QueryColliderKey;
     }
 
     public struct DistanceHit : IQueryResult
@@ -141,46 +142,94 @@ namespace Unity.Physics
         public float3 Position { get; set; }
         public float3 SurfaceNormal { get; set; }
         public float Distance => Fraction;
+        public ColliderKey QueryColliderKey;
+    }
+
+    internal struct QueryContext
+    {
+        public int RigidBodyIndex;
+    }
+
+    public struct Ray
+    {
+        public float3 Origin;
+
+        public float3 Displacement
+        {
+            get => m_Displacement;
+            set
+            {
+                m_Displacement = value;
+                ReciprocalDisplacement = new float3(1f / value.x, 1f / value.y, 1f / value.z);
+            }
+        }
+
+        float3 m_Displacement;
+
+        internal float3 ReciprocalDisplacement { get; private set; }
     }
 
     public struct RaycastInput
     {
-        float3 origin;
-        float3 displacement;
-        public CollisionFilter Filter;
-
         public float3 Start
         {
-            get => origin;
+            get => Ray.Origin;
             set
             {
-                float3 end = origin + displacement;
-                origin = value;
-                displacement = end - value;
+                float3 end = Ray.Origin + Ray.Displacement;
+                Ray.Origin = value;
+                Ray.Displacement = end - value;
             }
         }
 
         public float3 End
         {
-            get => origin + displacement;
-            set => displacement = value - origin;
+            get => Ray.Origin + Ray.Displacement;
+            set => Ray.Displacement = value - Ray.Origin;
         }
+
+        public CollisionFilter Filter;
+
+        internal Ray Ray;
+        internal QueryContext QueryContext;
     }
 
     public unsafe struct ColliderCastInput
     {
         public Collider* Collider;
+
         public quaternion Orientation { get; set; }
-        public float3 Start { get; set; }
-        public float3 End { get; set; }
+
+        public float3 Start
+        {
+            get => Ray.Origin;
+            set
+            {
+                float3 end = Ray.Origin + Ray.Displacement;
+                Ray.Origin = value;
+                Ray.Displacement = end - value;
+            }
+        }
+
+        public float3 End
+        {
+            get => Ray.Origin + Ray.Displacement;
+            set => Ray.Displacement = value - Ray.Origin;
+        }
+
+        internal Ray Ray;
+        internal QueryContext QueryContext;
+
         public float QueryColliderScale { get; set; }
 
         public ColliderCastInput(BlobAssetReference<Collider> collider, float3 start, float3 end, quaternion orientation, float queryColliderScale = 1f)
         {
             Collider = (Collider*)collider.GetUnsafePtr();
             Orientation = orientation;
-            Start = start;
-            End = end;
+            Ray = default;
+            QueryContext = default;
+            Ray.Origin = start;
+            Ray.Displacement = end - start;
             QueryColliderScale = queryColliderScale;
         }
     }
@@ -192,11 +241,14 @@ namespace Unity.Physics
         public float Scale;
         public float MaxDistance;
 
+        internal QueryContext QueryContext;
+
         public ColliderDistanceInput(BlobAssetReference<Collider> collider, float maxDistance, RigidTransform transform, float uniformScale = 1f)
         {
             Collider = (Collider*)collider.GetUnsafePtr();
-            MaxDistance = maxDistance;
             Transform = transform;
+            MaxDistance = maxDistance;
+            QueryContext = default;
             Scale = uniformScale;
         }
     }
@@ -205,6 +257,20 @@ namespace Unity.Physics
     {
         public float3 Position;
         public float MaxDistance;
+        public CollisionFilter Filter;
+
+        internal QueryContext QueryContext;
+    }
+
+    public struct Aabb
+    {
+        public float3 Min;
+        public float3 Max;
+    }
+
+    public struct OverlapAabbInput
+    {
+        public Aabb Aabb;
         public CollisionFilter Filter;
     }
 
@@ -239,7 +305,9 @@ namespace Unity.Physics
 
     public static class SphereCollider
     {
-        public static BlobAssetReference<Collider> Create(SphereGeometry geometry) => BlobAssetReference<Collider>.Create(new Collider { Filter = CollisionFilter.Default, Center = geometry.Center, Radius = geometry.Radius });
+        public static BlobAssetReference<Collider> Create(SphereGeometry geometry) => Create(geometry, CollisionFilter.Default);
+
+        public static BlobAssetReference<Collider> Create(SphereGeometry geometry, CollisionFilter filter) => BlobAssetReference<Collider>.Create(new Collider { Filter = filter, Center = geometry.Center, Radius = geometry.Radius });
     }
 
     public struct RigidBody
@@ -249,6 +317,14 @@ namespace Unity.Physics
         public Entity Entity;
         public byte CustomTags;
         public float Scale;
+
+        public Aabb CalculateAabb()
+        {
+            var c = Collider.Value;
+            var half = c.Radius > 0f ? new float3(c.Radius, c.Radius, c.Radius) : c.Size * 0.5f;
+            var center = WorldFromBody.pos + c.Center;
+            return new Aabb { Min = center - half, Max = center + half };
+        }
     }
 
     public struct CollisionWorld
@@ -262,6 +338,8 @@ namespace Unity.Physics
         public int NumBodies => AllBodies.Length;
         public int NumDynamicBodies => DynamicCount;
         public NativeArray<RigidBody> Bodies => AllBodies;
+        public NativeArray<RigidBody> StaticBodies => AllBodies.GetSubArray(DynamicCount, AllBodies.Length - DynamicCount);
+        public NativeArray<RigidBody> DynamicBodies => AllBodies.GetSubArray(0, DynamicCount);
 
         public bool CastRay<T>(RaycastInput input, ref T collector) where T : struct, ICollector<RaycastHit>
         {
@@ -309,6 +387,25 @@ namespace Unity.Physics
             return collector.NumHits > 0;
         }
 
+        public bool OverlapAabb(OverlapAabbInput input, ref NativeList<int> allHits)
+        {
+            int before = allHits.Length;
+            for (int pass = 0; pass < 2; pass++)
+            {
+                int lo = pass == 0 ? DynamicCount : 0, hi = pass == 0 ? AllBodies.Length : DynamicCount;
+                for (int i = lo; i < hi; i++)
+                {
+                    var body = AllBodies[i];
+                    if (!body.Collider.IsCreated || !CollisionFilter.IsCollisionEnabled(input.Filter, body.Collider.Value.Filter)) continue;
+                    var b = body.CalculateAabb();
+                    if (b.Min.x > input.Aabb.Max.x || b.Min.y > input.Aabb.Max.y || b.Min.z > input.Aabb.Max.z) continue;
+                    if (b.Max.x < input.Aabb.Min.x || b.Max.y < input.Aabb.Min.y || b.Max.z < input.Aabb.Min.z) continue;
+                    allHits.Add(i);
+                }
+            }
+            return allHits.Length > before;
+        }
+
         public void BuildBroadphase(ref PhysicsWorld world, float timeStep, float3 gravity, bool buildStaticTree = true)
         {
         }
@@ -329,7 +426,8 @@ namespace Unity.Physics
 
         public int NumDynamicBodies => CollisionWorld.NumDynamicBodies;
         public NativeArray<RigidBody> Bodies => CollisionWorld.Bodies;
-        public NativeArray<RigidBody> StaticBodies => CollisionWorld.Bodies;
+        public NativeArray<RigidBody> StaticBodies => CollisionWorld.StaticBodies;
+        public NativeArray<RigidBody> DynamicBodies => CollisionWorld.DynamicBodies;
 
         public void Dispose()
         {

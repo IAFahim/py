@@ -54,6 +54,94 @@ namespace Py.Unity
 
 #if PY_UNITY_PHYSICS
         [Test]
+        public void PhysicsLayoutMatchesUnityPhysics() => Assert.AreEqual(0, PyPhysicsLayout.Check());
+
+        static int Gather<Q>(ref Q q, ref Buf<int> bodies, in Aabb box, in Filter filter) where Q : struct, IQueries
+        {
+            var c = new BodyListCollector(bodies);
+            q.OverlapAabb(box, filter, ref c);
+            bodies = c.Bodies;
+            return bodies.Length;
+        }
+
+        static int CastAll<Q>(ref Q q, ref Buf<CastHit> hits, in CastInput input) where Q : struct, IQueries
+        {
+            var c = new AllCollector<CastHit>(1f, hits);
+            q.CastShape(input, ref c);
+            hits = c.Hits;
+            return hits.Length;
+        }
+
+        [Test]
+        public void UnityPhysicsQuerySurfaceMatchesPy()
+        {
+            var py = World.Create(64);
+            int box = py.Shapes.AddBox(new V3(0f, -0.5f, 0f), new V3(5f, 0.5f, 5f), Q.Identity);
+            int sphere = py.Shapes.AddSphere(V3.Zero, 0.5f);
+            int pyGround = py.AddStatic(box, Pose.Identity, Filter.Default);
+            int pyBall = py.AddDynamic(sphere, new Pose(Q.Identity, new V3(2f, 0.5f, 0f)), 1f, new Filter(2u, ~0u));
+            py.UpdateBroadphase();
+
+            var boxCollider = global::Unity.Physics.BoxCollider.Create(new global::Unity.Physics.BoxGeometry { Center = new float3(0f, -0.5f, 0f), Orientation = quaternion.identity, Size = new float3(10f, 1f, 10f), BevelRadius = 0f });
+            var ballCollider = global::Unity.Physics.SphereCollider.Create(new global::Unity.Physics.SphereGeometry { Center = float3.zero, Radius = 0.5f }, new global::Unity.Physics.CollisionFilter { BelongsTo = 2u, CollidesWith = ~0u });
+            var shapes = new global::Unity.Collections.NativeArray<global::Unity.Entities.BlobAssetReference<global::Unity.Physics.Collider>>(2, global::Unity.Collections.Allocator.Temp);
+            shapes[sphere] = global::Unity.Physics.SphereCollider.Create(new global::Unity.Physics.SphereGeometry { Center = float3.zero, Radius = 0.5f });
+            var world = new global::Unity.Physics.PhysicsWorld(1, 1, 0);
+            var dynamics = world.DynamicBodies;
+            dynamics[0] = new global::Unity.Physics.RigidBody { Collider = ballCollider, WorldFromBody = new RigidTransform(quaternion.identity, new float3(2f, 0.5f, 0f)), Entity = global::Unity.Entities.Entity.Null, Scale = 1f };
+            var statics = world.StaticBodies;
+            statics[0] = new global::Unity.Physics.RigidBody { Collider = boxCollider, WorldFromBody = RigidTransform.identity, Entity = global::Unity.Entities.Entity.Null, Scale = 1f };
+            world.CollisionWorld.BuildBroadphase(ref world, 1f / 60f, float3.zero, true);
+            var overlaps = new global::Unity.Collections.NativeList<int>(8, global::Unity.Collections.Allocator.Temp);
+            var queries = new UnityPhysicsQueries(world.CollisionWorld, shapes, overlaps);
+
+            Assert.IsTrue(queries.IsDynamic(0));
+            Assert.IsFalse(queries.IsDynamic(1));
+            var bounds = queries.BodyBounds(0);
+            Assert.AreEqual(1.5f, bounds.min.x, 1e-4f);
+            Assert.AreEqual(2.5f, bounds.max.x, 1e-4f);
+
+            var pyBodies = new Buf<int>(8);
+            var unityBodies = new Buf<int>(8);
+            var region = new Aabb(new V3(-1f, -1f, -1f), new V3(3f, 2f, 1f));
+            Assert.AreEqual(2, Gather(ref py, ref pyBodies, region, Filter.Default));
+            Assert.AreEqual(2, Gather(ref queries, ref unityBodies, region, Filter.Default));
+            Assert.AreEqual(1, Gather(ref py, ref pyBodies, region, new Filter(1u, 1u)));
+            Assert.AreEqual(pyGround, pyBodies[0]);
+            Assert.AreEqual(1, Gather(ref queries, ref unityBodies, region, new Filter(1u, 1u)));
+            Assert.AreEqual(1, unityBodies[0]);
+
+            var pyHits = new Buf<CastHit>(8);
+            var unityHits = new Buf<CastHit>(8);
+            var cast = new CastInput(sphere, new Pose(Q.Identity, new V3(-2f, 0.6f, 0f)), new V3(6f, 0f, 0f), Filter.Default);
+            Assert.AreEqual(1, CastAll(ref py, ref pyHits, cast));
+            Assert.AreEqual(1, CastAll(ref queries, ref unityHits, cast));
+            for (int i = 0; i < pyHits.Length; i++)
+            {
+                bool ball = pyHits[i].Body == pyBall;
+                int j = 0;
+                while (j < unityHits.Length && (unityHits[j].Body == 0) != ball) j++;
+                Assert.Less(j, unityHits.Length);
+                Assert.AreEqual(pyHits[i].Fraction, unityHits[j].Fraction, 1e-3f);
+                Assert.AreEqual(pyHits[i].Normal.x, unityHits[j].Normal.x, 1e-3f);
+                Assert.AreEqual(pyHits[i].Normal.y, unityHits[j].Normal.y, 1e-3f);
+                Assert.AreEqual(pyHits[i].Position.x, unityHits[j].Position.x, 1e-3f);
+            }
+
+            pyBodies.Dispose();
+            unityBodies.Dispose();
+            pyHits.Dispose();
+            unityHits.Dispose();
+            overlaps.Dispose();
+            world.Dispose();
+            shapes[sphere].Dispose();
+            shapes.Dispose();
+            boxCollider.Dispose();
+            ballCollider.Dispose();
+            py.Dispose();
+        }
+
+        [Test]
         public void UnityPhysicsBackendMatchesPyQueries()
         {
             var py = World.Create(64);

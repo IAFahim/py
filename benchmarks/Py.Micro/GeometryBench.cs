@@ -275,6 +275,22 @@ namespace Py.Micro
         }
 
         [Benchmark(OperationsPerInvoke = N)]
+        public float JointPrismatic()
+        {
+            float s = 0f;
+            for (int i = 0; i < N; i++) s += Joint.Prismatic(i, poses[i], i + 1, others[i]).BodyB;
+            return s;
+        }
+
+        [Benchmark(OperationsPerInvoke = N)]
+        public float JointPrismaticLimited()
+        {
+            float s = 0f;
+            for (int i = 0; i < N; i++) s += Joint.Prismatic(i, poses[i], i + 1, others[i], -0.5f, 0.5f).BodyB;
+            return s;
+        }
+
+        [Benchmark(OperationsPerInvoke = N)]
         public float CapsuleMass()
         {
             float s = 0f;

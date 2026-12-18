@@ -386,4 +386,53 @@ namespace Py.Micro
             fresh.Dispose();
         }
     }
+
+    [MemoryDiagnoser]
+    public unsafe class JointStepBench
+    {
+        const int Rigs = 256;
+
+        [Params(JointType.BallSocket, JointType.Hinge, JointType.Fixed, JointType.Prismatic)]
+        public JointType Type;
+
+        World w;
+
+        [GlobalSetup]
+        public void Setup()
+        {
+            w = World.Create(2 * Rigs + 4);
+            w.Solver.SleepVelocity = -1f;
+            int box = w.Shapes.AddBox(V3.Zero, new V3(0.2f), Q.Identity);
+            var none = new Filter(1u, 0u, 0);
+            for (int i = 0; i < Rigs; i++)
+            {
+                var origin = new V3((i % 16) * 2f, 5f, (i / 16) * 2f);
+                var frame = new Pose(M.AxisAngle(V3.Forward, 0.5f + 0.01f * i), origin);
+                int a = w.AddDynamic(box, new Pose(Q.Identity, origin), 1f, none);
+                int b = w.AddDynamic(box, new Pose(Q.Identity, origin + new V3(0f, -0.5f, 0f)), 1f, none);
+                var hang = Joint.Ball(Joint.World, origin + new V3(0f, 0.3f, 0f), a, new V3(0f, 0.3f, 0f));
+                w.AddJoint(hang);
+                var fa = new Pose(frame.rot, new V3(0f, -0.25f, 0f));
+                var fb = new Pose(frame.rot, new V3(0f, 0.25f, 0f));
+                Joint j = Type switch
+                {
+                    JointType.Hinge => Joint.Hinge(a, fa, b, fb, -0.5f, 0.5f),
+                    JointType.Fixed => Joint.Fixed(a, fa, b, fb),
+                    JointType.Prismatic => Joint.Prismatic(a, fa, b, fb, -0.2f, 0.2f),
+                    _ => Joint.Ball(a, fa.pos, b, fb.pos)
+                };
+                j.EnableMotor = 1;
+                j.MotorSpeed = 0.5f;
+                j.MaxMotorTorque = 5f;
+                w.AddJoint(j);
+            }
+            for (int i = 0; i < 30; i++) w.Step();
+        }
+
+        [GlobalCleanup]
+        public void Cleanup() => w.Dispose();
+
+        [Benchmark(OperationsPerInvoke = Rigs)]
+        public void Step() => w.Step();
+    }
 }

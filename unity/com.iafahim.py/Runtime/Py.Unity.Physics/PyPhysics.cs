@@ -1,6 +1,7 @@
 #if PY_UNITY_PHYSICS
 using System.Runtime.CompilerServices;
 using Unity.Physics;
+using UAabb = Unity.Physics.Aabb;
 using UMaterial = Unity.Physics.Material;
 using URayHit = Unity.Physics.RaycastHit;
 using UCastHit = Unity.Physics.ColliderCastHit;
@@ -15,6 +16,44 @@ namespace Py.Unity
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Filter ToPy(this CollisionFilter f) => *(Filter*)&f;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static UAabb ToUnity(this Aabb a) => *(UAabb*)&a;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Aabb ToPy(this UAabb a) => *(Aabb*)&a;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static OverlapAabbInput ToUnity(in Aabb box, in Filter filter)
+        {
+            OverlapAabbInput u;
+            u.Aabb = box.ToUnity();
+            u.Filter = filter.ToUnity();
+            return u;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static RaycastInput ToUnity(in RayInput r)
+        {
+            var u = default(RaycastInput);
+            u.Start = r.Start.ToUnity();
+            u.End = r.End.ToUnity();
+            u.Filter = r.Filter.ToUnity();
+            return u;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static PointDistanceInput ToUnity(in PointInput p)
+        {
+            var u = default(PointDistanceInput);
+            fixed (PointInput* s = &p) *(PointHead*)&u = *(PointHead*)s;
+            return u;
+        }
+
+        struct PointHead
+        {
+            public fixed int Words[7];
+        }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static CollisionResponsePolicy ToUnity(this CollisionResponse r) =>
@@ -86,6 +125,28 @@ namespace Py.Unity
             SubKey = (int)h.ColliderKey.Value,
             Material = material
         };
+    }
+
+    public static unsafe class PyPhysicsLayout
+    {
+        public static int Check()
+        {
+            int bad = 0;
+            var f = default(Filter);
+            var cf = default(CollisionFilter);
+            if (sizeof(Filter) != 12 || sizeof(CollisionFilter) != 12) bad |= 1;
+            if ((byte*)&f.CollidesWith - (byte*)&f != (byte*)&cf.CollidesWith - (byte*)&cf || (byte*)&f.GroupIndex - (byte*)&f != (byte*)&cf.GroupIndex - (byte*)&cf) bad |= 2;
+            var a = default(Aabb);
+            var ua = default(UAabb);
+            if (sizeof(Aabb) != 24 || sizeof(UAabb) != 24) bad |= 4;
+            if ((byte*)&a.max - (byte*)&a != (byte*)&ua.Max - (byte*)&ua) bad |= 8;
+            var p = default(PointInput);
+            var up = default(PointDistanceInput);
+            if ((byte*)&p.MaxDistance - (byte*)&p != (byte*)&up.MaxDistance - (byte*)&up || (byte*)&p.Filter - (byte*)&p != (byte*)&up.Filter - (byte*)&up || (byte*)&up.Filter - (byte*)&up + sizeof(CollisionFilter) != 28) bad |= 16;
+            var o = default(OverlapAabbInput);
+            if ((byte*)&o.Filter - (byte*)&o != sizeof(UAabb)) bad |= 32;
+            return bad;
+        }
     }
 }
 #endif

@@ -42,7 +42,7 @@ public class ReferenceTests
     }
 
     static (string Type, string Name)[] SourceFields(string file, string name) => TopLevelLines(Body(file, "struct", name))
-        .Select(l => Regex.Match(l, @"^(?:\[[^\]]*\]\s*)*(?:public|internal|private)?\s*([\w\.]+)\s+(\w+);$"))
+        .Select(l => Regex.Match(l, @"^(?:\[[^\]]*\]\s*)*(?:(?:public|internal|private|unsafe)\s+)*([\w\.\*]+)\s+(\w+)\s*(?:;|\{\s*get;\s*(?:(?:private|internal)\s+)?set;\s*\})$"))
         .Where(m => m.Success)
         .Select(m => (Keywords.TryGetValue(m.Groups[1].Value, out var k) ? k : m.Groups[1].Value, m.Groups[2].Value))
         .ToArray();
@@ -50,7 +50,7 @@ public class ReferenceTests
     static (string Type, string Name)[] StubFields(Type t) => t
         .GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
         .OrderBy(f => f.MetadataToken)
-        .Select(f => (f.FieldType.Name, f.Name))
+        .Select(f => (f.FieldType.Name, Regex.Replace(f.Name, @"^<(\w+)>k__BackingField$", "$1")))
         .ToArray();
 
     static string[] SourceEnum(string file, string name) => Body(file, "enum", name)
@@ -96,7 +96,17 @@ public class ReferenceTests
             (Path.Combine(math, "rigid_transform.cs"), "RigidTransform", typeof(global::Unity.Mathematics.RigidTransform)),
             (Path.Combine(physics, "Collision", "Filter", "CollisionFilter.cs"), "CollisionFilter", typeof(global::Unity.Physics.CollisionFilter)),
             (Path.Combine(physics, "Dynamics", "Material", "Material.cs"), "Material", typeof(global::Unity.Physics.Material)),
-            (Path.Combine(transforms, "LocalTransform.cs"), "LocalTransform", typeof(global::Unity.Transforms.LocalTransform))
+            (Path.Combine(transforms, "LocalTransform.cs"), "LocalTransform", typeof(global::Unity.Transforms.LocalTransform)),
+            (Path.Combine(physics, "Base", "Math", "Aabb.cs"), "Aabb", typeof(global::Unity.Physics.Aabb)),
+            (Path.Combine(physics, "Collision", "Queries", "Overlap.cs"), "OverlapAabbInput", typeof(global::Unity.Physics.OverlapAabbInput)),
+            (Path.Combine(physics, "Collision", "Queries", "Raycast.cs"), "Ray", typeof(global::Unity.Physics.Ray)),
+            (Path.Combine(physics, "Collision", "Queries", "Raycast.cs"), "RaycastInput", typeof(global::Unity.Physics.RaycastInput)),
+            (Path.Combine(physics, "Collision", "Queries", "Raycast.cs"), "RaycastHit", typeof(global::Unity.Physics.RaycastHit)),
+            (Path.Combine(physics, "Collision", "Queries", "ColliderCast.cs"), "ColliderCastInput", typeof(global::Unity.Physics.ColliderCastInput)),
+            (Path.Combine(physics, "Collision", "Queries", "ColliderCast.cs"), "ColliderCastHit", typeof(global::Unity.Physics.ColliderCastHit)),
+            (Path.Combine(physics, "Collision", "Queries", "Distance.cs"), "PointDistanceInput", typeof(global::Unity.Physics.PointDistanceInput)),
+            (Path.Combine(physics, "Collision", "Queries", "Distance.cs"), "ColliderDistanceInput", typeof(global::Unity.Physics.ColliderDistanceInput)),
+            (Path.Combine(physics, "Collision", "Queries", "Distance.cs"), "DistanceHit", typeof(global::Unity.Physics.DistanceHit))
         };
         foreach (var c in cases)
             Assert.Equal(SourceFields(c.File, c.Name), StubFields(c.Stub));
