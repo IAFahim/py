@@ -47,6 +47,10 @@ namespace Py
         float invCellV;
         float marginU;
         float marginV;
+        Buf<int> refitPieces;
+        Buf<int> refitTop;
+        int refitBuilds;
+        int refitTarget;
 
         const int LeafSize = 4;
         const int Bins = 12;
@@ -216,13 +220,7 @@ namespace Py
         {
             Cost = Refit(Nodes.Ptr, Nodes.Length, Items.Ptr, bounds);
             Py.Wide.Refresh(Nodes.Ptr, Wide.Ptr, wideSource.Ptr, Wide.Length);
-            if (!Indexed || Items.Length < MinIndexed) return;
-            for (int i = 0; i < Items.Length; i++)
-            {
-                ref var b = ref bounds[Items.Ptr[i]];
-                boxes.Ptr[i] = new BuildBox { Min = b.min, Max = b.max };
-            }
-            BuildIndex(Items.Length);
+            RefreshIndex(bounds);
         }
 
         [SkipLocalsInit]
@@ -231,29 +229,35 @@ namespace Py
             float cost = 0f;
             for (int i = count - 1; i >= 0; i--)
             {
-                ref var n = ref nodes[i];
-                if (n.Count > 0)
-                {
-                    int* it = items + n.First;
-                    var lo = bounds[it[0]].min;
-                    var hi = bounds[it[0]].max;
-                    for (int k = 1; k < n.Count; k++)
-                    {
-                        ref var b = ref bounds[it[k]];
-                        lo = M.Min(lo, b.min);
-                        hi = M.Max(hi, b.max);
-                    }
-                    n.Bounds = new Aabb(lo, hi);
-                }
-                else
-                {
-                    ref var l = ref nodes[n.Left];
-                    ref var r = ref nodes[n.Right];
-                    n.Bounds = new Aabb(M.Min(l.Bounds.min, r.Bounds.min), M.Max(l.Bounds.max, r.Bounds.max));
-                    cost += n.Bounds.SurfaceArea;
-                }
+                RefitNode(nodes, i, items, bounds);
+                if (nodes[i].Count == 0) cost += nodes[i].Bounds.SurfaceArea;
             }
             return cost;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static void RefitNode(TreeNode* nodes, int i, int* items, Aabb* bounds)
+        {
+            ref var n = ref nodes[i];
+            if (n.Count > 0)
+            {
+                int* it = items + n.First;
+                var lo = bounds[it[0]].min;
+                var hi = bounds[it[0]].max;
+                for (int k = 1; k < n.Count; k++)
+                {
+                    ref var b = ref bounds[it[k]];
+                    lo = M.Min(lo, b.min);
+                    hi = M.Max(hi, b.max);
+                }
+                n.Bounds = new Aabb(lo, hi);
+            }
+            else
+            {
+                ref var l = ref nodes[n.Left];
+                ref var r = ref nodes[n.Right];
+                n.Bounds = new Aabb(M.Min(l.Bounds.min, r.Bounds.min), M.Max(l.Bounds.max, r.Bounds.max));
+            }
         }
 
         static float InternalCost(TreeNode* nodes, int count)
@@ -591,6 +595,8 @@ namespace Py
             tasks.Dispose();
             Wide.Dispose();
             wideSource.Dispose();
+            refitPieces.Dispose();
+            refitTop.Dispose();
             DisposeIndex();
         }
     }
