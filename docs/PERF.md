@@ -565,6 +565,9 @@ The characters alone miss 16.6 ms by about 1 ms with all 12 threads. The whole f
 
 ## What more cores would give
 
+100,000 characters in a 16.6 ms frame on 4 cores is not reachable with bit-identical results on this hardware. One core updates a character in about 1.5 µs, so it fits about 11,000 characters in 16.6 ms with nothing else in the frame. At 4 workers the measured character time is 51.9 ms for 100,000, or about 32,000 characters per 16.6 ms frame. Reaching 100,000 is a question of cores and settings (for example the opt-in rest mode for idle crowds), not of further trims to the default path.
+
+
 - The update range is about 150 ms of single-thread work, or 1.5 µs per character. Fitting it alone in 16.6 ms needs at least 9 workers scaling perfectly.
 - The bench's other per-frame work takes about 17 ms at 4 workers: broadphase rebuild about 7 ms and other about 10 ms (deferred impulses, write-back, moving the dynamic boxes). That is already over 16.6 ms before any character runs, so a 16.6 ms whole frame at 100k also needs those parts to scale.
 - Wide (SIMD across characters) can only speed up the share that is uniform work. In a 4-worker profile that share is the narrowphase (24.5 %), candidate filtering (16.5 %) and candidate gathering (14.6 %). Character logic and the `ICharacterRules` callbacks (26.6 %) stay scalar. Even at 8x on the uniform share, Amdahl caps the update at about 1.9x.
@@ -572,3 +575,36 @@ The characters alone miss 16.6 ms by about 1 ms with all 12 threads. The whole f
 ## What changed
 
 - `DynamicGrid.Build` keeps each body's cell from the counting pass (`Cells`, one `int` per dynamic body) and scatters from it, instead of recomputing `Small` and `Cell` (two `Floor`s) on the way back. Grid and cell order are unchanged. Methods mode: 80.5, 79.8, 121.4 µs on main against 64.5, 65.7, 103.1 µs.
+
+# Character rest (`character/rest`)
+
+Opt-in: `CharacterSystem.Rest.Enabled` is off by default, like `Solver.PersistentContacts`. Default behaviour, the `phases` digests and every existing golden are unchanged. The new `town-rest` golden is the `town` scenario with rest on; it matches at 1 and 4 workers and leaves `town` at tick 4.
+
+## What resting skips
+
+A character rests once it has spent `Rest.Frames` (default 4) frames grounded on a static body, with no parent, speed at most `Rest.Speed` (0.1 m/s), no external acceleration, an unchanged static tree (`StaticKey`) and a pose within 1 mm and 1e-6 of rotation. Each frame it also needs no moving dynamic, kinematic or character body within `Rest.Margin` (0.25 m), read from the previous frame's frozen motions and stored velocities. While resting it skips the grounding cast and snap and reuses the stored ground hit, so its stateful hit stays in Stay. Input still runs through `ControlVelocity`: if the velocity it gives stays small, the velocity is zeroed and movement is skipped; if not, the character wakes and runs the remaining phases that frame. Rest state lives in its own `RestStates` buffer, so `CharacterState` does not grow.
+
+## Results
+
+`Py.Character.Bench N F 1,4 MODE` on this VM, characters ms per frame. Modes: `idle` sets every input to zero, `rest` turns rest on, `idle-rest` does both.
+
+| Case | 1 worker | 4 workers |
+|---|---|---|
+| 20k, idle (3 runs) | 10.37, 8.81, 9.70 | 3.71, 3.92, 4.73 |
+| 20k, idle-rest (3 runs, 100% resting) | 2.74, 3.33, 3.99 | 0.98, 1.09, 1.16 |
+| 100k, idle (2 runs) | 46.68, 68.32 | 21.11, 20.05 |
+| 100k, idle-rest (2 runs) | 16.53, 29.66 | 5.08, 4.25 |
+| 20k, mixed bench, rest on (3.7% resting) | 30.23, 24.72, 32.08 | 8.67, 10.46, 9.34 |
+
+Default path against main `dc65b1b`, 20k, 200 frames, 5 interleaved runs: median 27.58 ms against 26.91 ms on 1 worker and 9.15 ms against 9.02 ms on 4 workers. That is parity on this noisy VM.
+
+## Findings
+
+- JIT inlining cliff. Main's `UpdateCharacter` is 172 bytes of IL; the JIT compiles it to 377 bytes and inlines no phase. A rest check at its top pushed it to 203 bytes of IL, and the JIT then inlined every phase: 10.4 KB of code and a 760-byte frame, 3 to 6 % slower on the default path. The phases now sit in a `NoInlining` `UpdateAwake`, and `UpdateCharacter` is the rest check plus one call.
+- Store-forwarding stall in hit records. `ProjectionHit.Create` and `CharacterHit.Create` built the record in a temp and copied it with 8-byte loads that span the 4-byte stores of the 36-byte `BasicHit` and the `bool` after it; one instruction took 90 % of `Land`'s samples. Grounding now writes the records in place in the buffer (`Next`).
+- Store-forwarding stall on a `V3` argument. Passing `V3` by value under SysV packs it through memory, again an 8-byte load over 4-byte stores: 17 % of `TryRest`'s samples. `ICharacterRules.ProjectVelocityOnHits` now takes `in V3 originalDirection`. This is a public API change for custom rules.
+- Cache misses on resting characters. In `idle-rest`, `ProcessStatefulHits` had 11 % of samples, 74 % of them on the first load of the stateful block. `TryRest` now prefetches state, rest state and two lines of the stateful block a few characters ahead. Distances 2 and 4 measured the same; 4 is kept.
+
+## Remaining (idle-rest profile)
+
+Bench `Step` 15 %, `QuietAround` (neighbour gather) 12.6 %, `ProcessStatefulHits` 11 %, `TryRest` 8.7 %, `CharacterMath.Exp` in `ControlVelocity` 5.6 %, `DynamicGrid.Build` 5.6 %. The neighbour gather is the next target: a resting character that saw no movers last frame could skip it when the grid reports no moved cells.

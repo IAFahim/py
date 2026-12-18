@@ -8,6 +8,7 @@ namespace Py.Character
         public Buf<CharacterProperties> Props;
         public Buf<int> Bodies;
         public Buf<StoredCharacterData> Stored;
+        public Buf<CharacterRestState> RestStates;
         public Buf<StatefulHit> Stateful;
         public Buf<int> StatefulCounts;
         public Buf<int> PlatformBodies;
@@ -18,6 +19,7 @@ namespace Py.Character
         public Buf<StaticRegion> StaticRegions;
         public Buf<int> StaticRegionIds;
         public int StaticEpoch;
+        public CharacterRest Rest;
         public ulong StaticKey;
         public Aabb* StaticSource;
         public const int StaticRegionCapacity = 8;
@@ -31,6 +33,7 @@ namespace Py.Character
             s.Props = new Buf<CharacterProperties>(capacity);
             s.Bodies = new Buf<int>(capacity);
             s.Stored = new Buf<StoredCharacterData>(capacity);
+            s.RestStates = new Buf<CharacterRestState>(capacity);
             s.Stateful = new Buf<StatefulHit>(M.Max(1, capacity * statefulCapacity));
             s.StatefulCounts = new Buf<int>(capacity);
             s.PlatformBodies = new Buf<int>(16);
@@ -43,6 +46,7 @@ namespace Py.Character
             s.StaticRegions = new Buf<StaticRegion>(capacity);
             s.StaticRegionIds = new Buf<int>(M.Max(1, capacity * StaticRegionCapacity));
             s.StaticEpoch = 1;
+            s.Rest = CharacterRest.Default;
             return s;
         }
 
@@ -62,6 +66,7 @@ namespace Py.Character
             Props.Add(props);
             Bodies.Add(body);
             Stored.Add(default);
+            RestStates.Add(default);
             StatefulCounts.Add(0);
             DeferredRanges.Add(default);
             for (int k = 0; k < StatefulCapacity; k++) Stateful.Add(default);
@@ -81,6 +86,7 @@ namespace Py.Character
                 Props.Ptr[index] = Props.Ptr[last];
                 Bodies.Ptr[index] = Bodies.Ptr[last];
                 Stored.Ptr[index] = Stored.Ptr[last];
+                RestStates.Ptr[index] = RestStates.Ptr[last];
                 StatefulCounts.Ptr[index] = StatefulCounts.Ptr[last];
                 DeferredRanges.Ptr[index] = DeferredRanges.Ptr[last];
                 for (int k = 0; k < StatefulCapacity; k++)
@@ -94,6 +100,7 @@ namespace Py.Character
             Props.Length = last;
             Bodies.Length = last;
             Stored.Length = last;
+            RestStates.Length = last;
             StatefulCounts.Length = last;
             DeferredRanges.Length = last;
             Stateful.Length = last * StatefulCapacity;
@@ -295,6 +302,7 @@ namespace Py.Character
         public void Save(ref CharacterSnapshot snapshot)
         {
             snapshot.States.CopyFrom(States);
+            snapshot.RestStates.CopyFrom(RestStates);
             snapshot.Props.CopyFrom(Props);
             snapshot.Stateful.CopyFrom(Stateful);
             snapshot.StatefulCounts.CopyFrom(StatefulCounts);
@@ -304,6 +312,7 @@ namespace Py.Character
         public void Restore(in CharacterSnapshot snapshot)
         {
             States.CopyFrom(snapshot.States);
+            RestStates.CopyFrom(snapshot.RestStates);
             Props.CopyFrom(snapshot.Props);
             Stateful.CopyFrom(snapshot.Stateful);
             StatefulCounts.CopyFrom(snapshot.StatefulCounts);
@@ -320,6 +329,7 @@ namespace Py.Character
             Props.Dispose();
             Bodies.Dispose();
             Stored.Dispose();
+            RestStates.Dispose();
             Stateful.Dispose();
             StatefulCounts.Dispose();
             PlatformBodies.Dispose();
@@ -340,10 +350,12 @@ namespace Py.Character
         public Buf<StatefulHit> Stateful;
         public Buf<int> StatefulCounts;
         public Buf<TrackedTransform> Platforms;
+        public Buf<CharacterRestState> RestStates;
 
         public void Dispose()
         {
             States.Dispose();
+            RestStates.Dispose();
             Props.Dispose();
             Stateful.Dispose();
             StatefulCounts.Dispose();

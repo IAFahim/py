@@ -19,11 +19,12 @@ public static unsafe class Program
         public BasicRules Rules;
         public int Count;
         public long Tick;
+        public bool Idle;
         Thread[] threads = Array.Empty<Thread>();
         Barrier? start, done;
         volatile bool stop;
 
-        public Bench(int count, int workers)
+        public Bench(int count, int workers, bool rest = false, bool idle = false)
         {
             Workers = workers;
             Count = count;
@@ -33,6 +34,8 @@ public static unsafe class Program
             NativeMemory.Clear(Contexts, (nuint)(sizeof(CharacterContext) * workers));
             *W = World.Create(count + 4096);
             *Sys = CharacterSystem.Create(count);
+            Sys->Rest.Enabled = rest;
+            Idle = idle;
             for (int i = 0; i < workers; i++) Contexts[i] = CharacterContext.Create(32, i);
             Inputs = new Buf<BasicInput>(count);
             Rules = BasicRules.Create(Inputs);
@@ -114,9 +117,9 @@ public static unsafe class Program
                 uint h = Mix((uint)i * 0x9e3779b9u ^ phase * 0x85ebca6bu);
                 float a = (h & 0xffff) * (M.Pi * 2f / 65536f);
                 M.SinCos(a, out float sn, out float cs);
-                float mag = ((h >> 16) & 3) == 0 ? 0f : 1f;
+                float mag = Idle || ((h >> 16) & 3) == 0 ? 0f : 1f;
                 Inputs.Ptr[i].Move = new V3(sn * mag, 0f, cs * mag);
-                Inputs.Ptr[i].Jump = Tick % 40 == 0 && ((h >> 20) & 15) == 0;
+                Inputs.Ptr[i].Jump = !Idle && Tick % 40 == 0 && ((h >> 20) & 15) == 0;
             }
         }
 
@@ -223,6 +226,13 @@ public static unsafe class Program
             BroadphaseMs += (t4 - t3) * f;
         }
 
+        public long Rests()
+        {
+            long r = 0;
+            for (int i = 0; i < Workers; i++) r += Contexts[i].Rests;
+            return r;
+        }
+
         public void ResetTimers() => CharacterMs = BroadphaseMs = OtherMs = 0;
 
         public (int grounded, float meanSpeed, int bad) Check()
@@ -282,12 +292,15 @@ public static unsafe class Program
         Console.WriteLine($"py character bench: {count} characters, {frames} frames, {maxWorkers} cores, {RuntimeInformation.FrameworkDescription}, {RuntimeInformation.ProcessArchitecture}");
         int exit = 0;
         int[] counts = args.Length > 2 ? ParseWorkers(args[2]) : new[] { 1, maxWorkers };
+        string mode = args.Length > 3 ? args[3] : "";
+        bool rest = mode == "rest" || mode == "idle-rest";
+        bool idle = mode == "idle" || mode == "idle-rest";
         foreach (int workers in counts)
         {
-            using var b = new Bench(count, workers);
+            using var b = new Bench(count, workers, rest, idle);
             for (int i = 0; i < 60; i++) b.Step();
             var (g, sp, bad) = b.Check();
-            if (bad > 0 || g < count / 2 || sp < 1f)
+            if (bad > 0 || g < count / 2 || (!idle && sp < 1f))
             {
                 Console.WriteLine($"  verification failed: grounded {g}, mean speed {sp:F2}, bad {bad}");
                 exit = 1;
@@ -295,12 +308,14 @@ public static unsafe class Program
             b.ResetTimers();
             long alloc0 = GC.GetAllocatedBytesForCurrentThread();
             int gen0 = GC.CollectionCount(0);
+            long rests0 = b.Rests();
             for (int i = 0; i < frames; i++) b.Step();
+            long rested = b.Rests() - rests0;
             long alloc = GC.GetAllocatedBytesForCurrentThread() - alloc0;
             int gcs = GC.CollectionCount(0) - gen0;
             (g, sp, bad) = b.Check();
             double ch = b.CharacterMs / frames, bp = b.BroadphaseMs / frames, ot = b.OtherMs / frames;
-            Console.WriteLine($"  {workers} worker(s): characters {ch:F2} ms, broadphase rebuild {bp:F2} ms, other {ot:F2} ms, total {ch + bp + ot:F2} ms per frame; {count / ch * 1000.0 / 1e6:F2} M character updates/s; grounded {g}/{count}, mean speed {sp:F2} m/s, bad {bad}; main-thread alloc {alloc} B, gen0 GCs {gcs}");
+            Console.WriteLine($"  {workers} worker(s): characters {ch:F2} ms, broadphase rebuild {bp:F2} ms, other {ot:F2} ms, total {ch + bp + ot:F2} ms per frame; {count / ch * 1000.0 / 1e6:F2} M character updates/s; grounded {g}/{count}, mean speed {sp:F2} m/s, bad {bad}; main-thread alloc {alloc} B, gen0 GCs {gcs}{(rest ? $"; resting {100.0 * rested / ((double)count * frames):F1}%" : "")}");
         }
         return exit;
     }
