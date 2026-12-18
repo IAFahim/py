@@ -89,6 +89,10 @@ namespace Py.Unity
             var world = new global::Unity.Physics.PhysicsWorld(1, 1, 0);
             var dynamics = world.DynamicBodies;
             dynamics[0] = new global::Unity.Physics.RigidBody { Collider = ballCollider, WorldFromBody = new RigidTransform(quaternion.identity, new float3(2f, 0.5f, 0f)), Entity = global::Unity.Entities.Entity.Null, Scale = 1f };
+            var datas = world.MotionDatas;
+            datas[0] = new global::Unity.Physics.MotionData { BodyFromMotion = RigidTransform.identity };
+            var motions = world.MotionVelocities;
+            motions[0] = new global::Unity.Physics.MotionVelocity { InverseInertia = new float3(1f, 1f, 1f), InverseMass = 1f };
             var statics = world.StaticBodies;
             statics[0] = new global::Unity.Physics.RigidBody { Collider = boxCollider, WorldFromBody = RigidTransform.identity, Entity = global::Unity.Entities.Entity.Null, Scale = 1f };
             world.CollisionWorld.BuildBroadphase(ref world, 1f / 60f, float3.zero, true);
