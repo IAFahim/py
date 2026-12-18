@@ -42,12 +42,12 @@ The car preset uses 2 sub-steps. Drive and stopping are the same within a few pe
 world.UpdateBroadphase();
 VehicleWorld.Step(in world, bodyIds, chassis, specs, states, inputs, wheels, wheelSpecs, contacts, telemetry, table, dt, start, end);
 VehicleWorld.Store(ref world, bodyIds, chassis, specs, telemetry, 0, count);
-VehicleWorld.ApplyReactions(ref world, contacts);
+VehicleWorld.ApplyReactions(ref world, specs, telemetry, contacts);
 world.FixedDelta = dt;
 world.Step();
 ```
 
-`Step` reads the world only, so ranges can run on separate threads against the same world. `Store` runs on one thread and writes each chassis velocity back to its `Motion`. `ApplyReactions` then adds the opposite of every wheel impulse to the body it stands on as a `Push`, in wheel index order, so results do not depend on thread count. Static and kinematic ground takes no push; kinematic ground still carries the car through its point velocity.
+`Step` reads the world only, so ranges can run on separate threads against the same world. `Store` runs on one thread and writes each chassis velocity back to its `Motion`. `ApplyReactions` then adds the opposite of every wheel impulse to the body it stands on as a `Push`, in wheel index order, so results do not depend on thread count. Static and kinematic ground takes no push; kinematic ground still carries the car through its point velocity. `Step` also counts, per car, the wheels that stand on a body that will take a push and stores it in `VehicleTelemetry.Reactions`. The overload that takes `specs` and `telemetry` skips cars whose count is 0, so on static ground it reads 24 bytes of telemetry per car instead of every wheel contact. Its pushes are the same, in the same order, as `ApplyReactions(ref world, contacts)` when each car's wheels are contiguous and in car order, as `VehiclePresets` lays them out. The count reflects the world as `Step` saw it, so call `ApplyReactions` before changing which bodies are dynamic.
 
 `world.Step()` then applies those pushes at its start, solves contacts between the chassis and other bodies, and integrates. Set `world.FixedDelta` to the vehicle `dt`. The explicit `UpdateBroadphase` is only needed before the first frame, because `world.Step()` ends with one. Gravity is integrated in each solver substep, so a car at rest ends a frame with a small downward chassis velocity (1.5 times gravity times the substep length with the default 4 substeps); its position does not drift.
 

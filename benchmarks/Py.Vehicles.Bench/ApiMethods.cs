@@ -161,7 +161,7 @@ namespace Py.Vehicles.Bench
             if (!Wanted(filter, "VehicleBody.Load") && !Wanted(filter, "VehicleBody.Store") && !Wanted(filter, "VehicleWorld.Load")
                 && !Wanted(filter, "VehicleWorld.PointVelocity") && !Wanted(filter, "VehicleWorld.Step rays") && !Wanted(filter, "VehicleWorld.Step round") && !Wanted(filter, "VehicleWorld.Step mesh") && !Wanted(filter, "WorldGround.CastWheel mesh")
                 && !Wanted(filter, "WorldGround.CastWheel ray") && !Wanted(filter, "WorldGround.CastWheel round") && !Wanted(filter, "World.CastRays wheels") && !Wanted(filter, "World.CastRays wheels mesh")
-                && !Wanted(filter, "SolidRayCollector.Add") && !Wanted(filter, "SolidCastCollector.Add"))
+                && !Wanted(filter, "SolidRayCollector.Add") && !Wanted(filter, "SolidCastCollector.Add") && !Wanted(filter, "VehicleWorld.ApplyReactions"))
             {
                 return;
             }
@@ -173,6 +173,8 @@ namespace Py.Vehicles.Bench
             Report(filter, "VehicleBody.Store", "vehicle", new BodyStoreOp { W = rays, Motions = new Motion[Cars] });
             Report(filter, "VehicleWorld.Load", "vehicle", new WorldLoadOp { W = rays });
             Report(filter, "VehicleWorld.PointVelocity", "wheel", new WorldVelocityOp { W = rays });
+            Report(filter, "VehicleWorld.ApplyReactions contacts", "wheel", new ReactionsOp { W = rays });
+            Report(filter, "VehicleWorld.ApplyReactions skip", "vehicle", new ReactionsSkipOp { W = rays });
             Report(filter, "VehicleWorld.Step rays", "vehicle", new WorldStepOp { W = rays });
             Report(filter, "VehicleWorld.Step round", "vehicle", new WorldStepOp { W = round });
             Report(filter, "VehicleWorld.Step mesh", "vehicle", new WorldStepOp { W = mesh });
@@ -892,6 +894,37 @@ namespace Py.Vehicles.Bench
             {
                 WorldFleet f = W.Fleet;
                 VehicleWorld.Load(in f.World, f.BodyIds, f.Chassis, 0, Cars);
+                return Cars;
+            }
+        }
+
+        struct ReactionsOp : IOp
+        {
+            public WorldScene W;
+
+            public void Reset()
+            {
+            }
+
+            public int Run()
+            {
+                VehicleWorld.ApplyReactions(ref W.Fleet.World, W.Contacts);
+                return Wheels;
+            }
+        }
+
+        struct ReactionsSkipOp : IOp
+        {
+            public WorldScene W;
+
+            public void Reset()
+            {
+            }
+
+            public int Run()
+            {
+                WorldFleet f = W.Fleet;
+                VehicleWorld.ApplyReactions(ref f.World, f.Specs, f.Telemetry, W.Contacts);
                 return Cars;
             }
         }
