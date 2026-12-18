@@ -3,6 +3,7 @@
   <PropertyGroup>
     <AssemblyName>Unity.Stubs</AssemblyName>
     <RootNamespace>Unity</RootNamespace>
+    <NoWarn>$(NoWarn);CS0649</NoWarn>
   </PropertyGroup>
   <ItemGroup Condition="'$(UnityMathematicsSource)' == ''">
     <Compile Include="Mathematics.cs" />
