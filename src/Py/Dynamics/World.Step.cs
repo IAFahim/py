@@ -159,6 +159,17 @@ namespace Py
             StepPool.Phase(s, StepPhase.Prepare);
         }
 
+        internal readonly StepShared* Jobs(out int pairs, out int infos, out int solverBodies, out int points)
+        {
+            pairs = dyn.PairKeys.Length;
+            infos = dyn.PairInfos.Length;
+            solverBodies = dyn.SolverBodies.Length;
+            points = dyn.PointCount;
+            return dyn.Shared;
+        }
+
+        internal readonly int BlockCount => dyn.Blocks.Length;
+
         internal const int Laps = 18;
 
         internal readonly long LapTicks(int lap) => dyn.LapTicks[lap];
