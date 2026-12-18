@@ -86,11 +86,60 @@ namespace Py.Vehicles
             hit.Distance = distance;
             hit.BodyVelocity = VehicleWorld.PointVelocity(in World, body, point);
             hit.Surface = World.BodyRef(body).Material;
-            if (hit.Surface < (uint)SurfaceCount)
+            hit.GripLoss = GripLoss(hit.Surface);
+            return true;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal readonly float GripLoss(uint surface)
+        {
+            if (surface >= (uint)SurfaceCount) return 0f;
+            float grip = SurfaceGrip[surface];
+            return grip >= 1f ? 0f : grip <= 0f ? 1f : 1f - grip;
+        }
+    }
+
+    internal unsafe struct BatchedGround : IWheelGround
+    {
+        public WorldGround Inner;
+        public RayCastHit* Hits;
+        public float* Reach;
+        public int Next;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static void Ray(in WheelCast cast, out RayCastInput ray, out float reach)
+        {
+            reach = cast.Length + cast.Radius;
+            ray.Origin = cast.Origin;
+            ray.Direction = cast.Origin + cast.Direction * reach - cast.Origin;
+            ray.MaxDistance = 1f;
+            ray.Filter = cast.Filter;
+            ray.IgnoreBody = cast.IgnoreBody;
+        }
+
+        public bool CastWheel(in WheelCast cast, out WheelGroundHit hit)
+        {
+            if (cast.Shape >= 0)
             {
-                float grip = SurfaceGrip[hit.Surface];
-                hit.GripLoss = grip >= 1f ? 0f : grip <= 0f ? 1f : 1f - grip;
+                return Inner.CastWheel(in cast, out hit);
             }
+
+            int i = Next++;
+            ref RayCastHit ray = ref Hits[i];
+            if (ray.Body < 0)
+            {
+                hit = default;
+                return false;
+            }
+
+            float distance = ray.Distance * Reach[i] - cast.Radius;
+            hit.Point = ray.Point;
+            hit.Normal = ray.Normal;
+            hit.BodyVelocity = ray.PointVelocity;
+            hit.Distance = distance < 0f ? 0f : distance;
+            hit.Body = ray.Body;
+            hit.Surface = ray.Material;
+            hit.GripLoss = Inner.GripLoss(ray.Material);
             return true;
         }
     }
@@ -250,7 +299,10 @@ namespace Py.Vehicles
             }
         }
 
-        static void StepRange(
+        const int RayBatch = 32;
+
+        [SkipLocalsInit]
+        static unsafe void StepRange(
             in World world,
             ReadOnlySpan<int> bodies,
             Span<VehicleBody> chassis,
@@ -269,12 +321,76 @@ namespace Py.Vehicles
         {
             Load(in world, bodies, chassis, start, end);
             float restSpeed = world.Solver.SleepVelocityOr * RestSpeedFraction;
-            for (int v = start; v < end; v++)
+            RayCastInput* rays = stackalloc RayCastInput[RayBatch];
+            RayCastHit* hits = stackalloc RayCastHit[RayBatch];
+            float* reach = stackalloc float[RayBatch];
+            BatchedGround batched;
+            batched.Inner = ground;
+            batched.Hits = hits;
+            batched.Reach = reach;
+            batched.Next = 0;
+            VehicleSimulation.WheelFrame frame = default;
+            int v = start;
+            while (v < end)
             {
-                ref readonly VehicleSpec spec = ref specs[v];
-                Span<WheelContact> wheelContacts = contacts.Slice(spec.FirstWheel, spec.WheelCount);
-                if (world.IsSleeping(bodies[v])
-                    && VehicleSimulation.Rest(
+                int blockEnd = v;
+                int count = 0;
+                while (blockEnd < end)
+                {
+                    ref readonly VehicleSpec spec = ref specs[blockEnd];
+                    int wheelCount = Casts(in spec);
+                    if (count + wheelCount > RayBatch)
+                    {
+                        break;
+                    }
+
+                    ref readonly VehicleBody body = ref chassis[blockEnd];
+                    int id = bodies[blockEnd];
+                    for (int w = spec.FirstWheel; w < spec.FirstWheel + wheelCount; w++)
+                    {
+                        ref readonly WheelSpec wheelSpec = ref wheelSpecs[w];
+                        if (wheelSpec.Shape >= 0)
+                        {
+                            continue;
+                        }
+
+                        VehicleSimulation.MakeCast(in body, id, in wheels[w], in wheelSpec, ref frame, out WheelCast cast);
+                        BatchedGround.Ray(in cast, out rays[count], out reach[count]);
+                        count++;
+                    }
+
+                    blockEnd++;
+                }
+
+                world.CastRays(rays, hits, 0, count);
+                int offset = 0;
+                for (; v < blockEnd; v++)
+                {
+                    ref readonly VehicleSpec spec = ref specs[v];
+                    Span<WheelContact> wheelContacts = contacts.Slice(spec.FirstWheel, spec.WheelCount);
+                    batched.Next = offset;
+                    if (world.IsSleeping(bodies[v])
+                        && VehicleSimulation.Rest(
+                            ref chassis[v],
+                            bodies[v],
+                            ref states[v],
+                            in spec,
+                            in inputs[v],
+                            wheels.Slice(spec.FirstWheel, spec.WheelCount),
+                            wheelSpecs.Slice(spec.FirstWheel, spec.WheelCount),
+                            wheelContacts,
+                            table,
+                            ref batched,
+                            restSpeed,
+                            deltaTime,
+                            out telemetry[v]))
+                    {
+                        offset += Rays(in spec, wheelSpecs);
+                        continue;
+                    }
+
+                    batched.Next = offset;
+                    telemetry[v] = VehicleSimulation.Step(
                         ref chassis[v],
                         bodies[v],
                         ref states[v],
@@ -284,28 +400,29 @@ namespace Py.Vehicles
                         wheelSpecs.Slice(spec.FirstWheel, spec.WheelCount),
                         wheelContacts,
                         table,
-                        ref ground,
-                        restSpeed,
-                        deltaTime,
-                        out telemetry[v]))
-                {
-                    continue;
+                        ref batched,
+                        world.Gravity,
+                        deltaTime);
+                    offset += Rays(in spec, wheelSpecs);
                 }
-
-                telemetry[v] = VehicleSimulation.Step(
-                    ref chassis[v],
-                    bodies[v],
-                    ref states[v],
-                    in spec,
-                    in inputs[v],
-                    wheels.Slice(spec.FirstWheel, spec.WheelCount),
-                    wheelSpecs.Slice(spec.FirstWheel, spec.WheelCount),
-                    wheelContacts,
-                    table,
-                    ref ground,
-                    world.Gravity,
-                    deltaTime);
             }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static int Casts(in VehicleSpec spec) =>
+            spec.Disabled != 0 ? 0 : spec.WheelCount < VehicleSimulation.MaxWheelsPerVehicle ? spec.WheelCount : VehicleSimulation.MaxWheelsPerVehicle;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static int Rays(in VehicleSpec spec, ReadOnlySpan<WheelSpec> wheelSpecs)
+        {
+            int count = Casts(in spec);
+            int rays = 0;
+            for (int w = spec.FirstWheel; w < spec.FirstWheel + count; w++)
+            {
+                rays += wheelSpecs[w].Shape < 0 ? 1 : 0;
+            }
+
+            return rays;
         }
 
         public static void ApplyReactions(ref World world, ReadOnlySpan<WheelContact> contacts)

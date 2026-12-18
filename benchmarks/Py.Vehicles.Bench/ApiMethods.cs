@@ -19,9 +19,14 @@ namespace Py.Vehicles.Bench
             public readonly RayHit[] RayHits = new RayHit[Wheels];
             public readonly CastHit[] CastHits = new CastHit[Wheels];
 
-            public WorldScene(bool shapeWheels)
+            public WorldScene(bool shapeWheels, bool mesh = false)
             {
-                Fleet = new WorldFleet(Cars, shapeWheels: shapeWheels, spacing: 5f, wheelsHitGroundOnly: true);
+                Fleet = new WorldFleet(Cars, shapeWheels: shapeWheels, spacing: 5f, addGround: !mesh, wheelsHitGroundOnly: true);
+                if (mesh)
+                {
+                    AddTerrain(ref Fleet.World);
+                }
+
                 Fleet.UseWorldStep = true;
                 for (int v = 0; v < Cars; v++)
                 {
@@ -72,6 +77,43 @@ namespace Py.Vehicles.Bench
                 }
             }
 
+            static void AddTerrain(ref World world)
+            {
+                const int Columns = 340;
+                const int Rows = 660;
+                const float Cell = 0.5f;
+                V3[] vertices = new V3[(Columns + 1) * (Rows + 1)];
+                int[] indices = new int[Columns * Rows * 6];
+                for (int z = 0; z <= Rows; z++)
+                {
+                    for (int x = 0; x <= Columns; x++)
+                    {
+                        vertices[z * (Columns + 1) + x] = new V3(x * Cell - 5f, 0f, z * Cell - 5f);
+                    }
+                }
+
+                int n = 0;
+                for (int z = 0; z < Rows; z++)
+                {
+                    for (int x = 0; x < Columns; x++)
+                    {
+                        int a = z * (Columns + 1) + x;
+                        int b = a + 1;
+                        int c = a + Columns + 1;
+                        int d = c + 1;
+                        indices[n++] = a;
+                        indices[n++] = c;
+                        indices[n++] = b;
+                        indices[n++] = b;
+                        indices[n++] = c;
+                        indices[n++] = d;
+                    }
+                }
+
+                int shape = world.Shapes.AddMesh(vertices, indices);
+                world.AddStatic(shape, Pose.Identity, new Filter(WorldFleet.GroundLayer, 0xffffffffu));
+            }
+
             public void Restore()
             {
                 Chassis.CopyTo(Fleet.Chassis, 0);
@@ -116,28 +158,35 @@ namespace Py.Vehicles.Bench
             Report(filter, "WheelShapes.AddRoundWheel", "call", new AddRoundOp());
             Report(filter, "VehicleWorld.IsSolid", "call", new SolidOp { S = s });
 
-            if (!Wanted(filter, "VehicleWorld.") && !Wanted(filter, "VehicleBody.Load") && !Wanted(filter, "VehicleBody.Store")
-                && !Wanted(filter, "WorldGround.") && !Wanted(filter, "Collector."))
+            if (!Wanted(filter, "VehicleBody.Load") && !Wanted(filter, "VehicleBody.Store") && !Wanted(filter, "VehicleWorld.Load")
+                && !Wanted(filter, "VehicleWorld.PointVelocity") && !Wanted(filter, "VehicleWorld.Step rays") && !Wanted(filter, "VehicleWorld.Step round") && !Wanted(filter, "VehicleWorld.Step mesh") && !Wanted(filter, "WorldGround.CastWheel mesh")
+                && !Wanted(filter, "WorldGround.CastWheel ray") && !Wanted(filter, "WorldGround.CastWheel round") && !Wanted(filter, "World.CastRays wheels") && !Wanted(filter, "World.CastRays wheels mesh")
+                && !Wanted(filter, "SolidRayCollector.Add") && !Wanted(filter, "SolidCastCollector.Add"))
             {
                 return;
             }
 
             using WorldScene rays = new WorldScene(false);
             using WorldScene round = new WorldScene(true);
+            using WorldScene mesh = new WorldScene(false, true);
             Report(filter, "VehicleBody.Load", "vehicle", new BodyLoadOp { W = rays });
             Report(filter, "VehicleBody.Store", "vehicle", new BodyStoreOp { W = rays, Motions = new Motion[Cars] });
             Report(filter, "VehicleWorld.Load", "vehicle", new WorldLoadOp { W = rays });
             Report(filter, "VehicleWorld.PointVelocity", "wheel", new WorldVelocityOp { W = rays });
             Report(filter, "VehicleWorld.Step rays", "vehicle", new WorldStepOp { W = rays });
             Report(filter, "VehicleWorld.Step round", "vehicle", new WorldStepOp { W = round });
+            Report(filter, "VehicleWorld.Step mesh", "vehicle", new WorldStepOp { W = mesh });
             Report(filter, "WorldGround.CastWheel ray", "wheel", new GroundCastOp { W = rays });
             Report(filter, "WorldGround.CastWheel round", "wheel", new GroundCastOp { W = round });
+            Report(filter, "WorldGround.CastWheel mesh", "wheel", new GroundCastOp { W = mesh });
+            Report(filter, "World.CastRays wheels", "wheel", new BatchCastOp { W = rays, Rays = new RayCastInput[Wheels], Hits = new RayCastHit[Wheels] });
+            Report(filter, "World.CastRays wheels mesh", "wheel", new BatchCastOp { W = mesh, Rays = new RayCastInput[Wheels], Hits = new RayCastHit[Wheels] });
             Report(filter, "SolidRayCollector.Add", "call", new RayCollectOp { W = rays });
             Report(filter, "SolidCastCollector.Add", "call", new CastCollectOp { W = rays });
         }
 
         static bool Wanted(string filter, string name) =>
-            filter.Length == 0 || name.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0 || filter.IndexOf(name, StringComparison.OrdinalIgnoreCase) >= 0;
+            filter.Length == 0 || name.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0;
 
         struct GripOp : IOp
         {
@@ -881,6 +930,36 @@ namespace Py.Vehicles.Bench
                 WorldFleet f = W.Fleet;
                 VehicleWorld.Step(in f.World, f.BodyIds, f.Chassis, f.Specs, f.States, f.Inputs, f.Wheels, f.WheelSpecs, f.Contacts, f.Telemetry, f.Table, Dt, 0, Cars);
                 return Cars;
+            }
+        }
+
+        struct BatchCastOp : IOp
+        {
+            public WorldScene W;
+            public RayCastInput[] Rays;
+            public RayCastHit[] Hits;
+
+            public void Reset()
+            {
+                WheelCast[] casts = W.Casts;
+                for (int i = 0; i < Wheels; i++)
+                {
+                    ref WheelCast cast = ref casts[i];
+                    float reach = cast.Length + cast.Radius;
+                    Rays[i] = new RayCastInput { Origin = cast.Origin, Direction = cast.Direction, MaxDistance = reach, Filter = cast.Filter, IgnoreBody = cast.IgnoreBody };
+                }
+            }
+
+            public int Run()
+            {
+                fixed (RayCastInput* rays = Rays)
+                fixed (RayCastHit* hits = Hits)
+                {
+                    W.Fleet.World.CastRays(rays, hits, 0, Wheels);
+                }
+
+                sink += Hits[Wheels - 1].Distance;
+                return Wheels;
             }
         }
 

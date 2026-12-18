@@ -304,6 +304,32 @@ namespace Py.Vehicles
             frame.Tread = frame.Origin + frame.Direction * (wheel.SuspensionLength + spec.Radius);
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static void MakeCast(in VehicleBody body, int bodyIndex, in WheelState wheel, in WheelSpec spec, ref WheelFrame frame, out WheelCast cast)
+        {
+            Q steered = Steered(in body, in spec, wheel.SteerAngle);
+            frame.Origin = body.Position + body.Rotation.Rotate(spec.SuspensionPosition);
+            frame.Steer = wheel.SteerAngle;
+            Orient(steered, ref frame);
+            float radius = spec.Radius < 1e-6f ? 1e-6f : spec.Radius;
+            float castLength = spec.SuspensionMaxLength;
+            float minimumCast = radius * 0.05f;
+            if (castLength < minimumCast)
+            {
+                castLength = minimumCast;
+            }
+
+            cast.Origin = frame.Origin;
+            cast.Direction = frame.Direction;
+            cast.Rotation = steered;
+            cast.Length = castLength;
+            cast.Radius = radius;
+            cast.Width = spec.Width;
+            cast.Filter = spec.Filter;
+            cast.Shape = spec.Shape;
+            cast.IgnoreBody = bodyIndex;
+        }
+
         internal static void CastWheel<TGround>(
             ref VehicleBody body,
             int bodyIndex,
@@ -317,34 +343,10 @@ namespace Py.Vehicles
             contact = default;
             contact.Body = -1;
             frame = default;
-            Q steered = Steered(in body, in spec, wheel.SteerAngle);
-            frame.Origin = body.Position + body.Rotation.Rotate(spec.SuspensionPosition);
-            frame.Steer = wheel.SteerAngle;
-            Orient(steered, ref frame);
-
-            float radius = spec.Radius < 1e-6f ? 1e-6f : spec.Radius;
+            MakeCast(in body, bodyIndex, in wheel, in spec, ref frame, out WheelCast cast);
+            float radius = cast.Radius;
             float inertia = spec.Mass * radius * radius;
             frame.InverseInertia = inertia < 1e-6f ? 1e6f : 1f / inertia;
-
-            float castLength = spec.SuspensionMaxLength;
-            float minimumCast = radius * 0.05f;
-            if (castLength < minimumCast)
-            {
-                castLength = minimumCast;
-            }
-
-            WheelCast cast = new WheelCast
-            {
-                Origin = frame.Origin,
-                Direction = frame.Direction,
-                Rotation = steered,
-                Length = castLength,
-                Radius = radius,
-                Width = spec.Width,
-                Filter = spec.Filter,
-                Shape = spec.Shape,
-                IgnoreBody = bodyIndex,
-            };
 
             if (ground.CastWheel(in cast, out WheelGroundHit hit) && M.Dot(hit.Normal, frame.Up) > 0f)
             {
