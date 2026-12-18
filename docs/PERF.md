@@ -728,3 +728,23 @@ Per-core budget at 100k: the main bench gives characters 147 / 152 ms at 1 worke
 - **Inlining `BasicHit.From`.** About 0.5 point of samples.
 
 Profile notes: in `phases 20000 120` the first ~3 s run at tier 0 (setup and warmup), so sample shares should skip them. In steady state the region gather is about half of Grounding (Gather 8.6%, GatherStatic 2.5%, Pack 2.1%, OverlapPruned 1.2% of samples), and the rest of the character profile is flat.
+
+# Lane solver vectors by reference (`vehicles/lane-in`)
+
+## What changed
+
+`SolveLanes` cannot tier up (it uses `stackalloc`), so it is compiled once with full opts and no PGO. It passed `gravity` and `com` by value to `SolveConstants` and `Gather`. On x64 SysV a 12-byte `V3` travels in two XMM registers, so the JIT stored the three floats to stack slots one at a time and read the first two back with one 8-byte load. That load cannot be forwarded from two 4-byte stores and stalls until the stores retire. `perf annotate` put 15% of the `SolveLanes` samples on those reloads. `Solve`, `SolveLanes`, `SolveScalar`, `SolveConstants` and `Gather` now take `in V3` (and `in Q` for the inertia frame), so each call passes an address. The public `VehicleSimulation.Step` keeps its by-value `V3 gravity`.
+
+## Results
+
+Scanning the JIT output of every optimized method in a `--world` run, `SolveLanes` had 4 of these repacks and now has 0. The other matches are small methods that are inlined on the hot path.
+
+Builds interleaved on the same VM, median ns per vehicle:
+
+| method | main | `in` |
+|---|---|---|
+| VehicleSimulation.Step 2 substeps (8 pairs) | 818 | 810 |
+| VehicleSimulation.Step 12 substeps (8 pairs) | 2160 | 2144 |
+| VehicleSimulation.Solve 1 substep (10 pairs) | 236 | 238 |
+
+The gain is about 1% of a step, which is the size of the stall. The single-substep path, which uses `SolveScalar`, is unchanged. Digests at 10k are identical for default, `--round`, `--solver`, `--solver --round`, `--parallel`, `--parked` and `--substeps 12`; `--verify` at 1k, 10k, 100k and 1M is unchanged; goldens are identical at w1 and w4.
