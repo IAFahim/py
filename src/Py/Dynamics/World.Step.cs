@@ -80,7 +80,23 @@ namespace Py
                     s->Owner = null;
                 }
             }
-            FinishBroadphase(pieces);
+            if (!RefitBroadphase(pieces)) return;
+            int builds = s->Workers > 1 ? PlanRebuild(4 * s->Workers) : 0;
+            if (builds > 0)
+            {
+                fixed (World* self = &this)
+                {
+                    s->Owner = self;
+                    for (; builds > 0; builds = ContinueRebuild())
+                    {
+                        s->Count = builds;
+                        s->TaskNext.Value = 0;
+                        StepPool.Phase(s, StepPhase.RebuildTree);
+                    }
+                    s->Owner = null;
+                }
+            }
+            FinishRebuild();
         }
 
         void Advance()

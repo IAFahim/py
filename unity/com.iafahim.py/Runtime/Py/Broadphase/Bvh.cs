@@ -25,7 +25,6 @@ namespace Py
         public int Builds;
         Buf<BuildBox> boxes;
         Buf<byte> bins;
-        Buf<BuildTask> tasks;
         Buf<int> wideSource;
         public bool Indexed;
         AlignedBuf<WideNode> cells;
@@ -51,6 +50,19 @@ namespace Py
         Buf<int> refitTop;
         int refitBuilds;
         int refitTarget;
+        Buf<TreeNode> buildTop;
+        Buf<BuildTask> buildCuts;
+        Buf<BuildTask> buildWork;
+        Buf<BuildTask> buildHalves;
+        Buf<int> buildLengths;
+        Buf<int> buildPlace;
+        Buf<Aabb> buildChunks;
+        Aabb* buildBounds;
+        int* buildIds;
+        int buildSlack;
+        int buildCount;
+        int buildCut;
+        int buildStage;
 
         const int LeafSize = 4;
         const int Bins = 12;
@@ -72,7 +84,6 @@ namespace Py
             b.Items = new Buf<int>(capacity + 1);
             b.boxes = new Buf<BuildBox>(capacity + 1);
             b.bins = new Buf<byte>(capacity + 1);
-            b.tasks = new Buf<BuildTask>(64);
             b.Wide = new AlignedBuf<WideNode>(capacity / 2 + 1);
             b.wideSource = new Buf<int>(capacity * 2 + 4);
             return b;
@@ -96,6 +107,12 @@ namespace Py
 
         public void BuildIndexed(Aabb* boundsById, int* ids, int count)
         {
+            Load(boundsById, ids, count);
+            BuildPrepared(count);
+        }
+
+        void Load(Aabb* boundsById, int* ids, int count)
+        {
             Prepare(count);
             var bx = boxes.Ptr;
             for (int i = 0; i < count; i++)
@@ -104,7 +121,6 @@ namespace Py
                 Items.Ptr[i] = id;
                 bx[i] = new BuildBox { Min = boundsById[id].min, Max = boundsById[id].max };
             }
-            BuildPrepared(count);
         }
 
         void Prepare(int count)
@@ -172,48 +188,86 @@ namespace Py
         [SkipLocalsInit]
         void BuildPrepared(int count)
         {
+            StartBuild();
+            if (count == 0) return;
+            Nodes.Reserve(count * 2 + 1);
+            Nodes.Length = Grow(Items.Ptr, boxes.Ptr, bins.Ptr, Nodes.Ptr, RootTask(count));
+            EndBuild(count);
+        }
+
+        void StartBuild()
+        {
             ClearIndex();
             BuiltCost = 0f;
             Cost = 0f;
             Builds++;
-            if (count == 0) return;
-            Nodes.Reserve(count * 2 + 1);
-            Nodes.Add(default);
-            var bx = boxes.Ptr;
-            RangeBounds(bx, 0, count, out var rootBounds, out var rootCenters);
-            tasks.Clear();
-            tasks.Add(new BuildTask { Bounds = rootBounds, Centers = rootCenters, Node = 0, Start = 0, End = count, Depth = 0 });
-            while (tasks.Length > 0)
+        }
+
+        const int BuildChunk = 4096;
+
+        readonly BuildTask RootTask(int count)
+        {
+            var bounds = Aabb.Empty;
+            var centers = Aabb.Empty;
+            for (int s = 0; s < count; s += BuildChunk)
             {
-                var t = tasks.Ptr[--tasks.Length];
-                int n = t.End - t.Start;
-                if (n <= LeafSize)
-                {
-                    Nodes.Ptr[t.Node] = new TreeNode { Bounds = t.Bounds, Left = -1, Right = -1, First = t.Start, Count = n };
-                    continue;
-                }
-                int mid;
-                Aabb lb, lc, rb, rc;
-                if (t.Depth >= 40)
-                {
-                    mid = MedianSplit(t.Start, t.End, t.Centers);
-                    RangeBounds(bx, t.Start, mid, out lb, out lc);
-                    RangeBounds(bx, mid, t.End, out rb, out rc);
-                }
-                else if (!Split(t.Start, t.End, t.Centers, out mid, out lb, out lc, out rb, out rc))
-                {
-                    RangeBounds(bx, t.Start, mid, out lb, out lc);
-                    RangeBounds(bx, mid, t.End, out rb, out rc);
-                }
-                int left = Nodes.Add(default);
-                int right = Nodes.Add(default);
-                Nodes.Ptr[t.Node] = new TreeNode { Bounds = t.Bounds, Left = left, Right = right, First = t.Start, Count = 0 };
-                tasks.Add(new BuildTask { Bounds = rb, Centers = rc, Node = right, Start = mid, End = t.End, Depth = t.Depth + 1 });
-                tasks.Add(new BuildTask { Bounds = lb, Centers = lc, Node = left, Start = t.Start, End = mid, Depth = t.Depth + 1 });
+                RangeBounds(boxes.Ptr, s, count - s < BuildChunk ? count : s + BuildChunk, out var b, out var c);
+                bounds = Aabb.Union(bounds, b);
+                centers = Aabb.Union(centers, c);
             }
+            return new BuildTask { Bounds = bounds, Centers = centers, Node = 0, Start = 0, End = count, Depth = 0 };
+        }
+
+        void EndBuild(int count)
+        {
             BuiltCost = Cost = InternalCost(Nodes.Ptr, Nodes.Length);
             Py.Wide.Collapse(Nodes.Ptr, Nodes.Length, ref Wide, ref wideSource, 0);
             BuildIndex(count);
+        }
+
+        const int StackLimit = 128;
+
+        [SkipLocalsInit]
+        static int Grow(int* items, BuildBox* bx, byte* bin, TreeNode* nodes, in BuildTask root)
+        {
+            var stack = stackalloc BuildTask[StackLimit];
+            int top = 0;
+            int length = 1;
+            stack[top++] = root;
+            while (top > 0)
+            {
+                var t = stack[--top];
+                int n = t.End - t.Start;
+                if (n <= LeafSize)
+                {
+                    nodes[t.Node] = new TreeNode { Bounds = t.Bounds, Left = -1, Right = -1, First = t.Start, Count = n };
+                    continue;
+                }
+                Divide(items, bx, bin, t, out int mid, out var lb, out var lc, out var rb, out var rc);
+                int left = length;
+                int right = length + 1;
+                length += 2;
+                nodes[t.Node] = new TreeNode { Bounds = t.Bounds, Left = left, Right = right, First = t.Start, Count = 0 };
+                stack[top++] = new BuildTask { Bounds = rb, Centers = rc, Node = right, Start = mid, End = t.End, Depth = t.Depth + 1 };
+                stack[top++] = new BuildTask { Bounds = lb, Centers = lc, Node = left, Start = t.Start, End = mid, Depth = t.Depth + 1 };
+            }
+            return length;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static void Divide(int* items, BuildBox* bx, byte* bin, in BuildTask t, out int mid, out Aabb lb, out Aabb lc, out Aabb rb, out Aabb rc)
+        {
+            if (t.Depth >= 40)
+            {
+                mid = MedianSplit(items, bx, bin, t.Start, t.End, t.Centers);
+                RangeBounds(bx, t.Start, mid, out lb, out lc);
+                RangeBounds(bx, mid, t.End, out rb, out rc);
+            }
+            else if (!Split(items, bx, bin, t.Start, t.End, t.Centers, out mid, out lb, out lc, out rb, out rc))
+            {
+                RangeBounds(bx, t.Start, mid, out lb, out lc);
+                RangeBounds(bx, mid, t.End, out rb, out rc);
+            }
         }
 
         public void Refit(Aabb* bounds)
@@ -269,7 +323,7 @@ namespace Py
         }
 
         [SkipLocalsInit]
-        bool Split(int start, int end, Aabb cb, out int mid, out Aabb lb, out Aabb lc, out Aabb rb, out Aabb rc)
+        static bool Split(int* items, BuildBox* boxes, byte* bins, int start, int end, Aabb cb, out int mid, out Aabb lb, out Aabb lc, out Aabb rb, out Aabb rc)
         {
             lb = lc = rb = rc = default;
             var ext = cb.Extents;
@@ -282,9 +336,9 @@ namespace Py
 #if NET
             if (Vector128.IsHardwareAccelerated)
             {
-                int split = SplitVector(boxes.Ptr, bins.Ptr, start, end, axis, lo, scale, out lb, out lc, out rb, out rc);
+                int split = SplitVector(boxes, bins, start, end, axis, lo, scale, out lb, out lc, out rb, out rc);
                 if (split < 0) return false;
-                int at = Partition(Items.Ptr, boxes.Ptr, bins.Ptr, start, end - 1, split);
+                int at = Partition(items, boxes, bins, start, end - 1, split);
                 if (at == start || at == end) return false;
                 mid = at;
                 return true;
@@ -293,7 +347,7 @@ namespace Py
             var binBounds = stackalloc Aabb[Bins];
             var binCenters = stackalloc Aabb[Bins];
             var binCount = stackalloc int[Bins];
-            Bin(boxes.Ptr, bins.Ptr, start, end, axis, lo, scale, binBounds, binCenters, binCount);
+            Bin(boxes, bins, start, end, axis, lo, scale, binBounds, binCenters, binCount);
             var rightArea = stackalloc float[Bins];
             var acc = Aabb.Empty;
             int accN = 0;
@@ -320,7 +374,7 @@ namespace Py
                 }
             }
             if (bestSplit < 0) return false;
-            int l = Partition(Items.Ptr, boxes.Ptr, bins.Ptr, start, end - 1, bestSplit);
+            int l = Partition(items, boxes, bins, start, end - 1, bestSplit);
             if (l == start || l == end) return false;
             mid = l;
             lb = lc = rb = rc = Aabb.Empty;
@@ -480,13 +534,12 @@ namespace Py
             }
         }
 
-        int MedianSplit(int start, int end, Aabb cb)
+        static int MedianSplit(int* items, BuildBox* sb, byte* bins, int start, int end, Aabb cb)
         {
             var ext = cb.Extents;
             int axis = ext.x >= ext.y && ext.x >= ext.z ? 0 : ext.y >= ext.z ? 1 : 2;
             int mid = (start + end) >> 1;
             int lo = start, hi = end - 1;
-            var sb = boxes.Ptr;
             while (lo < hi)
             {
                 float pivot = CenterOf(sb + ((lo + hi) >> 1), axis);
@@ -497,7 +550,7 @@ namespace Py
                     while (CenterOf(sb + j, axis) > pivot) j--;
                     if (i <= j)
                     {
-                        Swap(i, j);
+                        Swap(items, sb, bins, i, j);
                         i++;
                         j--;
                     }
@@ -517,11 +570,11 @@ namespace Py
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        void Swap(int a, int b)
+        static void Swap(int* items, BuildBox* boxes, byte* bins, int a, int b)
         {
-            (Items.Ptr[a], Items.Ptr[b]) = (Items.Ptr[b], Items.Ptr[a]);
-            (boxes.Ptr[a], boxes.Ptr[b]) = (boxes.Ptr[b], boxes.Ptr[a]);
-            (bins.Ptr[a], bins.Ptr[b]) = (bins.Ptr[b], bins.Ptr[a]);
+            (items[a], items[b]) = (items[b], items[a]);
+            (boxes[a], boxes[b]) = (boxes[b], boxes[a]);
+            (bins[a], bins[b]) = (bins[b], bins[a]);
         }
 
         [SkipLocalsInit]
@@ -592,11 +645,11 @@ namespace Py
             Items.Dispose();
             boxes.Dispose();
             bins.Dispose();
-            tasks.Dispose();
             Wide.Dispose();
             wideSource.Dispose();
             refitPieces.Dispose();
             refitTop.Dispose();
+            DisposeBuild();
             DisposeIndex();
         }
     }

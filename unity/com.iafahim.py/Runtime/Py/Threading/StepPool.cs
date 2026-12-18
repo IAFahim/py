@@ -119,6 +119,7 @@ namespace Py
         public const int TreeGather = 29;
         public const int TreePairs = 30;
         public const int RefitTree = 31;
+        public const int RebuildTree = 32;
     }
 
     [StructLayout(LayoutKind.Explicit, Size = 128)]
@@ -208,6 +209,10 @@ namespace Py
                 case StepPhase.RefitTree:
                     for (int k = Interlocked.Increment(ref s->TaskNext.Value) - 1; k < s->Count; k = Interlocked.Increment(ref s->TaskNext.Value) - 1)
                         s->Owner->RefitPiece(k);
+                    break;
+                case StepPhase.RebuildTree:
+                    for (int k = Interlocked.Increment(ref s->TaskNext.Value) - 1; k < s->Count; k = Interlocked.Increment(ref s->TaskNext.Value) - 1)
+                        s->Owner->RebuildPiece(k);
                     break;
                 case StepPhase.Sweep:
                     ws.Grow = s->Sweep.Grow;

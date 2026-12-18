@@ -661,3 +661,27 @@ Where the 4-worker broadphase goes now, per frame: bounds 1.3 ms (parallel), ref
 At 4 workers "other" drops by about 3.1 ms per frame (about 40%), with grounded counts identical. One worker is unchanged.
 
 What remains at 4 workers, from a probe of each job: impulse apply and write-back about 1.6 ms (write-back is memory bound: one cache line read and one written per character), begin range and extent sums about 0.9 ms, scatter 0.55 ms, the two sizing passes about 0.35 ms each, counting 0.25 ms, and the serial cell prefix sum 0.25 ms. Each further cut is worth well under 1% of the frame, so the next targets are the 37 ms tree rebuild every ~24 frames and reusing each character's gathered region across frames (about 20% of character time).
+
+# Parallel tree rebuild (`character/rebuild`)
+
+## What changed
+
+- The dynamic tree rebuild runs in stages that split over workers: `World.PlanRebuild(target)` returns the pieces of the first stage, `RebuildPiece(k)` runs one piece, `ContinueRebuild()` returns the pieces of the next stage (0 when done), and `FinishRebuild()` lays the tree out. `RefitBroadphase(pieces)` is `FinishBroadphase` without the rebuild, and returns whether a rebuild is due.
+- Stage 1 loads ids and boxes in fixed 4096-item chunks with their bounds. Stage 2 splits every large top task of one tree level in parallel, one level per stage. Stage 3 builds each remaining subtree (at most `count / target` items) with the same split code, largest first, into its own slot of the node buffer.
+- `FinishRebuild` replays the serial depth-first order over the top nodes to find where each subtree's nodes go, slides each subtree down into place (in order, so it needs no second buffer: only `2 * depth + 2` spare nodes), and relabels child indices. Nodes, items, cost, wide nodes and index come out byte for byte the same as the serial build. `ParallelBuildTests` checks this for 2, 3, 16 and 64 pieces, pieces run forward and backward, and parallel `World.Step` against serial.
+- The serial build now takes its root bounds from the same 4096-item chunks, so serial and parallel agree even for NaN boxes. For finite boxes the bounds are the same as before.
+- `World.Step` with workers uses the stages through a new `StepPhase.RebuildTree`. Trees under 8192 items keep the serial build.
+
+## Results
+
+100k characters, 120 frames, 4 vCPU VM, against main (`b055125`). "Worst frame" is the slowest broadphase frame, which is the frame with a rebuild.
+
+| Run | Broadphase ms, worst frame (main) | Broadphase ms, worst frame (this) |
+|---|---|---|
+| 1 | 5.15, 40.42 | 3.92, 25.40 |
+| 2 | 4.87, 39.67 | 3.69, 20.05 |
+| 3 | 4.19, 48.65 | 3.57, 19.86 |
+
+The rebuild hitch halves (about 40 to 45 ms down to about 20 ms) and the average broadphase drops by about 1 ms. Grounded counts, both digests and all goldens are unchanged. `TreeRebuildBench` at 20k boxes, one thread: staged 4.70 ms against serial 4.92 ms, no allocation.
+
+Stage times for one rebuild at 4 workers: id gather 0.8 ms (serial), load 0.5, the single root split 2 to 2.5, the two level-1 splits 1 to 1.5, deeper levels about 0.5 each, subtrees 5 to 6.5, finish 2 to 3 (layout and slide 0.6, cost 0.4, wide nodes 1.5). The root split is one task and the subtrees are about 22 ms of work, so the next cuts are a chunked root split and a faster `SplitVector`: perf shows it at 43% of a serial rebuild and `Partition` at 19%, both bound by stores into the bin accumulators and box swaps.
