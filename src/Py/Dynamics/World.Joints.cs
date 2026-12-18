@@ -137,6 +137,7 @@ namespace Py
         {
             var sb = dyn.SolverBodies.Ptr;
             var st = dyn.States.Ptr;
+            var dl = dyn.Deltas.Ptr;
             for (int i = 0; i < Joints.Length; i++)
             {
                 ref var jp = ref dyn.JointPreps.Ptr[i];
@@ -146,13 +147,15 @@ namespace Py
                 ref var B = ref sb[jp.B];
                 ref var SA = ref st[jp.A];
                 ref var SB = ref st[jp.B];
+                ref var DA = ref dl[jp.A];
+                ref var DB = ref dl[jp.B];
                 var rA = jp.A == 0 ? default : (A.Rot * M.Conjugate(A.Rot0)) * jp.RA;
                 var rB = jp.B == 0 ? default : (B.Rot * M.Conjugate(B.Rot0)) * jp.RB;
                 switch (j.Type)
                 {
                     case JointType.Distance:
                     {
-                        var d = jp.D0 + (SB.Dp + rB - jp.RB) - (SA.Dp + rA - jp.RA);
+                        var d = jp.D0 + (DB.Dp + rB - jp.RB) - (DA.Dp + rA - jp.RA);
                         var u = M.NormalizeSafe(d, AxisY);
                         ApplyPoint(ref SA, A, ref SB, B, rA, rB, u * (j.AxialImpulse + j.LowerImpulse - j.UpperImpulse));
                         break;
@@ -170,7 +173,7 @@ namespace Py
                         ApplyAngular(ref SA, A, ref SB, B, j.AngularImpulse);
                         break;
                     case JointType.Prismatic:
-                        WarmStartPrismatic(ref j, ref jp, ref SA, A, ref SB, B, rA, rB);
+                        WarmStartPrismatic(ref j, ref jp, ref SA, A, ref SB, B, DA, DB, rA, rB);
                         break;
                 }
             }
@@ -181,6 +184,7 @@ namespace Py
         {
             var sb = dyn.SolverBodies.Ptr;
             var st = dyn.States.Ptr;
+            var dl = dyn.Deltas.Ptr;
             float invH = 1f / h;
             for (int i = 0; i < Joints.Length; i++)
             {
@@ -191,9 +195,11 @@ namespace Py
                 ref var B = ref sb[jp.B];
                 ref var SA = ref st[jp.A];
                 ref var SB = ref st[jp.B];
+                ref var DA = ref dl[jp.A];
+                ref var DB = ref dl[jp.B];
                 var rA = jp.A == 0 ? default : (A.Rot * M.Conjugate(A.Rot0)) * jp.RA;
                 var rB = jp.B == 0 ? default : (B.Rot * M.Conjugate(B.Rot0)) * jp.RB;
-                var d = jp.D0 + (SB.Dp + rB - jp.RB) - (SA.Dp + rA - jp.RA);
+                var d = jp.D0 + (DB.Dp + rB - jp.RB) - (DA.Dp + rA - jp.RA);
                 if (j.Type == JointType.Distance)
                 {
                     SolveDistance(ref j, ref SA, A, ref SB, B, rA, rB, d, soft, useBias, invH);
@@ -201,13 +207,13 @@ namespace Py
                 }
                 if (j.Type == JointType.Prismatic)
                 {
-                    SolvePrismatic(ref j, ref jp, ref SA, A, ref SB, B, rA, rB, d, soft, useBias, h, invH);
+                    SolvePrismatic(ref j, ref jp, ref SA, A, ref SB, B, DA, DB, rA, rB, d, soft, useBias, h, invH);
                     continue;
                 }
-                if (j.Type == JointType.Hinge) SolveHinge(ref j, ref jp, ref SA, A, ref SB, B, soft, useBias, h, invH);
+                if (j.Type == JointType.Hinge) SolveHinge(ref j, ref jp, ref SA, A, ref SB, B, DA, DB, soft, useBias, h, invH);
                 else if (j.Type == JointType.Fixed)
                 {
-                    var e = jp.Rot0 + SB.Th - SA.Th;
+                    var e = jp.Rot0 + DB.Th - DA.Th;
                     var cdot = SB.W - SA.W;
                     var l = useBias ? -(jp.AngMass * ((cdot + e * soft.BiasRate) * soft.MassScale)) - j.AngularImpulse * soft.ImpulseScale : -(jp.AngMass * cdot);
                     j.AngularImpulse += l;
@@ -215,7 +221,7 @@ namespace Py
                 }
                 else if (j.EnableDrive != 0 && useBias)
                 {
-                    var e = jp.Drive0 + SB.Th - SA.Th;
+                    var e = jp.Drive0 + DB.Th - DA.Th;
                     var cdot = SB.W - SA.W;
                     var l = -(jp.DriveMass * (cdot + e * jp.DriveBeta + j.AngularImpulse * jp.DriveGamma));
                     var acc = j.AngularImpulse + l;
@@ -287,7 +293,7 @@ namespace Py
             return -mass * gdot;
         }
 
-        static void SolveHinge(ref Joint j, ref JointPrep jp, ref BodyState SA, in SolverBody A, ref BodyState SB, in SolverBody B, Soft soft, bool useBias, float h, float invH)
+        static void SolveHinge(ref Joint j, ref JointPrep jp, ref BodyState SA, in SolverBody A, ref BodyState SB, in SolverBody B, in BodyDelta DA, in BodyDelta DB, Soft soft, bool useBias, float h, float invH)
         {
             var axis = jp.Axis;
             if (j.EnableMotor != 0)
@@ -304,7 +310,7 @@ namespace Py
             if (j.EnableLimit != 0)
             {
                 float mass = AngularMass(A, B, axis);
-                float angle = jp.Angle0 + M.Dot(SB.Th - SA.Th, axis);
+                float angle = jp.Angle0 + M.Dot(DB.Th - DA.Th, axis);
                 {
                     float g = angle - j.LowerAngle;
                     float gdot = M.Dot(SB.W - SA.W, axis);
@@ -324,7 +330,7 @@ namespace Py
                     ApplyAngular(ref SA, A, ref SB, B, axis * -l);
                 }
             }
-            var rel = SB.Th - SA.Th;
+            var rel = DB.Th - DA.Th;
             for (int k = 0; k < 2; k++)
             {
                 var b = k == 0 ? jp.Perp1 : jp.Perp2;
@@ -374,23 +380,23 @@ namespace Py
             sb.W += l.IB * x;
         }
 
-        static void WarmStartPrismatic(ref Joint j, ref JointPrep jp, ref BodyState SA, in SolverBody A, ref BodyState SB, in SolverBody B, V3 rA, V3 rB)
+        static void WarmStartPrismatic(ref Joint j, ref JointPrep jp, ref BodyState SA, in SolverBody A, ref BodyState SB, in SolverBody B, in BodyDelta DA, in BodyDelta DB, V3 rA, V3 rB)
         {
             var q = jp.A == 0 ? Q.Identity : A.Rot * M.Conjugate(A.Rot0);
-            var d = jp.D0 + (SB.Dp + rB - jp.RB) - (SA.Dp + rA - jp.RA);
+            var d = jp.D0 + (DB.Dp + rB - jp.RB) - (DA.Dp + rA - jp.RA);
             var p = (q * jp.Perp1) * j.LinearImpulse.x + (q * jp.Perp2) * j.LinearImpulse.y
                 + (q * jp.Axis) * (j.LowerImpulse - j.UpperImpulse + j.MotorImpulse + j.AxialImpulse);
             ApplyPoint(ref SA, A, ref SB, B, rA + d, rB, p);
             ApplyAngular(ref SA, A, ref SB, B, j.AngularImpulse);
         }
 
-        static void SolvePrismatic(ref Joint j, ref JointPrep jp, ref BodyState SA, in SolverBody A, ref BodyState SB, in SolverBody B, V3 rA, V3 rB, V3 d, Soft soft, bool useBias, float h, float invH)
+        static void SolvePrismatic(ref Joint j, ref JointPrep jp, ref BodyState SA, in SolverBody A, ref BodyState SB, in SolverBody B, in BodyDelta DA, in BodyDelta DB, V3 rA, V3 rB, V3 d, Soft soft, bool useBias, float h, float invH)
         {
             var qa = jp.A == 0 ? Q.Identity : A.Rot * M.Conjugate(A.Rot0);
             var arm = rA + d;
             if ((j.EnableDrive | j.EnableMotor | j.EnableLimit) != 0) PrismaticAxis(ref j, ref jp, ref SA, A, ref SB, B, qa * jp.Axis, arm, rB, d, soft, useBias, h, invH);
             var cdot = SB.W - SA.W;
-            var l = useBias ? -(jp.AngMass * ((cdot + (jp.Rot0 + SB.Th - SA.Th) * soft.BiasRate) * soft.MassScale)) - j.AngularImpulse * soft.ImpulseScale : -(jp.AngMass * cdot);
+            var l = useBias ? -(jp.AngMass * ((cdot + (jp.Rot0 + DB.Th - DA.Th) * soft.BiasRate) * soft.MassScale)) - j.AngularImpulse * soft.ImpulseScale : -(jp.AngMass * cdot);
             j.AngularImpulse += l;
             ApplyAngular(ref SA, A, ref SB, B, l);
             PrismaticPerp(ref j, ref SA, A, ref SB, B, qa * jp.Perp1, qa * jp.Perp2, arm, rB, d, soft, useBias);

@@ -267,7 +267,7 @@ namespace Py.Micro
         {
             int blocks = w.BlockCount;
             ContactSolver.WarmStartBlocks(s->Blocks, 0, blocks, s->States, s->Track);
-            ContactSolver.SolveBlocks(s->Blocks, 0, blocks, s->States, s->Soft, true, s->Track);
+            ContactSolver.SolveBlocks(s->Blocks, 0, blocks, s->States, s->Deltas, s->Soft, true, s->Track);
         }
     }
 
@@ -305,7 +305,7 @@ namespace Py.Micro
         {
             int lanes = blocks * ContactBlock.Lanes;
             ContactSolver.WarmStartLanes(s->Blocks, 0, lanes, s->States, s->Track);
-            ContactSolver.SolveLanes(s->Blocks, 0, lanes, s->States, s->Soft, true, s->Track);
+            ContactSolver.SolveLanes(s->Blocks, 0, lanes, s->States, s->Deltas, s->Soft, true, s->Track);
         }
 
         [Benchmark]
@@ -315,7 +315,7 @@ namespace Py.Micro
                 for (int l = 0; l < ContactBlock.Lanes; l++)
                 {
                     ContactSolver.WarmStartLane(s->Blocks + b, l, s->States, s->Track);
-                    ContactSolver.SolveLane(s->Blocks + b, l, s->States, s->Soft, false, s->Track);
+                    ContactSolver.SolveLane(s->Blocks + b, l, s->States, s->Deltas, s->Soft, false, s->Track);
                 }
         }
 

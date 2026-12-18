@@ -159,6 +159,7 @@ namespace Py
             dyn.PointCount = points;
             s->SolverBodies = dyn.SolverBodies.Ptr;
             s->States = dyn.States.Ptr;
+            s->Deltas = dyn.Deltas.Ptr;
             s->Gravity = Gravity;
             s->Blocks = dyn.Blocks.Ptr;
             s->ColorStart = dyn.ColorStart.Ptr;

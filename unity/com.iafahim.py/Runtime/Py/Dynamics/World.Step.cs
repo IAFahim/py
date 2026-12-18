@@ -263,10 +263,13 @@ namespace Py
             dyn.SolverBodies.Reserve(total);
             dyn.SolverBodies.Length = total;
             dyn.States.Resize(n + 1);
+            dyn.Deltas.Resize(n + 1);
             dyn.SolverBodies.Ptr[0] = new SolverBody { Rot = Q.Identity, Rot0 = Q.Identity, Body = -1 };
             dyn.States.Ptr[0] = default;
+            dyn.Deltas.Ptr[0] = default;
             s->Gather.SolverBodies = dyn.SolverBodies.Ptr;
             s->Gather.States = dyn.States.Ptr;
+            s->Gather.Deltas = dyn.Deltas.Ptr;
             StepPool.Phase(s, StepPhase.GatherFill);
         }
 

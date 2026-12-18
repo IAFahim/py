@@ -79,6 +79,7 @@ namespace Py
         public Motion* Motions;
         public SolverBody* SolverBodies;
         public BodyState* States;
+        public BodyDelta* Deltas;
         public int* Map;
     }
 
@@ -459,6 +460,7 @@ namespace Py
                 sb.Moves = (byte)(frozen || (kin && (b.Flags & BodyFlags.Character) != 0) ? 0 : 1);
                 ref var state = ref job.States[at];
                 state = default;
+                job.Deltas[at] = default;
                 if (!frozen)
                 {
                     state.V = m.Linear;
@@ -1031,18 +1033,19 @@ namespace Py
             }
         }
 
-        public static void Integrate(SolverBody* sb, BodyState* st, float h, int start, int end, bool inertia)
+        public static void Integrate(SolverBody* sb, BodyState* st, BodyDelta* dl, float h, int start, int end, bool inertia)
         {
             for (int i = start; i < end; i++)
             {
                 ref var b = ref sb[i];
                 if (b.Moves == 0) continue;
                 ref var s = ref st[i];
+                ref var d = ref dl[i];
                 var dp = s.V * h;
                 var dth = s.W * h;
                 b.Com += dp;
-                s.Dp += dp;
-                s.Th += dth;
+                d.Dp += dp;
+                d.Th += dth;
                 if (M.LengthSq(s.W) > 0f)
                 {
                     b.Rot = M.Integrate(b.Rot, s.W, h);

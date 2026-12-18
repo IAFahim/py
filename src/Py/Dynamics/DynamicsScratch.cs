@@ -28,6 +28,7 @@ namespace Py
         public Buf<V3> ManifoldScratch;
         public Buf<PairInfo> PairInfos;
         public AlignedBuf<BodyState> States;
+        public AlignedBuf<BodyDelta> Deltas;
         public AlignedBuf<ContactBlock> Blocks;
         public Buf<float> RelVel;
         public Buf<int> Slots;
@@ -78,6 +79,7 @@ namespace Py
             ManifoldScratch.Dispose();
             PairInfos.Dispose();
             States.Dispose();
+            Deltas.Dispose();
             Blocks.Dispose();
             RelVel.Dispose();
             Slots.Dispose();

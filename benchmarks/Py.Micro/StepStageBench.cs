@@ -88,7 +88,7 @@ namespace Py.Micro
         public void SolveBlocks()
         {
             var start = s->ColorStart;
-            for (int c = 0; c < s->ColorCount; c++) ContactSolver.SolveBlocks(s->Blocks, start[c], start[c + 1], s->States, s->Soft, true, s->Track);
+            for (int c = 0; c < s->ColorCount; c++) ContactSolver.SolveBlocks(s->Blocks, start[c], start[c + 1], s->States, s->Deltas, s->Soft, true, s->Track);
         }
 
         [Benchmark]
@@ -102,7 +102,7 @@ namespace Py.Micro
         public void SolveLanes()
         {
             var start = s->ColorStart;
-            for (int c = 0; c < s->ColorCount; c++) ContactSolver.SolveLanes(s->Blocks + start[c], 0, s->ColorLanes[c], s->States, s->Soft, true, s->Track);
+            for (int c = 0; c < s->ColorCount; c++) ContactSolver.SolveLanes(s->Blocks + start[c], 0, s->ColorLanes[c], s->States, s->Deltas, s->Soft, true, s->Track);
         }
 
         [Benchmark(OperationsPerInvoke = 64)]
@@ -114,7 +114,7 @@ namespace Py.Micro
         [Benchmark(OperationsPerInvoke = 64)]
         public void SolveLane()
         {
-            for (int l = 0; l < 64; l++) ContactSolver.SolveLane(s->Blocks + (l >> 2), l & 3, s->States, s->Soft, true, s->Track);
+            for (int l = 0; l < 64; l++) ContactSolver.SolveLane(s->Blocks + (l >> 2), l & 3, s->States, s->Deltas, s->Soft, true, s->Track);
         }
 
         [Benchmark(OperationsPerInvoke = 64)]

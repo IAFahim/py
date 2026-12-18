@@ -12,6 +12,7 @@ namespace Py.Micro
         World w;
         SolverBody* solver;
         BodyState* states;
+        BodyDelta* deltas;
 
         [GlobalSetup]
         public void Setup()
@@ -20,6 +21,8 @@ namespace Py.Micro
             for (int i = 0; i < 30; i++) w.Step();
             solver = Data.Alloc<SolverBody>(Count);
             states = Data.Alloc<BodyState>(Count);
+            deltas = Data.Alloc<BodyDelta>(Count);
+            System.Runtime.InteropServices.NativeMemory.Clear(deltas, (nuint)(Count * sizeof(BodyDelta)));
             ulong s = 0x9E3779B97F4A7C15ul;
             for (int i = 0; i < Count; i++)
             {
@@ -48,6 +51,7 @@ namespace Py.Micro
             w.Dispose();
             Data.Free(solver);
             Data.Free(states);
+            Data.Free(deltas);
         }
 
         [Benchmark]
@@ -70,7 +74,7 @@ namespace Py.Micro
         public void Gravity() => StepKernels.Gravity(solver, states, new V3(0f, -9.81f, 0f), 1e-6f, 0, Count);
 
         [Benchmark]
-        public void Integrate() => StepKernels.Integrate(solver, states, 1e-6f, 0, Count, true);
+        public void Integrate() => StepKernels.Integrate(solver, states, deltas, 1e-6f, 0, Count, true);
 
         [Benchmark]
         public void WriteBack() => StepKernels.WriteBack(w.Bodies.Ptr, w.Motions.Ptr, solver, states, 0, Count);

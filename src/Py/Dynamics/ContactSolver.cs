@@ -9,13 +9,18 @@ using System.Runtime.Intrinsics.X86;
 
 namespace Py
 {
-    [StructLayout(LayoutKind.Sequential, Size = 64)]
+    [StructLayout(LayoutKind.Sequential, Size = 32)]
     public struct BodyState
     {
         public V3 V;
         public float InvMass;
         public V3 W;
         public float Pad0;
+    }
+
+    [StructLayout(LayoutKind.Sequential, Size = 32)]
+    public struct BodyDelta
+    {
         public V3 Dp;
         public float Pad1;
         public V3 Th;
@@ -122,9 +127,9 @@ namespace Py
         }
 
         [SkipLocalsInit]
-        public static void SolveLanes(ContactBlock* blocks, int firstLane, int endLane, BodyState* st, in SoftParams sp, bool useBias, int track)
+        public static void SolveLanes(ContactBlock* blocks, int firstLane, int endLane, BodyState* st, BodyDelta* dl, in SoftParams sp, bool useBias, int track)
         {
-            for (int li = firstLane; li < endLane; li++) SolveLane(blocks + (li >> ContactBlock.Shift), li & ContactBlock.Mask, st, sp, useBias, track);
+            for (int li = firstLane; li < endLane; li++) SolveLane(blocks + (li >> ContactBlock.Shift), li & ContactBlock.Mask, st, dl, sp, useBias, track);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -178,7 +183,7 @@ namespace Py
             }
         }
 
-        public static void SolveLane(ContactBlock* c, int l, BodyState* st, in SoftParams sp, bool useBias, int track)
+        public static void SolveLane(ContactBlock* c, int l, BodyState* st, BodyDelta* dl, in SoftParams sp, bool useBias, int track)
         {
             int np = BlockPoints(c);
             bool max = (track & TrackMax) != 0, total = !useBias && (track & TrackTotal) != 0;
@@ -197,9 +202,11 @@ namespace Py
             float biasRate = stiff ? sp.StiffBiasRate : sp.BiasRate;
             float massScale = stiff ? sp.StiffMassScale : sp.MassScale;
             float impulseScale = stiff ? sp.StiffImpulseScale : sp.ImpulseScale;
-            float dpn = M.Dot(n, SA.Dp - SB.Dp);
-            var thA = SA.Th;
-            var thB = SB.Th;
+            ref var DA = ref dl[c->A[l]];
+            ref var DB = ref dl[c->B[l]];
+            float dpn = M.Dot(n, DA.Dp - DB.Dp);
+            var thA = DA.Th;
+            var thB = DB.Th;
             for (int q = 0; q < np; q++)
             {
                 int s = q * ContactBlock.Lanes + l;
@@ -406,6 +413,13 @@ namespace Py
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static W3 Gather(BodyDelta* dl, int* idx, int offset)
+        {
+            Transpose(L((float*)(dl + idx[0]) + offset), L((float*)(dl + idx[1]) + offset), L((float*)(dl + idx[2]) + offset), L((float*)(dl + idx[3]) + offset), out var x, out var y, out var z, out _);
+            return new W3(x, y, z);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static void Scatter(BodyState* st, int* idx, uint mask, in W3 v, Vector128<float> w, int offset)
         {
             Transpose(v.X, v.Y, v.Z, w, out var r0, out var r1, out var r2, out var r3);
@@ -423,10 +437,10 @@ namespace Py
         }
 
         [SkipLocalsInit]
-        public static void SolveBlocks(ContactBlock* blocks, int first, int end, BodyState* st, in SoftParams sp, bool useBias, int track)
+        public static void SolveBlocks(ContactBlock* blocks, int first, int end, BodyState* st, BodyDelta* dl, in SoftParams sp, bool useBias, int track)
         {
-            if (WideSupported) SolveWide(blocks, first, end, st, sp, useBias, track);
-            else SolveNarrow(blocks, first, end, st, sp, useBias, track);
+            if (WideSupported) SolveWide(blocks, first, end, st, dl, sp, useBias, track);
+            else SolveNarrow(blocks, first, end, st, dl, sp, useBias, track);
         }
 
         [SkipLocalsInit]
@@ -439,11 +453,11 @@ namespace Py
         }
 
         [SkipLocalsInit]
-        internal static void SolveNarrow(ContactBlock* blocks, int first, int end, BodyState* st, in SoftParams sp, bool useBias, int track)
+        internal static void SolveNarrow(ContactBlock* blocks, int first, int end, BodyState* st, BodyDelta* dl, in SoftParams sp, bool useBias, int track)
         {
             for (int b = first; b < end; b++)
             {
-                for (int h = 0; h < ContactBlock.Lanes; h += 4) SolveHalf(blocks + b, h, st, sp, useBias, track);
+                for (int h = 0; h < ContactBlock.Lanes; h += 4) SolveHalf(blocks + b, h, st, dl, sp, useBias, track);
             }
         }
 
@@ -485,7 +499,7 @@ namespace Py
         }
 
         [SkipLocalsInit]
-        static void SolveHalf(ContactBlock* c, int h, BodyState* st, in SoftParams sp, bool useBias, int track)
+        static void SolveHalf(ContactBlock* c, int h, BodyState* st, BodyDelta* dl, in SoftParams sp, bool useBias, int track)
         {
             bool max = (track & TrackMax) != 0, total = !useBias && (track & TrackTotal) != 0;
             var zero = Vector128<float>.Zero;
@@ -498,10 +512,10 @@ namespace Py
             var wA = Gather(st, ia, 4);
             var vB = Gather(st, ib, 0, out var mB);
             var wB = Gather(st, ib, 4);
-            var dpA = Gather(st, ia, 8);
-            var dpB = Gather(st, ib, 8);
-            var thA = Gather(st, ia, 12);
-            var thB = Gather(st, ib, 12);
+            var dpA = Gather(dl, ia, 0);
+            var dpB = Gather(dl, ib, 0);
+            var thA = Gather(dl, ia, 4);
+            var thB = Gather(dl, ib, 4);
             var n = LoadW3(c->Nx + h, c->Ny + h, c->Nz + h);
             var t1 = LoadW3(c->T1x + h, c->T1y + h, c->T1z + h);
             var t2 = Cross(n, t1);
@@ -654,6 +668,16 @@ namespace Py
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector256<float> Pair(BodyDelta* dl, int lo, int hi, int offset) => Vector256.Create(L((float*)(dl + lo) + offset), L((float*)(dl + hi) + offset));
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Y3 GatherY(BodyDelta* dl, int* idx, int offset)
+        {
+            TransposeY(Pair(dl, idx[0], idx[4], offset), Pair(dl, idx[1], idx[5], offset), Pair(dl, idx[2], idx[6], offset), Pair(dl, idx[3], idx[7], offset), out var x, out var y, out var z, out _);
+            return new Y3(x, y, z);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static Y3 GatherY(BodyState* st, int* idx, int offset, out Vector256<float> w)
         {
             TransposeY(Pair(st, idx[0], idx[4], offset), Pair(st, idx[1], idx[5], offset), Pair(st, idx[2], idx[6], offset), Pair(st, idx[3], idx[7], offset), out var x, out var y, out var z, out w);
@@ -714,7 +738,7 @@ namespace Py
         }
 
         [SkipLocalsInit]
-        internal static void SolveWide(ContactBlock* blocks, int first, int end, BodyState* st, in SoftParams sp, bool useBias, int track)
+        internal static void SolveWide(ContactBlock* blocks, int first, int end, BodyState* st, BodyDelta* dl, in SoftParams sp, bool useBias, int track)
         {
             bool max = (track & TrackMax) != 0, total = !useBias && (track & TrackTotal) != 0;
             var zero = Vector256<float>.Zero;
@@ -736,10 +760,10 @@ namespace Py
                 var wA = GatherY(st, ia, 4);
                 var vB = GatherY(st, ib, 0, out var mB);
                 var wB = GatherY(st, ib, 4);
-                var dpA = GatherY(st, ia, 8);
-                var dpB = GatherY(st, ib, 8);
-                var thA = GatherY(st, ia, 12);
-                var thB = GatherY(st, ib, 12);
+                var dpA = GatherY(dl, ia, 0);
+                var dpB = GatherY(dl, ib, 0);
+                var thA = GatherY(dl, ia, 4);
+                var thB = GatherY(dl, ib, 4);
                 var n = LoadY3(c->Nx, c->Ny, c->Nz);
                 var t1 = LoadY3(c->T1x, c->T1y, c->T1z);
                 var t2 = Cross(n, t1);
