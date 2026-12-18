@@ -593,3 +593,22 @@ Default path against main `dc65b1b`, 20k, 200 frames, 5 interleaved runs: median
 ## Remaining (idle-rest profile)
 
 Bench `Step` 15 %, `QuietAround` (neighbour gather) 12.6 %, `ProcessStatefulHits` 11 %, `TryRest` 8.7 %, `CharacterMath.Exp` in `ControlVelocity` 5.6 %, `DynamicGrid.Build` 5.6 %. The neighbour gather is the next target: a resting character that saw no movers last frame could skip it when the grid reports no moved cells.
+
+# Parallel broadphase refit (`character/broadphase`)
+
+## What changed
+
+- `World.PlanRefit(target)`, `World.RefitPiece(piece)` and `World.FinishBroadphase(pieces)` split the dynamic tree refit into independent pieces for any job system. `PlanRefit` cuts the tree into about `target` subtrees by repeatedly splitting the largest one; the plan is cached until the tree is rebuilt. It returns 0 (serial refit) below 4,096 nodes, when a rebuild is due, or when the node layout does not have the contiguous-subtree shape the builder makes. Each piece refits one subtree's contiguous node range from the bottom up. `FinishBroadphase(pieces)` refits the few nodes above the pieces, then recomputes the tree cost with the same serial sum in the same order as `Refit`, refreshes the wide nodes and decides on a rebuild exactly as before. Node bounds are min and max only, so piece order cannot change them; results are bit-identical (tested node by node, wide node by node and on the cost bits for 1, 3, 8 and 64 pieces).
+- `World.Step(workers)` uses the same pieces through a new `StepPhase.RefitTree`, so dynamics worlds with more than 4,096 tree nodes also refit in parallel.
+- `Py.Character.Bench` now runs bounds and refit pieces on its own workers, and moves its input generation and box motion into untimed harness jobs (printed as "bench harness ... untimed"), so "other" is library time only.
+
+## Results
+
+`Py.Character.Bench 100000 60`, 4 workers, three runs each against main `84f6c90`. Main's "other" includes about 1.6 ms of bench harness.
+
+| | broadphase ms | other ms |
+|---|---|---|
+| main | 6.79, 6.75, 5.96 | 9.92, 10.17, 9.01 |
+| this branch | 4.85, 4.99, 4.61 | 8.14, 8.53, 7.66 (harness 1.61, 1.73, 1.64 untimed) |
+
+Where the 4-worker broadphase goes now, per frame: bounds 1.3 ms (parallel), refit pieces 1.1 ms, serial finish 1.3 ms, and a full rebuild about every 24 frames at about 37 ms (1.5 ms averaged). The rebuild is a 37 ms hitch on the frame it lands on and is the next broadphase target: building the top of the tree serially and the subtrees in parallel can keep the same node layout.

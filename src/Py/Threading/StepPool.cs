@@ -116,6 +116,7 @@ namespace Py
         public const int RestBounds = 28;
         public const int TreeGather = 29;
         public const int TreePairs = 30;
+        public const int RefitTree = 31;
     }
 
     [StructLayout(LayoutKind.Explicit, Size = 128)]
@@ -172,6 +173,7 @@ namespace Py
         public ulong* DigestParts;
         public int* Ids;
         public int IdCount;
+        public World* Owner;
 
         public static void Run(StepShared* s, int phase, int id)
         {
@@ -200,6 +202,10 @@ namespace Py
                     break;
                 case StepPhase.Bounds:
                     Broadphase.DynamicBounds(s->Bodies, s->Shapes, s->Bounds, lo, hi);
+                    break;
+                case StepPhase.RefitTree:
+                    for (int k = Interlocked.Increment(ref s->TaskNext.Value) - 1; k < s->Count; k = Interlocked.Increment(ref s->TaskNext.Value) - 1)
+                        s->Owner->RefitPiece(k);
                     break;
                 case StepPhase.Sweep:
                     ws.Grow = s->Sweep.Grow;

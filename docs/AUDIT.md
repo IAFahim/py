@@ -14,10 +14,10 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Module | Types | Methods | Kernels | Wrappers | Benchmarked | Missing | Alloc yes | Alloc no | Alloc measured | Alloc unknown | SIMD |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Py | 41 | 304 | 199 | 34 | 304 | 0 | 223 | 0 | 80 | 1 | 104 |
+| Py | 41 | 307 | 199 | 34 | 307 | 0 | 226 | 0 | 80 | 1 | 106 |
 | Py.Character | 25 | 167 | 88 | 22 | 167 | 0 | 64 | 0 | 103 | 0 | 31 |
 | Py.Vehicles | 15 | 52 | 37 | 9 | 52 | 0 | 52 | 0 | 0 | 0 | 6 |
-| all | 81 | 523 | 324 | 65 | 523 | 0 | 339 | 0 | 183 | 1 | 141 |
+| all | 81 | 526 | 324 | 65 | 526 | 0 | 342 | 0 | 183 | 1 | 143 |
 
 ## Py
 
@@ -534,10 +534,13 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `World.MarkSpansDirty()` | instance | Py.Micro: SpanBench.ApplySpansWalk | measured | no |
 | `World.ApplySpans(long)` | wrapper -> WorldKernels.ApplySpans | Py.Micro: SpanBench.ApplySpansUnchanged; Py.Micro: SpanBench.ApplySpansWalk | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing | no |
 | `World.PruneSpans(long)` | instance | Py.Micro: WorldEditBench.AddPruneSpan | measured | no |
-| `World.UpdateBroadphase()` | instance | Py.Bench: Program.Main; Py.Character.Bench: Bench.Step; +1 more | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing | via M.Min |
-| `World.UpdateStaticBroadphase()` | instance | Py.Micro: WorldEditBench.BroadphaseStages | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via M.Min |
-| `World.UpdateBounds(int, int)` | wrapper -> Broadphase.DynamicBounds | Py.Micro: WorldEditBench.UpdateBounds; Py.Micro: WorldEditBench.BroadphaseStages | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via World.UpdateBroadphase | no |
+| `World.UpdateBroadphase()` | instance | Py.Bench: Program.Main; Py.Vehicles.Bench: Program.MeasureWorld | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing | via M.Min |
+| `World.UpdateStaticBroadphase()` | instance | Py.Micro: WorldEditBench.BroadphaseStages; Py.Character.Bench: Bench.Step | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via M.Min |
+| `World.UpdateBounds(int, int)` | wrapper -> Broadphase.DynamicBounds | Py.Micro: WorldEditBench.UpdateBounds; Py.Micro: WorldEditBench.BroadphaseStages; +1 more | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via World.UpdateBroadphase | no |
 | `World.FinishBroadphase()` | instance | Py.Micro: WorldEditBench.BroadphaseStages | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via M.Min |
+| `World.FinishBroadphase(int)` | instance | Py.Character.Bench: Bench.Step | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via M.Min |
+| `World.PlanRefit(int)` | instance | Py.Character.Bench: Bench.Step | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `World.RefitPiece(int)` | instance | Py.Character.Bench: Bench.Step | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via M.Max |
 | `World.RebuildBroadphase()` | instance | Py.Micro: WorldEditBench.RebuildBroadphase | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing | via M.Min |
 | `World.Dispose()` | instance | Py.Micro: StepBench.CreateFillDispose | measured | no |
 

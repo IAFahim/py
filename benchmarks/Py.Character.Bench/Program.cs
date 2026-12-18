@@ -133,13 +133,27 @@ public static unsafe class Program
         {
             int per = (Count + Workers - 1) / Workers;
             int s0 = worker * per, s1 = Math.Min(Count, s0 + per);
-            if (job == 0)
-            {
-                SetInputs(s0, s1);
-                Sys->BeginRange(s0, s1);
-            }
+            int n = W->Bodies.Length;
+            int b0 = (int)((long)n * worker / Workers), b1 = (int)((long)n * (worker + 1) / Workers);
+            if (job == 0) Sys->BeginRange(s0, s1);
             else if (job == 1) Range(worker);
-            else Sys->WriteBack(ref *W, s0, s1);
+            else if (job == 2) Sys->WriteBack(ref *W, s0, s1);
+            else if (job == 3) W->UpdateBounds(b0, b1);
+            else if (job == 4) for (int k = worker; k < Pieces; k += Workers) W->RefitPiece(k);
+            else if (job == 5) SetInputs(s0, s1);
+            else MoveBoxes(b0, b1);
+        }
+
+        void MoveBoxes(int b0, int b1)
+        {
+            for (int b = b0; b < b1; b++)
+            {
+                ref var body = ref W->Bodies.Ptr[b];
+                if (!body.IsAlive || !body.IsDynamic || (body.Flags & (BodyFlags.Kinematic | BodyFlags.Character)) != 0) continue;
+                ref var m = ref W->Motions.Ptr[b];
+                m.Linear = new V3(m.Linear.x, 0f, m.Linear.z) * 0.98f;
+                body.Pose.pos += m.Linear * Dt;
+            }
         }
 
         void RunJob(int j)
@@ -196,10 +210,13 @@ public static unsafe class Program
             }
         }
 
-        public double CharacterMs, BroadphaseMs, OtherMs;
+        public double CharacterMs, BroadphaseMs, OtherMs, HarnessMs;
+        int Pieces;
 
         public void Step()
         {
+            long h0 = Stopwatch.GetTimestamp();
+            RunJob(5);
             long t0 = Stopwatch.GetTimestamp();
             Sys->EnsureMaps(*W);
             RunJob(0);
@@ -208,22 +225,21 @@ public static unsafe class Program
             long t2 = Stopwatch.GetTimestamp();
             Sys->ApplyDeferredOrdered(ref *W, Contexts, Workers);
             RunJob(2);
-            for (int b = 0; b < W->Bodies.Length; b++)
-            {
-                ref var body = ref W->Bodies.Ptr[b];
-                if (!body.IsAlive || !body.IsDynamic || (body.Flags & (BodyFlags.Kinematic | BodyFlags.Character)) != 0) continue;
-                ref var m = ref W->Motions.Ptr[b];
-                m.Linear = new V3(m.Linear.x, 0f, m.Linear.z) * 0.98f;
-                body.Pose.pos += m.Linear * Dt;
-            }
+            long h1 = Stopwatch.GetTimestamp();
+            RunJob(6);
             long t3 = Stopwatch.GetTimestamp();
-            W->UpdateBroadphase();
+            W->UpdateStaticBroadphase();
+            Pieces = Workers > 1 ? W->PlanRefit(4 * Workers) : 0;
+            RunJob(3);
+            if (Pieces > 0) RunJob(4);
+            W->FinishBroadphase(Pieces);
             long t4 = Stopwatch.GetTimestamp();
             Tick++;
             double f = 1000.0 / Stopwatch.Frequency;
-            OtherMs += ((t1 - t0) + (t3 - t2)) * f;
+            OtherMs += ((t1 - t0) + (h1 - t2)) * f;
             CharacterMs += (t2 - t1) * f;
             BroadphaseMs += (t4 - t3) * f;
+            HarnessMs += ((t0 - h0) + (t3 - h1)) * f;
         }
 
         public long Rests()
@@ -233,7 +249,7 @@ public static unsafe class Program
             return r;
         }
 
-        public void ResetTimers() => CharacterMs = BroadphaseMs = OtherMs = 0;
+        public void ResetTimers() => CharacterMs = BroadphaseMs = OtherMs = HarnessMs = 0;
 
         public (int grounded, float meanSpeed, int bad) Check()
         {
@@ -314,8 +330,8 @@ public static unsafe class Program
             long alloc = GC.GetAllocatedBytesForCurrentThread() - alloc0;
             int gcs = GC.CollectionCount(0) - gen0;
             (g, sp, bad) = b.Check();
-            double ch = b.CharacterMs / frames, bp = b.BroadphaseMs / frames, ot = b.OtherMs / frames;
-            Console.WriteLine($"  {workers} worker(s): characters {ch:F2} ms, broadphase rebuild {bp:F2} ms, other {ot:F2} ms, total {ch + bp + ot:F2} ms per frame; {count / ch * 1000.0 / 1e6:F2} M character updates/s; grounded {g}/{count}, mean speed {sp:F2} m/s, bad {bad}; main-thread alloc {alloc} B, gen0 GCs {gcs}{(rest ? $"; resting {100.0 * rested / ((double)count * frames):F1}%" : "")}");
+            double ch = b.CharacterMs / frames, bp = b.BroadphaseMs / frames, ot = b.OtherMs / frames, hn = b.HarnessMs / frames;
+            Console.WriteLine($"  {workers} worker(s): characters {ch:F2} ms, broadphase {bp:F2} ms, other {ot:F2} ms, total {ch + bp + ot:F2} ms per frame (bench harness {hn:F2} ms untimed); {count / ch * 1000.0 / 1e6:F2} M character updates/s; grounded {g}/{count}, mean speed {sp:F2} m/s, bad {bad}; main-thread alloc {alloc} B, gen0 GCs {gcs}{(rest ? $"; resting {100.0 * rested / ((double)count * frames):F1}%" : "")}");
         }
         return exit;
     }

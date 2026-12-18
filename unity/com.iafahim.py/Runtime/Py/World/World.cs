@@ -277,17 +277,24 @@ namespace Py
 
         public readonly void UpdateBounds(int start, int end) => Broadphase.DynamicBounds(Bodies.Ptr, Shapes.Shapes.Ptr, Bounds.Ptr, start, end);
 
-        public void FinishBroadphase()
+        public void FinishBroadphase() => FinishBroadphase(0);
+
+        public void FinishBroadphase(int pieces)
         {
             if (builtDynamicVersion != dynamicVersion)
             {
                 RebuildDynamicTree();
                 return;
             }
-            DynamicTree.Refit(Bounds.Ptr);
+            if (pieces > 0 && DynamicTree.IsPlanned(pieces)) DynamicTree.FinishRefit(Bounds.Ptr);
+            else DynamicTree.Refit(Bounds.Ptr);
             broadphaseStamp++;
             if (DynamicTree.Cost > DynamicTree.BuiltCost * RebuildRatio + 1e-3f) RebuildDynamicTree();
         }
+
+        public int PlanRefit(int target) => builtDynamicVersion != dynamicVersion ? 0 : DynamicTree.PlanRefit(target);
+
+        public readonly void RefitPiece(int piece) => DynamicTree.RefitPiece(Bounds.Ptr, piece);
 
         public readonly int BroadphaseStamp => broadphaseStamp;
 

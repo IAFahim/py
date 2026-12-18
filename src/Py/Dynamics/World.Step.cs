@@ -68,7 +68,19 @@ namespace Py
             s->Bounds = Bounds.Ptr;
             s->Count = Bodies.Length;
             StepPool.Phase(s, StepPhase.Bounds);
-            FinishBroadphase();
+            int pieces = s->Workers > 1 ? PlanRefit(4 * s->Workers) : 0;
+            if (pieces > 0)
+            {
+                fixed (World* self = &this)
+                {
+                    s->Owner = self;
+                    s->Count = pieces;
+                    s->TaskNext.Value = 0;
+                    StepPool.Phase(s, StepPhase.RefitTree);
+                    s->Owner = null;
+                }
+            }
+            FinishBroadphase(pieces);
         }
 
         void Advance()
