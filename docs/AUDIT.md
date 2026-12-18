@@ -15,9 +15,9 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | Module | Types | Methods | Kernels | Wrappers | Benchmarked | Missing | Alloc yes | Alloc no | Alloc measured | Alloc unknown | SIMD |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | Py | 41 | 307 | 199 | 34 | 307 | 0 | 226 | 0 | 80 | 1 | 106 |
-| Py.Character | 25 | 167 | 88 | 22 | 167 | 0 | 63 | 0 | 104 | 0 | 31 |
+| Py.Character | 25 | 167 | 88 | 22 | 167 | 0 | 64 | 0 | 103 | 0 | 31 |
 | Py.Vehicles | 15 | 52 | 37 | 9 | 52 | 0 | 52 | 0 | 0 | 0 | 6 |
-| all | 81 | 526 | 324 | 65 | 526 | 0 | 341 | 0 | 184 | 1 | 143 |
+| all | 81 | 526 | 324 | 65 | 526 | 0 | 342 | 0 | 183 | 1 | 143 |
 
 ## Py
 
@@ -574,7 +574,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `BasicRules.IsGroundedOnHit<W>(ref W, ref CharacterStep, in BasicHit, GroundingEvaluation)` | wrapper -> CharacterDefaults.IsGroundedOnHit | Py.Character.Bench: BasicGroundedOnHit.Run | measured | no |
 | `BasicRules.OnMovementHit<W>(ref W, ref CharacterStep, ref CharacterHit, ref V3, ref float, V3, float)` | wrapper -> CharacterDefaults.OnMovementHit | Py.Character.Bench: BasicMovementHit.Run | measured | via M.Max |
 | `BasicRules.OverrideDynamicHitMasses(ref CharacterStep, ref BodyMass, ref BodyMass, in BasicHit)` | instance | Py.Character.Bench: BasicMasses.Run | measured | no |
-| `BasicRules.ProjectVelocityOnHits(ref CharacterStep, ref V3, ref bool, ref BasicHit, V3)` | wrapper -> CharacterDefaults.ProjectVelocityOnHits | Py.Character.Bench: BasicProjectVelocity.Run | measured | no |
+| `BasicRules.ProjectVelocityOnHits(ref CharacterStep, ref V3, ref bool, ref BasicHit, in V3)` | wrapper -> CharacterDefaults.ProjectVelocityOnHits | Py.Character.Bench: BasicProjectVelocity.Run | measured | no |
 | `BasicRules.Gravity(ref CharacterStep)` | instance | Py.Character.Bench: BasicGravity.Run | measured | no |
 | `BasicRules.ControlVelocity<W>(ref W, ref CharacterStep)` | wrapper -> CharacterControl.StandardGroundMoveInterpolated | Py.Character.Bench: BasicControl.Run | measured | via M.Max |
 
@@ -636,7 +636,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `CharacterDefaults.ShouldPreventGroundingBasedOnVelocity<W>(ref W, ref CharacterStep, in BasicHit)` | kernel | Py.Character.Bench: DefaultsPreventGrounding.Run | measured | no |
 | `CharacterDefaults.IsGroundedOnHit<R, W>(ref R, ref W, ref CharacterStep, in BasicHit, GroundingEvaluation, in StepParams)` | kernel | Py.Character.Bench: DefaultsGroundedOnHit.Run | measured | no |
 | `CharacterDefaults.IsGroundedOnSteps<R, W>(ref R, ref W, ref CharacterStep, in BasicHit, in StepParams)` | kernel | Py.Character.Bench: DefaultsGroundedOnSteps.Run | measured | no |
-| `CharacterDefaults.ProjectVelocityOnHits(ref CharacterStep, ref V3, ref bool, ref BasicHit, V3, in StepParams)` | kernel | Py.Character.Bench: DefaultsProjectVelocity.Run | measured | no |
+| `CharacterDefaults.ProjectVelocityOnHits(ref CharacterStep, ref V3, ref bool, ref BasicHit, in V3, in StepParams)` | kernel | Py.Character.Bench: DefaultsProjectVelocity.Run | measured | no |
 | `CharacterDefaults.OnMovementHit<R, W>(ref R, ref W, ref CharacterStep, ref CharacterHit, ref V3, ref float, V3, float, in StepParams)` | kernel | Py.Character.Bench: DefaultsMovementHit.Run | measured | via M.Max |
 | `CharacterDefaults.CheckForSteppingUpHit<R, W>(ref R, ref W, ref CharacterStep, ref CharacterHit, ref V3, ref float, float, in StepParams)` | kernel | Py.Character.Bench: DefaultsSteppingUp.Run | measured | via M.Max |
 
@@ -706,7 +706,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `CharacterSystem.Attach(in World, int, in CharacterProperties)` | instance | Py.Character.Bench: AttachRemove.Run | measured | via M.Min |
 | `CharacterSystem.Remove(int)` | instance | Py.Character.Bench: AddRemove.Run; Py.Character.Bench: AttachRemove.Run | measured | no |
 | `CharacterSystem.EnsureMaps(in World)` | instance | Py.Character.Bench: Bench.Step | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing | via M.Min |
-| `CharacterSystem.CharacterOf(int)` | instance | Py.Character.Bench: CharacterOf.Run | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterSystem.ApplyDeferredOrdered | no |
+| `CharacterSystem.CharacterOf(int)` | instance | Py.Character.Bench: CharacterOf.Run | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterUpdate.UpdateCharacter | no |
 | `CharacterSystem.PlatformOf(int)` | instance | Py.Character.Bench: PlatformOf.Run | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterUpdate.UpdateCharacter | no |
 | `CharacterSystem.AddPlatform(in World, int)` | instance | Py.Character.Bench: PlatformAddRemove.Run | measured | via M.Min |
 | `CharacterSystem.RemovePlatform(int)` | instance | Py.Character.Bench: PlatformAddRemove.Run | measured | no |
@@ -765,7 +765,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `DefaultRules.IsGroundedOnHit<W>(ref W, ref CharacterStep, in BasicHit, GroundingEvaluation)` | wrapper -> CharacterDefaults.IsGroundedOnHit | Py.Character.Bench: DefaultGroundedOnHit.Run | measured | no |
 | `DefaultRules.OnMovementHit<W>(ref W, ref CharacterStep, ref CharacterHit, ref V3, ref float, V3, float)` | wrapper -> CharacterDefaults.OnMovementHit | Py.Character.Bench: DefaultMovementHit.Run | measured | via M.Max |
 | `DefaultRules.OverrideDynamicHitMasses(ref CharacterStep, ref BodyMass, ref BodyMass, in BasicHit)` | instance | Py.Character.Bench: DefaultMasses.Run | measured | no |
-| `DefaultRules.ProjectVelocityOnHits(ref CharacterStep, ref V3, ref bool, ref BasicHit, V3)` | wrapper -> CharacterDefaults.ProjectVelocityOnHits | Py.Character.Bench: DefaultProjectVelocity.Run | measured | no |
+| `DefaultRules.ProjectVelocityOnHits(ref CharacterStep, ref V3, ref bool, ref BasicHit, in V3)` | wrapper -> CharacterDefaults.ProjectVelocityOnHits | Py.Character.Bench: DefaultProjectVelocity.Run | measured | no |
 | `DefaultRules.ControlVelocity<W>(ref W, ref CharacterStep)` | instance | Py.Character.Bench: DefaultControl.Run | measured | no |
 | `DefaultRules.Gravity(ref CharacterStep)` | instance | Py.Character.Bench: DefaultGravity.Run | measured | no |
 
@@ -776,7 +776,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `DynamicGrid.Create(int)` | kernel | Py.Character.Bench: GridCreate.Run | measured | no |
 | `DynamicGrid.IsCurrent(in World)` | instance | Py.Character.Bench: GridIsCurrent.Run | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterSystem.EnsureMaps | no |
 | `DynamicGrid.Build(in World)` | wrapper -> M.Max | Py.Character.Bench: GridBuild.Run | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterSystem.EnsureMaps | via M.Min |
-| `DynamicGrid.Gather(in World, in Aabb, in Filter, ref Buf<int>)` | instance | Py.Character.Bench: GridGather.Run | measured | no |
+| `DynamicGrid.Gather(in World, in Aabb, in Filter, ref Buf<int>)` | instance | Py.Character.Bench: GridGather.Run | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterUpdate.UpdateCharacter | no |
 | `DynamicGrid.Dispose()` | instance | Py.Character.Bench: GridCreate.Run | measured | no |
 
 ### IBodyQueries (`src/Py.Character/CharacterWorld.cs`)
@@ -797,7 +797,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `ICharacterRules.IsGroundedOnHit<W>(ref W, ref CharacterStep, in BasicHit, GroundingEvaluation)` | interface | not counted | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterUpdate.UpdateCharacter | no |
 | `ICharacterRules.OnMovementHit<W>(ref W, ref CharacterStep, ref CharacterHit, ref V3, ref float, V3, float)` | interface | not counted | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterUpdate.UpdateCharacter | no |
 | `ICharacterRules.OverrideDynamicHitMasses(ref CharacterStep, ref BodyMass, ref BodyMass, in BasicHit)` | interface | not counted | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterUpdate.UpdateCharacter | no |
-| `ICharacterRules.ProjectVelocityOnHits(ref CharacterStep, ref V3, ref bool, ref BasicHit, V3)` | interface | not counted | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterUpdate.UpdateCharacter | no |
+| `ICharacterRules.ProjectVelocityOnHits(ref CharacterStep, ref V3, ref bool, ref BasicHit, in V3)` | interface | not counted | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterUpdate.UpdateCharacter | no |
 | `ICharacterRules.ControlVelocity<W>(ref W, ref CharacterStep)` | interface | not counted | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterUpdate.UpdateCharacter | no |
 | `ICharacterRules.Gravity(ref CharacterStep)` | interface | not counted | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterUpdate.UpdateCharacter | no |
 

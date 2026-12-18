@@ -2,7 +2,7 @@
 
 py stays plain .NET. The Unity package is a thin adapter: py's own source compiled by Unity, a reinterpret bridge to Unity.Mathematics, optional Entities glue and an optional Unity Physics query backend. No physics logic lives in the package.
 
-Unity itself is not available on the machine that built this package, so everything here is compiled and tested against Unity's real sources or field-for-field stubs, never inside the editor. The checklist at the end is the part that still needs one real Unity run.
+The package is compiled and tested two ways: in plain .NET against Unity's real sources or field-for-field stubs (part of the gate), and inside the Unity 7 editor. The checklist at the end is the Unity run, with the results of the last one.
 
 ## Layout
 
@@ -14,11 +14,11 @@ unity/com.iafahim.py/
     Py/                        synced copy of src/Py           + Py.asmdef            (noEngineReferences)
     Py.Character/              synced copy of src/Py.Character + Py.Character.asmdef  (references Py)
     Py.Vehicles/               synced copy of src/Py.Vehicles  + Py.Vehicles.asmdef   (references Py)
-    Py.Unity/                  PyUnity bridge, PyUnityLayout check (Py, Unity.Mathematics, Collections, Burst; noEngineReferences)
+    Py.Unity/                  PyUnity bridge, PyUnityLayout check (Py, Unity.Mathematics, Collections, Burst; sees the engine's math module)
     Py.Unity.Entities/         components, copy jobs, PyStepSystem (only compiled when com.unity.entities >= 1.0 is present: PY_ENTITIES)
     Py.Unity.Physics/          UnityPhysicsQueries, UnityWheelGround, UnityImpulseSink, Filter/Material/hit mapping (only with com.unity.physics >= 1.0: PY_UNITY_PHYSICS)
   Editor/                      layout check at domain reload
-  Tests/Runtime/               NUnit tests for the Unity Test Runner (UNITY_INCLUDE_TESTS)
+  Tests/Runtime/               NUnit tests for the Unity Test Runner, PlayMode (UNITY_INCLUDE_TESTS)
 ```
 
 Every folder carries a `csc.rsp` with `-nullable:enable` (py uses `?` annotations) and every file and folder carries a `.meta`.
@@ -33,7 +33,7 @@ Package Manager, "Add package from git URL":
 https://github.com/IAFahim/py.git?path=/unity/com.iafahim.py
 ```
 
-The repository is private, so git on that machine needs credentials for it. For local work on py itself, add it to `Packages/manifest.json` as `"com.iafahim.py": "file:/path/to/py/unity/com.iafahim.py"`; Unity then compiles the files in place.
+For local work on py itself, add it to `Packages/manifest.json` as `"com.iafahim.py": "file:/path/to/py/unity/com.iafahim.py"`; Unity then compiles the files in place.
 
 Dependencies pulled in: `com.unity.burst`, `com.unity.collections`, `com.unity.mathematics`. Add `com.unity.entities` and/or `com.unity.physics` to turn on the optional assemblies. Unity Physics 1.5 and Entities 1.5 need Unity 6000.0; the core and the bridge only need 2022.3.
 
@@ -128,29 +128,44 @@ Characters: every environment query `CharacterQueries` makes is on `IQueries` no
 
 ## Burst
 
-What is known without the editor:
+What is known:
 
 - The bridge, `PyTransforms`, both copy jobs and the query adapters use only pointers, `NativeArray`, unmanaged structs and static methods: Burst-safe by construction.
-- py's queries, narrow phase, GJK, character and vehicle kernels are unmanaged structs and static methods, but the call graph of `World.Step` reaches `Buf<T>.Reserve` / `AlignedBuf<T>.Reserve` / `DynamicsScratch` (`Marshal.AllocHGlobal`, `ReAllocHGlobal`, `FreeHGlobal`), `Buffer.MemoryCopy` and `Span<T>.Clear`. Burst does not support the `Marshal` allocation calls, so a Burst-compiled `World.Step` is expected to fail to compile until py gets an allocator hook (for example `UnsafeUtility.Malloc` behind a define). `PyStepJob` is therefore a plain managed job by default; define `PY_BURST_STEP` to try Burst on it.
+- py's queries, narrow phase, GJK, character and vehicle kernels are unmanaged structs and static methods, but the call graph of `World.Step` reaches `Buf<T>.Reserve` / `AlignedBuf<T>.Reserve` / `DynamicsScratch` (`Marshal.AllocHGlobal`, `ReAllocHGlobal`, `FreeHGlobal`), `Buffer.MemoryCopy` and `Span<T>.Clear`. Burst does not support the `Marshal` allocation calls, and it also reaches the worker pool's thread start, which is the first thing Burst rejects (BC1016 in `StepPool.Grow`), also for a one-worker step. `PyStepJob` is therefore a plain managed job by default; define `PY_BURST_STEP` to try Burst on it.
 - `World.Step(workers > 1)` uses py's own `StepPool` threads; inside a job use `Step()` (one worker).
 - Burst compiles only reachable code, so `ToString`, `GetHashCode` and `HashCode.Combine` in py's math types do not matter unless called.
 
-## Untested without Unity
+## What Unity 7 needs
 
-- Any compile by Unity's own compiler, Burst, IL2CPP or the job safety system.
-- The `.asmdef` files: `versionDefines` + `defineConstraints` behaviour, references by name to optional assemblies, `noEngineReferences`, `csc.rsp`.
-- `.meta` files accepted by the importer.
-- The Entities system at runtime (scheduling, `GetComponentDataPtrRW` change versions, singleton lookup).
-- `UnityPhysicsQueries` against a real `CollisionWorld`: the .NET tests feed the adapters planted hits and planted bodies through stubs, which proves the mapping, filtering, ignore, closest, overlap order and the layouts against Unity's sources, but not that py's and Unity's normal, position and fraction conventions agree or that `CollisionWorld.OverlapAabb` returns the same set as py (the two Unity Physics tests below check that).
+- Unity 7 forwards `Unity.Mathematics` types to `UnityEngine.MathematicsModule`. An assembly with `noEngineReferences` cannot name `float3` (CS1069), so `Py.Unity` and `Py.Unity.Physics` have it off. `Py`, `Py.Character` and `Py.Vehicles` keep it on, and `SyncTests` checks that.
+- Every type with static fields must say whether Unity resets them between Play sessions (UAL0010, UAL0013). `StepPool`, `SpinBarrier` and `PyMemory` keep theirs: worker threads, their locks and the allocator hook outlive a Play session. The attribute is declared in `src/Py/Memory/NoAutoStaticsCleanup.cs`, because an engine-free assembly cannot see Unity's own.
+- Unity prints package warnings only for `file:` installs, not for git URLs.
 
-## Checklist for the first Unity run
+## Last Unity run, 18 Dec 2026
 
-1. New Unity 6000.0 project, add Entities 1.5 and Unity Physics 1.5, then add the package from the git URL (or `file:`). Console must show no errors from `com.iafahim.py`, no "has no meta file" messages and no `py: layout of ...` error (that line comes from `PyLayoutCheck` and covers Unity Physics too). The one warning to expect is CS0436 if Unity's class library already ships `SkipLocalsInitAttribute` (py declares its own for netstandard2.1); note it if it appears.
-2. Check that `Py`, `Py.Character`, `Py.Vehicles`, `Py.Unity`, `Py.Unity.Entities`, `Py.Unity.Physics` appear in the Project window's Packages view and that no layout error was logged at domain reload.
-3. Remove Entities and Physics: the project must still compile (their assemblies drop out; `Py.Unity.Editor` names `Py.Unity.Physics` and `Unity.Physics` in its references and must not error when they are missing).
-4. Window > General > Test Runner: enable tests for the package (`"testables": ["com.iafahim.py"]` in `manifest.json`), run `Py.Unity.Tests` in Edit Mode and Play Mode: `LayoutMatchesUnityMathematics`, `ConversionsKeepBits`, `WorldStepsInUnity`, `TransformsCopyBothWays`, `PhysicsLayoutMatchesUnityPhysics`, `UnityPhysicsBackendMatchesPyQueries`, `UnityPhysicsQuerySurfaceMatchesPy`. The last one builds one static box and one dynamic sphere in both worlds and checks `IsDynamic`, `BodyBounds`, `OverlapAabb` with and without a filter, and a sphere cast into the dynamic sphere (fraction, normal and position within 1e-3). If it fails on the cast, note which of fraction, normal or position differs and by how much: that is the convention check the stubs cannot make.
-5. Jobs > Burst > Open Inspector: `PyCopyInJob` and `PyCopyOutJob` compile; look at their assembly (two loads and two stores per entity, no calls).
-6. Define `PY_BURST_STEP` in Player settings and record whether `PyStepJob` compiles under Burst and which call it rejects.
-7. A scene with a `PyWorld` singleton, a static ground and a few `PyBody` cubes: play, cubes fall and rest, Profiler shows the three jobs on worker threads and 0 GC alloc per frame in the system.
-8. Build a player (Mono and IL2CPP) once.
-9. Burst: put a `UnityPhysicsQueries` with a caller-owned `NativeList<int>` into a Burst `IJob` that calls `OverlapAabb` with a small struct `IBodyCollector` and `CastRay` with `ClosestCollector<RayHit>`, and record whether it compiles. Collectors over `Buf<T>` (`AllCollector`, `BodyListCollector`) grow through `Marshal` and are expected to fail under Burst until the allocator hook (`PyMemory.SetAllocator`) is wired to `UnsafeUtility.Malloc`.
+Unity 7000.0.0a22 on Linux, Entities 7.0.0, Unity Physics 7.0.0, Burst 2.0.0, Mathematics 1.4.0, package installed with `file:`.
+
+| Check | Result |
+|---|---|
+| Compile with Entities and Unity Physics, and without both | 0 errors, 0 warnings from py |
+| `Py.Unity.Tests` in PlayMode, with both packages | 10 of 10 |
+| `Py.Unity.Tests` in PlayMode, without them | 3 of 3 (the rest is compiled out) |
+| py against Unity Physics: ray, cast and distance, bounds, overlap with and without a filter, cast into a moving sphere | agree within the tests' 1e-5 to 1e-3 |
+| Cubes through `PyStepSystem` | fall, rest and allocate 0 B per tick on the main thread |
+| `UnityPhysicsQueries` in a Burst job (`OverlapAabb`, `CastRay`) | compiles and runs under Burst |
+| Linux player, CoreCLR x64 | every golden scenario matches at 1 and 4 workers |
+| Linux player, IL2CPP x64 | every golden scenario matches at 1 and 4 workers |
+| Android player, IL2CPP ARM64, Snapdragon 680 phone | every golden scenario matches at 1 and 4 workers |
+| `PyStepJob` with `PY_BURST_STEP` | does not compile: BC1016 on the lambda that starts a worker thread in `StepPool.Grow` |
+
+The players ran `tools/Py.Golden/Scenarios.cs` and `Crowd.cs` inside Unity and compared the text with `tests/Py.Tests/Golden` (commit `78e43ce`, the five scenarios from before `town-rest`).
+
+## Unity checklist
+
+1. New Unity 7 project, add Entities and Unity Physics, then add the package with `file:` (Unity hides the warnings of git packages). The Console must show no errors or warnings from `com.iafahim.py`, no "has no meta file" messages and no `py: layout of ...` error (that line comes from `PyLayoutCheck` and covers Unity Physics too).
+2. Remove Entities and Physics: the project must still compile. Their assemblies drop out, and `Py.Unity.Editor` names `Py.Unity.Physics` and `Unity.Physics` in its references and must not error when they are missing.
+3. Put `"testables": ["com.iafahim.py"]` in `manifest.json` and run `Py.Unity.Tests` in PlayMode. EditMode lists 0 tests and still exits 0, so check the count. `UnityPhysicsQuerySurfaceMatchesPy` is the convention check the stubs cannot make: if it fails on the cast, note which of fraction, normal or position differs and by how much.
+4. Build a player with CoreCLR and with IL2CPP, with the golden scenarios in it, and compare the text with `tests/Py.Tests/Golden`.
+5. Build once with `PY_BURST_STEP` defined and record what Burst rejects.
+
+Not checked yet: the assembly of `PyCopyInJob` and `PyCopyOutJob` in the Burst inspector (they compile in the player builds), and Burst over collectors that grow through `Marshal` (`AllCollector`, `BodyListCollector`), which waits for the allocator hook (`PyMemory.SetAllocator`) to be wired to `UnsafeUtility.Malloc`.

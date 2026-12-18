@@ -10,7 +10,7 @@ namespace Py.Golden
 {
     public static unsafe class Scenarios
     {
-        public static readonly string[] Names = { "pile", "crowd", "town", "cars", "pile-persist" };
+        public static readonly string[] Names = { "pile", "crowd", "town", "cars", "pile-persist", "town-rest" };
 
         public static int DefaultTicks(string name) => name switch
         {
@@ -18,6 +18,7 @@ namespace Py.Golden
             "pile-persist" => 600,
             "crowd" => 300,
             "town" => 300,
+            "town-rest" => 300,
             _ => 300
         };
 
@@ -26,7 +27,8 @@ namespace Py.Golden
             "pile" => Pile(ticks, workers, false),
             "pile-persist" => Pile(ticks, workers, true),
             "crowd" => CrowdRun(ticks, workers),
-            "town" => Town(ticks, workers),
+            "town" => Town(ticks, workers, false),
+            "town-rest" => Town(ticks, workers, true),
             "cars" => Cars(ticks, workers),
             _ => throw new ArgumentException(name)
         };
@@ -247,7 +249,7 @@ namespace Py.Golden
             return h;
         }
 
-        static ulong[] Town(int ticks, int workers)
+        static ulong[] Town(int ticks, int workers, bool rest)
         {
             const float dt = 1f / 60f;
             const int count = 196;
@@ -261,6 +263,7 @@ namespace Py.Golden
             {
                 *w = World.Create(1024);
                 *sys = CharacterSystem.Create(count);
+                sys->Rest.Enabled = rest;
                 for (int i = 0; i < workers; i++) ctx[i] = CharacterContext.Create(32, i);
                 var rules = BasicRules.Create(inputs);
                 var p = StepParams.Default;
