@@ -225,6 +225,8 @@ namespace Py.Character
             var inflate = bb.Extents * 0.5f;
             var origin = bb.Center;
             var inv = new V3(1f / input.Translation.x, 1f / input.Translation.y, 1f / input.Translation.z);
+            var above = Aabb.RayAbove(origin, inv);
+            var below = Aabb.RayBelow(origin, inv);
             ref var ctx = ref *s.Context;
             ref var cast = ref w.Shapes.Shapes.Ptr[input.Shape];
             bool round = SweepFilter.IsRound(cast.Type);
@@ -234,7 +236,7 @@ namespace Py.Character
             float* q = ctx.CandidateBounds.Ptr;
             for (int k = 0; k * CandidateBlocks.Lanes < n; k++, q += CandidateBlocks.Stride)
             {
-                int mask = CandidateBlocks.RayMask(q, inflate, origin, inv, 1f) & CandidateBlocks.TailMask(n, k);
+                int mask = CandidateBlocks.RayMask(q, inflate, above, below, inv, 1f) & CandidateBlocks.TailMask(n, k);
                 for (int l = 0; mask != 0; l++, mask >>= 1)
                 {
                     if ((mask & 1) == 0) continue;
@@ -257,13 +259,15 @@ namespace Py.Character
             var delta = input.End - input.Start;
             EnsureRegion(ref s, new Aabb(M.Min(input.Start, input.End), M.Max(input.Start, input.End)));
             var inv = new V3(1f / delta.x, 1f / delta.y, 1f / delta.z);
+            var above = Aabb.RayAbove(input.Start, inv);
+            var below = Aabb.RayBelow(input.Start, inv);
             ref var ctx = ref *s.Context;
             int n = ctx.Candidates.Length;
             int* bodies = ctx.Candidates.Ptr;
             float* q = ctx.CandidateBounds.Ptr;
             for (int k = 0; k * CandidateBlocks.Lanes < n; k++, q += CandidateBlocks.Stride)
             {
-                int mask = CandidateBlocks.RayMask(q, default, input.Start, inv, 1f) & CandidateBlocks.TailMask(n, k);
+                int mask = CandidateBlocks.RayMask(q, default, above, below, inv, 1f) & CandidateBlocks.TailMask(n, k);
                 for (int l = 0; mask != 0; l++, mask >>= 1)
                 {
                     if ((mask & 1) == 0) continue;

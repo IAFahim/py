@@ -1,3 +1,7 @@
+#if NET
+using System.Runtime.Intrinsics.X86;
+#endif
+using System.Runtime.CompilerServices;
 namespace Py.Character
 {
     public static unsafe partial class CharacterUpdate
@@ -5,6 +9,7 @@ namespace Py.Character
         public static void UpdateCharacter<R, W>(ref R rules, ref W world, ref CharacterStep s) where R : struct, ICharacterRules where W : struct, ICharacterWorld
         {
             var steps = rules.Steps;
+            PrefetchCharacter(ref s);
             Initialize(ref rules, ref world, ref s, s.Dt);
             ParentMovement(ref rules, ref world, ref s, s.State->WasGroundedBeforeCharacterUpdate);
             ApplyRotationFromParent(ref s);
@@ -18,6 +23,27 @@ namespace Py.Character
             ParentMomentum(ref world, ref s);
             ProcessStatefulHits(ref s);
             RecordDeferred(ref s);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static void PrefetchCharacter(ref CharacterStep s)
+        {
+#if NET
+            if (!Sse.IsSupported) return;
+            ref var sys = ref *s.System;
+            if (sys.StatefulCapacity > 0)
+            {
+                byte* st = (byte*)(sys.Stateful.Ptr + (long)s.Index * sys.StatefulCapacity);
+                Sse.Prefetch0(st);
+                Sse.Prefetch0(st + 64);
+            }
+            int next = s.Index + 1;
+            if (next < sys.StaticRegions.Length)
+            {
+                Sse.Prefetch0(sys.StaticRegions.Ptr + next);
+                Sse.Prefetch0(sys.StaticRegionIds.Ptr + next * CharacterSystem.StaticRegionCapacity);
+            }
+#endif
         }
 
         public static void ApplyExternalAcceleration(ref CharacterStep s)

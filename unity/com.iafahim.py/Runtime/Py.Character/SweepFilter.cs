@@ -34,7 +34,7 @@ namespace Py.Character
             };
         }
 
-        public static bool MayHit(in RoundSegment moving, V3 translation, in RoundSegment target)
+        public static bool MayHit(in RoundSegment moving, in V3 translation, in RoundSegment target)
         {
             var w = target.Center - moving.Center;
             var t = translation;

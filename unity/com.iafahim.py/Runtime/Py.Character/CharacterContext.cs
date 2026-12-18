@@ -1,7 +1,9 @@
 using System;
+using System.Runtime.InteropServices;
 
 namespace Py.Character
 {
+    [StructLayout(LayoutKind.Sequential, Size = 256)]
     public unsafe struct CharacterContext : IDisposable
     {
         public Buf<CharacterHit> Hits;
