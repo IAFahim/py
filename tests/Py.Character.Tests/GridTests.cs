@@ -1,0 +1,122 @@
+using Py;
+using Py.Character;
+using Xunit;
+
+namespace Py.Character.Tests;
+
+public unsafe class GridTests
+{
+    static uint state = 0x9e3779b9u;
+
+    static float Next()
+    {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        return (state >> 8) * (1f / 16777216f);
+    }
+
+    static float Signed(float span) => (Next() * 2f - 1f) * span;
+
+    static void Populate(Rig r, int count)
+    {
+        var filters = new[] { Filter.Default, new Filter(2u, ~0u), new Filter(1u, 1u), new Filter(4u, ~0u, -3) };
+        for (int i = 0; i < count; i++)
+        {
+            float size = i % 37 == 0 ? 20f + Next() * 40f : 0.2f + Next() * 1.5f;
+            int shape = i % 3 == 0 ? r.World.Shapes.AddSphere(default, size * 0.5f) : r.World.Shapes.AddBox(default, new V3(size, size * 0.7f, size * 0.4f) * 0.5f, Q.Identity);
+            var pose = new Pose(Rig.Euler(0f, Next() * 360f, 0f), new V3(Signed(60f), Signed(5f), Signed(60f)));
+            var f = filters[i & 3];
+            if (i % 4 == 1) r.World.AddKinematic(shape, pose, f);
+            else r.World.AddDynamic(shape, pose, 1f, f);
+            if (i % 5 == 0) r.World.AddStatic(shape, new Pose(Q.Identity, pose.pos + new V3(0f, -8f, 0f)), f);
+        }
+        r.World.UpdateBroadphase();
+    }
+
+    static void Reference(ref World w, in Aabb box, in Filter filter, ref Buf<int> list)
+    {
+        var c = new BodyListCollector(list);
+        w.DynamicTree.Overlap(box, ref c);
+        list = c.Bodies;
+        int kept = 0;
+        for (int k = 0; k < list.Length; k++)
+        {
+            int b = list[k];
+            ref var body = ref w.Bodies.Ptr[b];
+            if (!w.Bounds[b].Overlaps(box) || !body.IsAlive || (body.Mode & Modes.NoQuery) != 0 || !Filter.IsEnabled(filter, body.Filter)) continue;
+            list[kept++] = b;
+        }
+        list.Length = kept;
+    }
+
+    static void Sort(ref Buf<int> list)
+    {
+        for (int i = 1; i < list.Length; i++)
+        {
+            int v = list[i], j = i - 1;
+            while (j >= 0 && list[j] > v) { list[j + 1] = list[j]; j--; }
+            list[j + 1] = v;
+        }
+    }
+
+    [Fact]
+    public void GatherFindsExactlyTheMovingBodiesTheTreeFinds()
+    {
+        using var r = new Rig();
+        Populate(r, 900);
+        var grid = DynamicGrid.Create(16);
+        grid.Build(r.World);
+        Assert.True(grid.IsCurrent(r.World));
+        Assert.True(grid.Large.Length > 0);
+        var filters = new[] { Filter.Default, new Filter(1u, 2u), new Filter(8u, 4u), new Filter(4u, ~0u, -3) };
+        var mine = new Buf<int>(64);
+        var expected = new Buf<int>(64);
+        for (int q = 0; q < 2000; q++)
+        {
+            var c = new V3(Signed(70f), Signed(8f), Signed(70f));
+            var e = new V3(0.1f + Next() * 4f, 0.1f + Next() * 4f, 0.1f + Next() * 4f);
+            var box = new Aabb(c - e, c + e);
+            var f = filters[q & 3];
+            mine.Clear();
+            Assert.True(grid.Gather(r.World, box, f, ref mine));
+            Reference(ref r.World, box, f, ref expected);
+            Sort(ref mine);
+            Sort(ref expected);
+            Assert.Equal(expected.Length, mine.Length);
+            for (int k = 0; k < mine.Length; k++) Assert.Equal(expected[k], mine[k]);
+        }
+        mine.Dispose();
+        expected.Dispose();
+        grid.Dispose();
+    }
+
+    [Fact]
+    public void GridGoesStaleWhenTheBroadphaseRuns()
+    {
+        using var r = new Rig();
+        Populate(r, 50);
+        var grid = DynamicGrid.Create(16);
+        Assert.False(grid.IsCurrent(r.World));
+        grid.Build(r.World);
+        Assert.True(grid.IsCurrent(r.World));
+        r.World.UpdateBroadphase();
+        Assert.False(grid.IsCurrent(r.World));
+        grid.Dispose();
+    }
+
+    [Fact]
+    public void FarQueriesFallBackToTheWorld()
+    {
+        using var r = new Rig();
+        Populate(r, 50);
+        var grid = DynamicGrid.Create(16);
+        grid.Build(r.World);
+        var list = new Buf<int>(8);
+        Assert.False(grid.Gather(r.World, new Aabb(new V3(-1e30f, 0f, 0f), new V3(1f, 1f, 1f)), Filter.Default, ref list));
+        Assert.True(grid.Gather(r.World, new Aabb(new V3(5000f, 0f, 5000f), new V3(5001f, 1f, 5001f)), Filter.Default, ref list));
+        Assert.Equal(0, list.Length);
+        list.Dispose();
+        grid.Dispose();
+    }
+}

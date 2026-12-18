@@ -206,6 +206,40 @@ public static unsafe class Scene
     struct QueriesCastRay : IOp { public float Run(int i) { var s = Begin(i); var c = new ClosestCollector<RayHit>(1f); BQ.CastRay(RayFor(ref s), ref c); End(ref s); return c.Hit.Fraction; } }
     struct QueriesCastShape : IOp { public float Run(int i) { var s = Begin(i); var c = new ClosestCollector<CastHit>(1f); BQ.CastShape(CastFor(ref s, i), ref c); End(ref s); return c.Hit.Fraction; } }
     struct QueriesDistance : IOp { public float Run(int i) { var s = Begin(i); var c = new ClosestCollector<DistanceHit>(0.05f); BQ.Distance(DistanceFor(ref s), ref c); End(ref s); return c.Hit.Distance; } }
+    static Aabb GridBox(int i) { var p = Ground[i].Position; return new Aabb(p - new V3(1.5f, 1f, 1.5f), p + new V3(1.5f, 2.5f, 1.5f)); }
+    struct GridCreate : IOp { public float Run(int i) { var g = DynamicGrid.Create(64); int n = g.Ids.Capacity; g.Dispose(); return n; } }
+    struct GridIsCurrent : IOp { public float Run(int i) => Sys->Neighbors.IsCurrent(*W) ? 1f : 0f; }
+    struct GridBuild : IOp { public float Run(int i) { Sys->Neighbors.Build(*W); return Sys->Neighbors.Ids.Length; } }
+    struct GridGather : IOp { public float Run(int i) { overlapBodies.Clear(); Sys->Neighbors.Gather(*W, GridBox(i), Filter.Default, ref overlapBodies); return overlapBodies.Length; } }
+
+    static bool GridMatchesWorld()
+    {
+        var mine = new Buf<int>(256);
+        for (int i = 0; i < N; i++)
+        {
+            var box = GridBox(i);
+            mine.Clear();
+            if (!Sys->Neighbors.Gather(*W, box, Filter.Default, ref mine)) return false;
+            var c = new BodyListCollector(overlapBodies);
+            c.Bodies.Clear();
+            W->DynamicTree.Overlap(box, ref c);
+            overlapBodies = c.Bodies;
+            int expected = 0;
+            for (int k = 0; k < overlapBodies.Length; k++)
+            {
+                int b = overlapBodies[k];
+                if (!W->Bounds[b].Overlaps(box) || !W->Bodies[b].IsAlive || (W->Bodies[b].Mode & Modes.NoQuery) != 0) continue;
+                expected++;
+                bool found = false;
+                for (int j = 0; j < mine.Length; j++) found |= mine[j] == b;
+                if (!found) { mine.Dispose(); return false; }
+            }
+            if (expected != mine.Length) { mine.Dispose(); return false; }
+        }
+        mine.Dispose();
+        return true;
+    }
+
     struct QueriesOverlapAabb : IOp { public float Run(int i) { var p = Ground[i].Position; var c = new BodyListCollector(overlapBodies); BQ.OverlapAabb(new Aabb(p - new V3(1f, 1f, 1f), p + new V3(1f, 2f, 1f)), Filter.Default, ref c); overlapBodies = c.Bodies; return c.Bodies.Length; } }
     struct QueriesBodyComponents : IOp { public float Run(int i) { BQ.BodyComponents(BodyAt(i), out var p, out var v, out var m); return p.pos.x + v.Linear.x + m.InvMass; } }
     struct QueriesIsDynamic : IOp { public float Run(int i) => BQ.IsDynamic(BodyAt(i)) ? 1f : 0f; }
@@ -342,6 +376,12 @@ public static unsafe class Scene
         Measure<QueriesDistance>("WorldBodyQueries.Distance");
         Measure<QueriesBodyDistance>("WorldBodyQueries.BodyDistance");
         Expect("character ops leave every character state unchanged", Digest() == before);
+        Expect("the neighbour grid is current after the tick", Sys->Neighbors.IsCurrent(*W));
+        Expect("the neighbour grid gathers exactly the moving bodies the dynamic tree finds", GridMatchesWorld());
+        Measure<GridCreate>("DynamicGrid.Create+Dispose", 64);
+        Measure<GridIsCurrent>("DynamicGrid.IsCurrent");
+        Measure<GridBuild>("DynamicGrid.Build", 1, 5);
+        Measure<GridGather>("DynamicGrid.Gather");
         Measure<HasVelocityAndMass>("BodyMath.HasVelocityAndMass");
         Measure<IsDynamic>("BodyMath.IsDynamic");
         Measure<BodyComponents>("BodyMath.GetBodyComponents");

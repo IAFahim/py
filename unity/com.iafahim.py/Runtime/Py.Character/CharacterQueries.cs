@@ -113,10 +113,103 @@ namespace Py.Character
             ctx.Region.max = hi;
             ctx.HasRegion = true;
             ctx.RegionGathers++;
+            ref var w = ref *s.World;
+            ref var grid = ref s.System->Neighbors;
+            ctx.Candidates.Clear();
+            if (grid.IsCurrent(w))
+            {
+                GatherStatic(ref s);
+                if (!grid.Gather(w, ctx.Region, s.SelfBody.Filter, ref ctx.Candidates))
+                {
+                    ctx.Candidates.Clear();
+                    WorldGather(ref s);
+                }
+            }
+            else WorldGather(ref s);
+            CandidateBlocks.Pack(ref ctx.Candidates, ref ctx.CandidateBounds, s.World->Bounds.Ptr, s.Self);
+        }
+
+        const float StaticMargin = 0.75f;
+
+        static void GatherStatic(ref CharacterStep s)
+        {
+            ref var ctx = ref *s.Context;
+            ref var w = ref *s.World;
+            ref var sys = ref *s.System;
+            Body* bodies = w.Bodies.Ptr;
+            Aabb* bounds = w.Bounds.Ptr;
+            var region = ctx.Region;
+            var filter = s.SelfBody.Filter;
+            if (sys.StaticKey != w.StaticTreeStamp || sys.StaticSource != bounds)
+            {
+                var st = new StaticCollector { Bodies = bodies, Bounds = bounds, Box = region, Filter = filter, Found = ctx.Candidates };
+                w.StaticTree.OverlapPruned(region, ref st);
+                ctx.Candidates = st.Found;
+                return;
+            }
+            ref var e = ref sys.StaticRegions.Ptr[s.Index];
+            int* ids = sys.StaticRegionIds.Ptr + s.Index * CharacterSystem.StaticRegionCapacity;
+            if (e.Epoch != sys.StaticEpoch || !Contains(e.Box, region))
+            {
+                var fat = new Aabb(region.min - new V3(StaticMargin), region.max + new V3(StaticMargin));
+                var near = new NearCollector { Bounds = bounds, Box = fat, Ids = ids, Count = 0 };
+                w.StaticTree.OverlapPruned(fat, ref near);
+                if (near.Count > CharacterSystem.StaticRegionCapacity)
+                {
+                    e.Epoch = 0;
+                    var st = new StaticCollector { Bodies = bodies, Bounds = bounds, Box = region, Filter = filter, Found = ctx.Candidates };
+                    w.StaticTree.OverlapPruned(region, ref st);
+                    ctx.Candidates = st.Found;
+                    return;
+                }
+                e.Box = fat;
+                e.Count = near.Count;
+                e.Epoch = sys.StaticEpoch;
+            }
+            for (int k = 0, c = e.Count; k < c; k++)
+            {
+                int id = ids[k];
+                if (DynamicGrid.Accept(bodies, bounds, id, region, filter)) ctx.Candidates.Add(id);
+            }
+        }
+
+        struct NearCollector : IBodyCollector
+        {
+            public Aabb* Bounds;
+            public Aabb Box;
+            public int* Ids;
+            public int Count;
+
+            public bool Add(int body)
+            {
+                if (!Bounds[body].Overlaps(Box)) return true;
+                if (Count < CharacterSystem.StaticRegionCapacity) Ids[Count] = body;
+                Count++;
+                return true;
+            }
+        }
+
+        static void WorldGather(ref CharacterStep s)
+        {
+            ref var ctx = ref *s.Context;
             var c = new BodyListCollector(ctx.Candidates);
             s.World->OverlapAabb(ctx.Region, s.SelfBody.Filter, ref c);
             ctx.Candidates = c.Bodies;
-            CandidateBlocks.Pack(ref ctx.Candidates, ref ctx.CandidateBounds, s.World->Bounds.Ptr, s.Self);
+        }
+
+        struct StaticCollector : IBodyCollector
+        {
+            public Body* Bodies;
+            public Aabb* Bounds;
+            public Aabb Box;
+            public Filter Filter;
+            public Buf<int> Found;
+
+            public bool Add(int body)
+            {
+                if (DynamicGrid.Accept(Bodies, Bounds, body, Box, Filter)) Found.Add(body);
+                return true;
+            }
         }
 
         static bool Contains(in Aabb outer, in Aabb inner) =>

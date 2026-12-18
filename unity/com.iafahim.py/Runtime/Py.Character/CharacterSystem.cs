@@ -14,6 +14,13 @@ namespace Py.Character
         public Buf<TrackedTransform> Platforms;
         public Buf<DeferredRange> DeferredRanges;
         public int StatefulCapacity;
+        public DynamicGrid Neighbors;
+        public Buf<StaticRegion> StaticRegions;
+        public Buf<int> StaticRegionIds;
+        public int StaticEpoch;
+        public ulong StaticKey;
+        public Aabb* StaticSource;
+        public const int StaticRegionCapacity = 8;
         Buf<int> characterOfBody;
         Buf<int> platformOfBody;
 
@@ -32,6 +39,10 @@ namespace Py.Character
             s.StatefulCapacity = statefulCapacity;
             s.characterOfBody = new Buf<int>(capacity);
             s.platformOfBody = new Buf<int>(capacity);
+            s.Neighbors = DynamicGrid.Create(capacity);
+            s.StaticRegions = new Buf<StaticRegion>(capacity);
+            s.StaticRegionIds = new Buf<int>(M.Max(1, capacity * StaticRegionCapacity));
+            s.StaticEpoch = 1;
             return s;
         }
 
@@ -54,6 +65,8 @@ namespace Py.Character
             StatefulCounts.Add(0);
             DeferredRanges.Add(default);
             for (int k = 0; k < StatefulCapacity; k++) Stateful.Add(default);
+            StaticRegions.Add(default);
+            StaticRegionIds.Resize(StaticRegions.Length * StaticRegionCapacity);
             characterOfBody.Ptr[body] = i;
             return i;
         }
@@ -72,6 +85,9 @@ namespace Py.Character
                 DeferredRanges.Ptr[index] = DeferredRanges.Ptr[last];
                 for (int k = 0; k < StatefulCapacity; k++)
                     Stateful.Ptr[index * StatefulCapacity + k] = Stateful.Ptr[last * StatefulCapacity + k];
+                StaticRegions.Ptr[index] = StaticRegions.Ptr[last];
+                for (int k = 0; k < StaticRegionCapacity; k++)
+                    StaticRegionIds.Ptr[index * StaticRegionCapacity + k] = StaticRegionIds.Ptr[last * StaticRegionCapacity + k];
                 characterOfBody.Ptr[Bodies.Ptr[index]] = index;
             }
             States.Length = last;
@@ -81,6 +97,8 @@ namespace Py.Character
             StatefulCounts.Length = last;
             DeferredRanges.Length = last;
             Stateful.Length = last * StatefulCapacity;
+            StaticRegions.Length = last;
+            StaticRegionIds.Length = last * StaticRegionCapacity;
         }
 
         public void EnsureMaps(in World world)
@@ -88,6 +106,13 @@ namespace Py.Character
             int n = world.Bodies.Length;
             while (characterOfBody.Length < n) characterOfBody.Add(CharacterConstants.None);
             while (platformOfBody.Length < n) platformOfBody.Add(CharacterConstants.None);
+            if (world.BroadphaseStamp != 0 && !Neighbors.IsCurrent(world)) Neighbors.Build(world);
+            if (StaticKey != world.StaticTreeStamp || StaticSource != world.Bounds.Ptr)
+            {
+                StaticKey = world.StaticTreeStamp;
+                StaticSource = world.Bounds.Ptr;
+                StaticEpoch++;
+            }
         }
 
         public readonly int CharacterOf(int body) => (uint)body < (uint)characterOfBody.Length ? characterOfBody.Ptr[body] : CharacterConstants.None;
@@ -283,6 +308,10 @@ namespace Py.Character
             Stateful.CopyFrom(snapshot.Stateful);
             StatefulCounts.CopyFrom(snapshot.StatefulCounts);
             Platforms.CopyFrom(snapshot.Platforms);
+            StaticRegions.Resize(States.Length);
+            StaticRegions.AsSpan().Clear();
+            StaticRegionIds.Resize(States.Length * StaticRegionCapacity);
+            StaticEpoch++;
         }
 
         public void Dispose()
@@ -298,6 +327,9 @@ namespace Py.Character
             characterOfBody.Dispose();
             platformOfBody.Dispose();
             DeferredRanges.Dispose();
+            Neighbors.Dispose();
+            StaticRegions.Dispose();
+            StaticRegionIds.Dispose();
         }
     }
 
