@@ -286,6 +286,16 @@ namespace Py
             }
             var ls = pose.InverseApply(start);
             var ld = pose.InverseRotate(delta);
+            if (s.Type == ShapeType.Heightfield && s.Radius == 0f)
+            {
+                var rt = new RayTriangles { Start = ls, Delta = ld, Best = maxFraction };
+                float max = maxFraction;
+                ShapeTraverse.HeightfieldDown(store, s, ls, ld, default, ref max, ref rt);
+                fraction = rt.Best;
+                normal = pose.Rotate(rt.Normal);
+                subKey = rt.SubKey;
+                return rt.Hit;
+            }
             RayLeafVisitor v;
             v.Store = store;
             v.Start = ls;
@@ -300,6 +310,89 @@ namespace Py
             normal = pose.Rotate(v.Normal);
             subKey = v.SubKey;
             return v.Hit;
+        }
+
+        struct RayTriangles : ITriangleSink
+        {
+            public V3 Start;
+            public V3 Delta;
+            public float Best;
+            public V3 Normal;
+            public int SubKey;
+            public bool Hit;
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public bool Triangle(V3 a, V3 b, V3 c, int key, ref float maxFraction)
+            {
+                if (RayTriangle(Start, Delta, a, b, c, maxFraction, out float f, out var n))
+                {
+                    if (!Hit || f < Best || (f == Best && key < SubKey))
+                    {
+                        Best = f;
+                        Normal = n;
+                        SubKey = key;
+                        Hit = true;
+                        maxFraction = f;
+                    }
+                }
+                return true;
+            }
+        }
+
+        struct SphereTriangles : ITriangleSink
+        {
+            public V3 Center;
+            public float Radius;
+            public V3 Translation;
+            public float TriangleRadius;
+            public float Best;
+            public V3 Position;
+            public V3 Normal;
+            public int SubKey;
+            public bool Hit;
+
+            public bool Triangle(V3 a, V3 b, V3 c, int key, ref float maxFraction)
+            {
+                if (CastSphereTriangle(Center, Radius, Translation, a, b, c, TriangleRadius, maxFraction, out float f, out var p, out var n) && (!Hit || f < Best || (f == Best && key < SubKey)))
+                {
+                    Best = f;
+                    Position = p;
+                    Normal = n;
+                    SubKey = key;
+                    Hit = true;
+                    maxFraction = f;
+                }
+                return true;
+            }
+        }
+
+        public static bool CastSphereTriangle(V3 center, float radius, V3 translation, V3 a, V3 b, V3 c, float triangleRadius, float maxFraction, out float fraction, out V3 position, out V3 normal)
+        {
+            fraction = 0f;
+            position = default;
+            normal = default;
+            float t = 0f;
+            var p = center;
+            for (int it = 0; it < MaxCastIterations; it++)
+            {
+                if (!Gjk.SphereTriangle(p, radius, a, b, c, triangleRadius, out var d)) return CastConvex(Convex.Point(center, radius), translation, Convex.Triangle(a, b, c, triangleRadius), maxFraction, out fraction, out position, out normal);
+                float safe = d.Distance;
+                if (safe <= CastTolerance)
+                {
+                    if (it == 0 && d.Distance < 0f && M.Dot(translation, d.Normal) > 0f && d.Distance > -CastTolerance) return false;
+                    fraction = t;
+                    position = d.PointB;
+                    normal = d.Normal;
+                    return true;
+                }
+                float closing = -M.Dot(translation, d.Normal);
+                if (closing <= 1e-12f) return false;
+                float dt = (safe - CastTolerance * 0.5f) / closing;
+                t += dt;
+                if (t > maxFraction) return false;
+                p += translation * dt;
+            }
+            return false;
         }
 
         [SkipLocalsInit]
@@ -368,6 +461,17 @@ namespace Py
             var bb = cs.LocalBounds;
             var relBounds = Aabb.Transform(rel, bb);
             var inflate = relBounds.Extents * 0.5f;
+            if (ts.Type == ShapeType.Heightfield && localMoving.Type == ShapeType.Sphere)
+            {
+                var st = new SphereTriangles { Center = localMoving.P0, Radius = localMoving.Radius, Translation = lt, TriangleRadius = ts.Radius, Best = maxFraction };
+                float max = maxFraction;
+                ShapeTraverse.HeightfieldSweep(store, ts, relBounds.Center, lt, inflate, ref max, ref st);
+                fraction = st.Best;
+                position = targetPose.Apply(st.Position);
+                normal = targetPose.Rotate(st.Normal);
+                subKey = st.SubKey;
+                return st.Hit;
+            }
             CastLeafVisitor v;
             v.Store = store;
             v.Moving = localMoving;
