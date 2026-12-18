@@ -89,3 +89,57 @@ At 4 workers about a quarter of the samples are the barrier's spin (`Thread.Spin
 - Pair finding queries both trees per body (`Bvh.Overlap` 9 %, `Pairs` 5 %) and visits every dynamic pair twice; a tree-against-tree self traversal would halve it.
 - Serial parts at 4 workers: colouring, the key sort, `StoreWarm`, sleep islands, events, gathering, tree refit and rebuild. They and the per-colour barriers cap 10,000 boxes at about 2.7x on 4 cores.
 - No hardware counter data (see Method).
+
+# Query pass (`core/queries`)
+
+## Method
+
+- Same shared VM as above (Xeon 2.10 GHz, 4 cores, AVX-512, .NET 10). Other agents built and tested during every run (load average 2 to 8), so one-thread numbers move by about 5 % and 4-thread numbers by up to 2x. Main and branch were run alternately, twice each, in one session (main at 85f1ba6 built in a separate worktree).
+- Scenarios: `dotnet run -c Release --project benchmarks/Py.Bench` (random and coherent rays, capsule distance and cast against a 1M-triangle mesh), `-- rays w=4` (262,144 random rays through `World.CastRays`), `-- agents n=1000000 w=4 frames=5` (the crowd golden's kernel). Every scenario verifies its output first; the agents run also checks the crowd digest `D1285CE0266B696C` on 1 and 4 threads.
+- Profiles: `perf record -k 1 -F 2000 -g` with `DOTNET_PerfMapEnabled=1`, `perf inject -j`, then `perf annotate` on the JIT code. Hardware counters are still not supported in this VM.
+
+## Results
+
+| Work | main | branch |
+|---|---|---|
+| `World.CastRay`, random ray vs 1M-triangle mesh | 1,206 to 1,234 ns | 813 to 821 ns (1.22M/s) |
+| `Narrow.RayShape` vs the same mesh | 1,130 to 1,166 ns | 767 to 772 ns |
+| `World.CastRay`, coherent 16 m patch | 568 to 582 ns | 277 to 281 ns |
+| `World.CastRays`, 262,144 random rays, 1 thread | 1,531 to 1,558 ns per ray | 751 ns (1.33M/s) |
+| `World.CastRays`, 4 threads | 1.42M to 1.65M rays/s | 2.42M to 2.69M rays/s |
+| Capsule distance vs mesh | 4,564 to 4,567 ns | 3,596 to 3,687 ns |
+| Capsule cast vs mesh | 7,050 to 7,158 ns | 6,395 to 6,689 ns |
+| 2048² heightfield ray | 66.3 µs | 53.1 to 54.0 µs |
+| 1M agents, 1 thread | 1,585 to 1,591 ms per tick | 576 to 585 ms |
+| 1M agents, 4 threads | 410 to 642 ms (405 on `core/proof`) | 151 ms quietest, 237 to 300 ms under load |
+| Characters, 10,000, 1 worker | 29.4, 27.9 ms per frame | 24.8, 24.9 ms |
+| Boxes, 10,000 settled, 1 worker | 54.6, 55.5 ms | 51.9, 51.2 ms |
+
+All rows 0 B warm allocation. Every golden digest (pile, crowd, town, cars) is unchanged on 1 and 4 workers.
+
+### Step by step (one thread, taken as each change landed, so the load differs between rows)
+
+| Change | agents ns | `CastRay` ns | `CastRays` ns |
+|---|---|---|---|
+| main | 1,598 | 1,197 | 1,807 |
+| Branchless `M.Min`, `M.Max` (`minss`, `maxss`) | 1,005 | 1,100 | |
+| 4-wide SoA nodes for world, mesh and compound trees | 758 | 907 | 1,424 |
+| `[SkipLocalsInit]` on the query path | 704 | 894 | 1,326 |
+| Interleaved mesh traversal in `CastRays` | about 720 | | 797 |
+| Sweep vectors by reference, visitors built in place | 579 | 813 | 751 |
+
+## What the profiles showed
+
+- The ray-box slab test and `Aabb` unions were branchy: `M.Min`/`M.Max` compiled to compare-and-jump, and random rays mispredicted them. `Sse.MinScalar`/`MaxScalar` return exactly `a < b ? a : b` and `a > b ? a : b` (NaN and signed zero included, tested over specials and random bit patterns), so the change is bit-identical and the scalar fallback stays.
+- The binary trees cost 24.5 node tests per agent query, each a likely cache miss on a 32-byte node. Collapsing the SAH tree into 4-wide nodes (largest-area child expanded first, children contiguous, 128-byte nodes) cut that to 9.9 pops per agent query. Rays push children near-first only inside shape trees; the world trees push children in the binary tree's left-to-right order and re-check each entry's distance at pop, so the leaves come out in the old order and the order-dependent results (`AllCollector`, first-hit collectors, tie-breaks) do not change.
+- `CastVisitor.Visit` zeroed about 1 KB of stack per call (locals for the inlined `Narrow.CastShape`); `[SkipLocalsInit]` removed it.
+- Passing three `V3` by value to `ShapeTraverse.Sweep` made the JIT build each vector with 4-byte stores and reload it with an 8-byte load for the register pair: a failed store forward on each of three instructions that held about 19 % of the visitor's samples. Passing them by `in` removed the reloads. Visitors built with an object initializer went through a stack temporary and a second 192-byte copy whose load also missed store forwarding; they are now built field by field.
+- Mesh rays are bound by DRAM latency (538k nodes). `CastRays` defers each ray's mesh bodies, then runs up to 16 rays' traversals round robin, prefetching the next node or the next leaf's vertices before switching, so misses overlap. The closest hit and its tie rule (smallest fraction, then lowest body) do not depend on visit order, and a test compares every batched result with single-ray brute force bit for bit.
+
+## Tried and reverted
+
+- World-sized statics (the heightfield and the walls) in a separate list tested before the tree: 768 against 758 ns per agent with the wide tree, inside the noise, and it changed the order in which `AllCollector` sees bodies, which moved the `town` golden at tick 38. Reverted.
+
+## Remaining (1M agents, one thread)
+
+33 % `Bvh.Sweep`, 23 % `HeightfieldSweep`, 22 % the cast and ray visitors, 7 % `World.CastShape`, 2 % each `CastRays` and `Convex.FromShape`. The vertical ground ray tests two heightfield triangles through the generic leaf visitor; a closed form that matches the triangle path bit for bit would remove most of that 15 %. The tree walk is now about 9 ns per node pop and limited by misses on the posts' part of the tree.
