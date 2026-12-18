@@ -174,6 +174,85 @@ namespace Py.Vehicles.Tests
         }
 
         [Fact]
+        public void StoringMotionsInRangesThenWakingMatchesTheSerialStore()
+        {
+            const int count = 6;
+            using WorldFleet fleet = new WorldFleet(count, spacing: 8f);
+            fleet.UseWorldStep = true;
+            fleet.World.SolverIterations = 2;
+            fleet.Specs[5].Disabled = 1;
+            Motion[] serial = new Motion[count];
+            int kept = 0;
+            int woken = 0;
+            int skipped = 0;
+            for (int frame = 0; frame < 400; frame++)
+            {
+                float throttle = frame >= 300 ? 0.6f : 0f;
+                fleet.Inputs[1].Throttle = throttle;
+                fleet.Inputs[3].Throttle = frame < 30 ? 0.4f : 0f;
+                fleet.World.UpdateBroadphase();
+                VehicleWorld.Step(in fleet.World, fleet.BodyIds, fleet.Chassis, fleet.Specs, fleet.States, fleet.Inputs, fleet.Wheels, fleet.WheelSpecs, fleet.Contacts, fleet.Telemetry, fleet.Table, Dt, 0, count);
+                Motion[] before = new Motion[count];
+                for (int v = 0; v < count; v++)
+                {
+                    before[v] = fleet.Motion(v);
+                }
+
+                fleet.World.Pushes.Clear();
+                VehicleWorld.Store(ref fleet.World, fleet.BodyIds, fleet.Chassis, fleet.Specs, fleet.Telemetry, 0, count);
+                Push[] pushes = new Push[fleet.World.Pushes.Length];
+                for (int i = 0; i < pushes.Length; i++)
+                {
+                    pushes[i] = fleet.World.Pushes[i];
+                }
+
+                for (int v = 0; v < count; v++)
+                {
+                    serial[v] = fleet.Motion(v);
+                    fleet.Motion(v) = before[v];
+                }
+
+                fleet.World.Pushes.Clear();
+                VehicleWorld.StoreMotions(in fleet.World, fleet.BodyIds, fleet.Chassis, fleet.Telemetry, 3, count);
+                VehicleWorld.StoreMotions(in fleet.World, fleet.BodyIds, fleet.Chassis, fleet.Telemetry, 0, 3);
+                VehicleWorld.Wake(ref fleet.World, fleet.BodyIds, fleet.Telemetry);
+                Assert.Equal(pushes.Length, fleet.World.Pushes.Length);
+                for (int i = 0; i < pushes.Length; i++)
+                {
+                    Assert.Equal(pushes[i].Body, fleet.World.Pushes[i].Body);
+                    Assert.Equal(pushes[i].Impulse, fleet.World.Pushes[i].Impulse);
+                }
+
+                for (int v = 0; v < count; v++)
+                {
+                    Same(serial[v].Linear, fleet.Motion(v).Linear);
+                    Same(serial[v].Angular, fleet.Motion(v).Angular);
+                    VehicleStore store = fleet.Telemetry[v].Store;
+                    kept += store == VehicleStore.Skip && v != 5 ? 1 : 0;
+                    woken += store == VehicleStore.WriteAndWake ? 1 : 0;
+                    skipped += store == VehicleStore.Skip && v == 5 ? 1 : 0;
+                }
+
+                Assert.Equal(VehicleStore.Skip, fleet.Telemetry[5].Store);
+                VehicleWorld.ApplyReactions(ref fleet.World, fleet.Specs, fleet.Telemetry, fleet.Contacts);
+                fleet.World.FixedDelta = Dt;
+                fleet.World.Step();
+            }
+
+            Assert.True(kept > 0);
+            Assert.True(woken > 0);
+            Assert.Equal(400, skipped);
+            Assert.False(fleet.World.IsSleeping(fleet.BodyIds[1]));
+        }
+
+        static void Same(V3 expected, V3 actual)
+        {
+            Assert.Equal(BitConverter.SingleToInt32Bits(expected.x), BitConverter.SingleToInt32Bits(actual.x));
+            Assert.Equal(BitConverter.SingleToInt32Bits(expected.y), BitConverter.SingleToInt32Bits(actual.y));
+            Assert.Equal(BitConverter.SingleToInt32Bits(expected.z), BitConverter.SingleToInt32Bits(actual.z));
+        }
+
+        [Fact]
         public void ACarRidesAKinematicPlatform()
         {
             using WorldFleet fleet = new WorldFleet(1, addGround: false);

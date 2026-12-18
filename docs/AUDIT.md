@@ -16,8 +16,8 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | Py | 41 | 312 | 199 | 34 | 312 | 0 | 231 | 0 | 80 | 1 | 110 |
 | Py.Character | 25 | 180 | 88 | 24 | 180 | 0 | 74 | 0 | 106 | 0 | 37 |
-| Py.Vehicles | 15 | 53 | 38 | 9 | 53 | 0 | 53 | 0 | 0 | 0 | 6 |
-| all | 81 | 545 | 325 | 67 | 545 | 0 | 358 | 0 | 186 | 1 | 153 |
+| Py.Vehicles | 15 | 55 | 40 | 9 | 55 | 0 | 54 | 0 | 0 | 1 | 6 |
+| all | 81 | 547 | 327 | 67 | 547 | 0 | 359 | 0 | 186 | 2 | 153 |
 
 ## Py
 
@@ -79,7 +79,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `Buf.Resize(int)` | instance | Py.Micro: MemoryBench.BufResize; Py.Micro: ShapeBuildBench.AddSphere; +7 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `Buf.AddRange(T*, int)` | instance | Py.Micro: MemoryBench.BufAddRange; Py.Micro: MemoryBench.BufRemoveAtSwapBack | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
 | `Buf.Add(in T)` | instance | Py.Micro: MemoryBench.BufAdd; Py.Character.Bench: HitDynamics.Run; +7 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
-| `Buf.Clear()` | instance | Py.Micro: MemoryBench.BufAdd; Py.Micro: MemoryBench.BufAddRange; +78 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
+| `Buf.Clear()` | instance | Py.Micro: MemoryBench.BufAdd; Py.Micro: MemoryBench.BufAddRange; +80 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `Buf.RemoveAtSwapBack(int)` | instance | Py.Micro: MemoryBench.BufRemoveAtSwapBack | measured | no |
 | `Buf.CopyFrom(in Buf<T>)` | instance | Py.Micro: MemoryBench.BufCopyFrom | measured | no |
 | `Buf.Dispose()` | wrapper -> PyMemory.Free | Py.Micro: MemoryBench.BufGrowAndDispose | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
@@ -529,7 +529,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `World.Remove(int)` | instance | Py.Micro: WorldEditBench.AddDynamicRemove; Py.Micro: WorldEditBench.AddKinematicRemove; +2 more | measured | via Wide.OverlapMask |
 | `World.SetStaticPose(int, Pose)` | instance | Py.Micro: WorldEditBench.SetStaticPose | measured | via Wide.OverlapMask |
 | `World.SetMass(int, float)` | instance | Py.Micro: WorldEditBench.SetMass | measured | no |
-| `World.AddPush(in Push)` | instance | Py.Micro: WorldEditBench.AddPush | yes: Py.Vehicles.Tests: AllocationTests.AWarmWorldFrameAllocatesNothing via VehicleWorld.Store | no |
+| `World.AddPush(in Push)` | instance | Py.Micro: WorldEditBench.AddPush | yes: Py.Vehicles.Tests: AllocationTests.AWarmWorldFrameAllocatesNothing via VehicleWorld.Wake | no |
 | `World.AddSpan(in ModeSpan)` | instance | Py.Micro: WorldEditBench.AddPruneSpan | measured | no |
 | `World.MarkSpansDirty()` | instance | Py.Micro: SpanBench.ApplySpansWalk | measured | no |
 | `World.ApplySpans(long)` | wrapper -> WorldKernels.ApplySpans | Py.Micro: SpanBench.ApplySpansUnchanged; Py.Micro: SpanBench.ApplySpansWalk | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing | no |
@@ -999,7 +999,9 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `VehicleWorld.IsSolid(CollisionResponse)` | kernel | Py.Vehicles.Bench: SolidOp.Run | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing | no |
 | `VehicleWorld.PointVelocity(in World, int, V3)` | kernel | Py.Vehicles.Bench: WorldVelocityOp.Run | yes: Py.Vehicles.Tests: AllocationTests.AWarmWorldFrameAllocatesNothing | no |
 | `VehicleWorld.Load(in World, ReadOnlySpan<int>, Span<VehicleBody>, int, int)` | kernel | Py.Vehicles.Bench: WorldLoadOp.Run | yes: Py.Vehicles.Tests: AllocationTests.AWarmWorldFrameAllocatesNothing via VehicleWorld.Step | no |
-| `VehicleWorld.Store(ref World, ReadOnlySpan<int>, ReadOnlySpan<VehicleBody>, ReadOnlySpan<VehicleSpec>, ReadOnlySpan<VehicleTelemetry>, int, int)` | kernel | Py.Vehicles.Bench: Program.MeasureWorld | yes: Py.Vehicles.Tests: AllocationTests.AWarmWorldFrameAllocatesNothing | no |
+| `VehicleWorld.Store(ref World, ReadOnlySpan<int>, ReadOnlySpan<VehicleBody>, ReadOnlySpan<VehicleSpec>, ReadOnlySpan<VehicleTelemetry>, int, int)` | kernel | Py.Vehicles.Bench: WorldStoreOp.Run | unknown | no |
+| `VehicleWorld.StoreMotions(in World, ReadOnlySpan<int>, ReadOnlySpan<VehicleBody>, ReadOnlySpan<VehicleTelemetry>, int, int)` | kernel | Py.Vehicles.Bench: StoreMotionsOp.Run; Py.Vehicles.Bench: Program.MeasureWorld | yes: Py.Vehicles.Tests: AllocationTests.AWarmWorldFrameAllocatesNothing | no |
+| `VehicleWorld.Wake(ref World, ReadOnlySpan<int>, ReadOnlySpan<VehicleTelemetry>)` | kernel | Py.Vehicles.Bench: WakeOp.Run; Py.Vehicles.Bench: Program.MeasureWorld | yes: Py.Vehicles.Tests: AllocationTests.AWarmWorldFrameAllocatesNothing | no |
 | `VehicleWorld.Step(in World, ReadOnlySpan<int>, Span<VehicleBody>, ReadOnlySpan<VehicleSpec>, Span<VehicleState>, ReadOnlySpan<VehicleInput>, Span<WheelState>, ReadOnlySpan<WheelSpec>, Span<WheelContact>, Span<VehicleTelemetry>, ReadOnlySpan<float>, float, int, int)` | kernel | Py.Vehicles.Bench: WorldStepOp.Run | yes: Py.Vehicles.Tests: AllocationTests.AWarmWorldFrameAllocatesNothing | via VehicleSimulation.SolveLanes |
 | `VehicleWorld.Step(in World, ReadOnlySpan<int>, Span<VehicleBody>, ReadOnlySpan<VehicleSpec>, Span<VehicleState>, ReadOnlySpan<VehicleInput>, Span<WheelState>, ReadOnlySpan<WheelSpec>, Span<WheelContact>, Span<VehicleTelemetry>, ReadOnlySpan<float>, ReadOnlySpan<float>, float, int, int)` | kernel | Py.Vehicles.Bench: Program.MeasureWorld | yes: Py.Vehicles.Tests: AllocationTests.AWarmWorldFrameAllocatesNothing via VehicleWorld.Step | via VehicleSimulation.SolveLanes |
 | `VehicleWorld.ApplyReactions(ref World, ReadOnlySpan<VehicleSpec>, ReadOnlySpan<VehicleTelemetry>, ReadOnlySpan<WheelContact>)` | kernel | Py.Vehicles.Bench: ReactionsSkipOp.Run; Py.Vehicles.Bench: Program.MeasureWorld | yes: Py.Vehicles.Tests: AllocationTests.AWarmWorldFrameAllocatesNothing | no |

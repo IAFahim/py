@@ -21,6 +21,7 @@ namespace Py.Vehicles.Testing
         public readonly VehicleTelemetry[] Telemetry;
         public readonly float[] Table;
         public float[] SurfaceGrip = Array.Empty<float>();
+        public const int ParallelStoreMin = 8192;
         public bool UseWorldStep;
 
         public WorldFleet(int count, bool shapeWheels = false, bool cylinderWheels = false, float spacing = 6f, float height = 0.75f, bool addGround = true, bool wheelsHitGroundOnly = false)
@@ -87,7 +88,12 @@ namespace Py.Vehicles.Testing
                 VehicleWorld.Step(in World, BodyIds, Chassis, Specs, States, Inputs, Wheels, WheelSpecs, Contacts, Telemetry, Table, SurfaceGrip, deltaTime, 0, Count);
             }
 
-            VehicleWorld.Store(ref World, BodyIds, Chassis, Specs, Telemetry, 0, Count);
+            if (!parallel || Count < ParallelStoreMin)
+            {
+                VehicleWorld.StoreMotions(in World, BodyIds, Chassis, Telemetry, 0, Count);
+            }
+
+            VehicleWorld.Wake(ref World, BodyIds, Telemetry);
             VehicleWorld.ApplyReactions(ref World, Specs, Telemetry, Contacts);
             if (UseWorldStep)
             {
@@ -113,6 +119,20 @@ namespace Py.Vehicles.Testing
                 if (start < end)
                 {
                     VehicleWorld.Step(in world, BodyIds, Chassis, Specs, States, Inputs, Wheels, WheelSpecs, Contacts, Telemetry, Table, grip, deltaTime, start, end);
+                }
+            });
+            if (Count < ParallelStoreMin)
+            {
+                return;
+            }
+
+            System.Threading.Tasks.Parallel.For(0, chunks, c =>
+            {
+                int start = c * size;
+                int end = Math.Min(Count, start + size);
+                if (start < end)
+                {
+                    VehicleWorld.StoreMotions(in world, BodyIds, Chassis, Telemetry, start, end);
                 }
             });
         }
