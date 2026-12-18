@@ -1,5 +1,9 @@
 using System;
 using System.Runtime.CompilerServices;
+#if NET
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
+#endif
 
 namespace Py
 {
@@ -45,16 +49,22 @@ namespace Py
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static V3 Min(V3 a, V3 b) => new V3(a.x < b.x ? a.x : b.x, a.y < b.y ? a.y : b.y, a.z < b.z ? a.z : b.z);
+        public static V3 Min(V3 a, V3 b) => new V3(Min(a.x, b.x), Min(a.y, b.y), Min(a.z, b.z));
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static V3 Max(V3 a, V3 b) => new V3(a.x > b.x ? a.x : b.x, a.y > b.y ? a.y : b.y, a.z > b.z ? a.z : b.z);
+        public static V3 Max(V3 a, V3 b) => new V3(Max(a.x, b.x), Max(a.y, b.y), Max(a.z, b.z));
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static V3 Abs(V3 a) => new V3(MathF.Abs(a.x), MathF.Abs(a.y), MathF.Abs(a.z));
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static float Min(float a, float b) => a < b ? a : b;
+        public static float Min(float a, float b)
+        {
+#if NET
+            if (Sse.IsSupported) return Sse.MinScalar(Vector128.CreateScalarUnsafe(a), Vector128.CreateScalarUnsafe(b)).ToScalar();
+#endif
+            return a < b ? a : b;
+        }
 
         public static int TrailingZeros(ulong v)
         {
@@ -77,7 +87,13 @@ namespace Py
 #endif
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static float Max(float a, float b) => a > b ? a : b;
+        public static float Max(float a, float b)
+        {
+#if NET
+            if (Sse.IsSupported) return Sse.MaxScalar(Vector128.CreateScalarUnsafe(a), Vector128.CreateScalarUnsafe(b)).ToScalar();
+#endif
+            return a > b ? a : b;
+        }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static int Min(int a, int b) => a < b ? a : b;
