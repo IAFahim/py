@@ -60,6 +60,7 @@ namespace Py
             bool moved = !dyn.Fresh || dyn.FreshTick != Tick || builtDynamicVersion != dynamicVersion;
             for (int k = 0; k < s->Workers; k++) moved |= s->Scratch[k].Moved;
             if (moved) FinishBroadphase();
+            else RefreshLayers();
         }
 
         void ParallelBroadphase()

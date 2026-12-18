@@ -463,6 +463,58 @@ namespace Py.Micro
     }
 
     [MemoryDiagnoser]
+    public unsafe class LayeredRayBench
+    {
+        const int Rays = 1024;
+        World w;
+        RayCastInput* inputs;
+        RayCastHit* hits;
+
+        [Params(false, true)]
+        public bool Layered;
+
+        [GlobalSetup]
+        public void Setup()
+        {
+            w = Scenes.Pile(4096, false);
+            for (int i = 1; i < w.BodyCount; i++)
+            {
+                var f = new Filter(i % 8 == 0 ? 4u : 2u, 0xffffffffu);
+                w.BodyRef(i).Filter = f;
+                w.BodyRef(i).BaseFilter = f;
+            }
+            w.DynamicTree.Layered = Layered;
+            for (int i = 0; i < 60; i++) w.Step();
+            inputs = (RayCastInput*)NativeMemory.AlignedAlloc((nuint)(Rays * sizeof(RayCastInput)), 64);
+            hits = (RayCastHit*)NativeMemory.AlignedAlloc((nuint)(Rays * sizeof(RayCastHit)), 64);
+            ulong s = 0x2545F4914F6CDD1Dul;
+            for (int i = 0; i < Rays; i++)
+            {
+                s ^= s << 13;
+                s ^= s >> 7;
+                s ^= s << 17;
+                float x = ((s >> 40) * (1f / 16777216f) - 0.5f) * 80f;
+                float z = (((s >> 16) & 0xffffff) * (1f / 16777216f) - 0.5f) * 80f;
+                inputs[i] = new RayCastInput { Origin = new V3(x, 20f, z), Direction = new V3(0f, -1f, 0f), MaxDistance = 40f, Filter = new Filter(1u, 5u), IgnoreBody = -1 };
+            }
+        }
+
+        [GlobalCleanup]
+        public void Cleanup()
+        {
+            w.Dispose();
+            NativeMemory.AlignedFree(inputs);
+            NativeMemory.AlignedFree(hits);
+        }
+
+        [Benchmark(OperationsPerInvoke = Rays)]
+        public void CastRays() => w.CastRays(inputs, hits, 0, Rays);
+
+        [Benchmark]
+        public void RefreshLayers() => w.RefreshLayers();
+    }
+
+    [MemoryDiagnoser]
     public unsafe class NarrowBench
     {
         ShapeStore store;

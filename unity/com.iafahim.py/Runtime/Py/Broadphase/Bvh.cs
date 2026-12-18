@@ -27,6 +27,9 @@ namespace Py
         Buf<byte> bins;
         Buf<int> wideSource;
         public bool Indexed;
+        public bool Layered;
+        Buf<Filter> layers;
+        int layerBuilds;
         AlignedBuf<WideNode> cells;
         AlignedBuf<WideNode> huge;
         Buf<Aabb> lean;
@@ -651,6 +654,7 @@ namespace Py
             refitTop.Dispose();
             DisposeBuild();
             DisposeIndex();
+            layers.Dispose();
         }
     }
 

@@ -290,7 +290,14 @@ namespace Py
             if (pieces > 0 && DynamicTree.IsPlanned(pieces)) DynamicTree.FinishRefit(Bounds.Ptr);
             else DynamicTree.Refit(Bounds.Ptr);
             broadphaseStamp++;
-            return DynamicTree.Cost > DynamicTree.BuiltCost * RebuildRatio + 1e-3f;
+            bool rebuild = DynamicTree.Cost > DynamicTree.BuiltCost * RebuildRatio + 1e-3f;
+            if (!rebuild) RefreshLayers();
+            return rebuild;
+        }
+
+        internal void RefreshLayers()
+        {
+            if (DynamicTree.Layered) DynamicTree.RefreshLayers(Bodies.Ptr);
         }
 
         public int PlanRebuild(int target)
@@ -313,6 +320,7 @@ namespace Py
             DynamicTree.FinishBuild();
             builtDynamicVersion = dynamicVersion;
             broadphaseStamp++;
+            RefreshLayers();
         }
 
         public int PlanRefit(int target) => builtDynamicVersion != dynamicVersion ? 0 : DynamicTree.PlanRefit(target);
@@ -348,6 +356,7 @@ namespace Py
             DynamicTree.BuildIndexed(Bounds.Ptr, DynamicIds.Ptr, DynamicIds.Length);
             builtDynamicVersion = dynamicVersion;
             broadphaseStamp++;
+            RefreshLayers();
         }
 
         public void Dispose()

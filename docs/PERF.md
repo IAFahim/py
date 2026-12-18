@@ -839,3 +839,28 @@ Store phase only, timed inside real 4-core frames, alternating serial and worker
 The old `Store` took 2.1 ms at 50k in the one-core split; about 0.65 ms of that was the spec read alone. On one core the whole frame is unchanged, because `World.Step` then loads the body lines that `Store` used to load. Whole 4-core frames, alternating old `Store` and the new path on one fleet, 150 frames each (median, two runs): 1k 7.19 / 4.67 ms against 7.19 / 4.38 ms, 10k 11.2 / 12.0 ms against 11.7 / 12.3 ms, 50k 58.4 / 62.9 ms against 55.8 / 60.4 ms. The VM's noise is larger than the 1k and 10k differences; at 50k the median drops by about 2.5 ms. In cache (1024 cars, method bench, `DOTNET_TieredCompilation=0`) `Store` is 12.6 ns per car, `StoreMotions` 9.0 ns and `Wake` 0.7 ns. With tiered compilation the method bench reads `Wake` at about 10 ns, because it stays on its first-tier code for that run; the frame bench does not show this.
 
 Digests at 10k are identical to main for default, `--round`, `--solver`, `--solver --round`, `--parallel`, `--parked`, `--substeps 12`, `--solver --parallel` and `--solver --parallel --parked`; `--verify` is unchanged; goldens are identical at w1 and w4 (the golden scenes still call `Store`). A new test runs `StoreMotions` over two ranges in reverse order plus `Wake` against `Store` every frame, bit for bit, with resting, waking and disabled cars.
+
+# Layer filters on the dynamic tree (`vehicles/wheel-sweep`)
+
+## What changed
+
+At 50k cars the wheel rays' walk of the dynamic tree (`Bvh.Sweep` from `World.CastRays`) was the only part of a vehicle frame that grew with the fleet: 14% of one-core samples at 10k and 15 to 18% at 50k, about 105 ns per ray over 4 internal nodes and 2.3 items. A warm second pass over the same rays cost 75% of the first, so it was bound by the per-node work rather than memory. Every item it reached was a chassis that `SolidRayVisitor` then rejects by filter.
+
+`Bvh.Layered` (off by default; the vehicle test fleet and bench turn it on for `World.DynamicTree`) keeps one `Filter` per wide child slot: the OR of `BelongsTo` and `CollidesWith` of every body below it, and the group index when all of them share it. A slot whose bodies mix a positive group with others is marked mixed and is never skipped by a query with a positive group. `Bvh.SweepLayered` is `Bvh.Sweep` with one extra test per node: the four slot filters are checked against the ray's filter and rejected slots are dropped from the ray mask. Skipping is exact, because the visitor rejects such a body first, with no side effects, so hits, their order and every later `maxFraction` are the same bits. The unions are computed bottom-up from the bodies after every build, refit and no-move broadphase update (`World.RefreshLayers`), so they follow `ModeSpan` filter changes; they are invalid (and the sweep falls back to `Sweep`) whenever the tree's build count changed since the last refresh.
+
+## Results
+
+Paired in one process, alternating the flag every 2 frames, median frame, `--world --solver` (4 vCPU VM):
+
+| cars | 1 core plain | 1 core layered | 4 cores plain | 4 cores layered |
+|---|---|---|---|---|
+| 1k | 3.57 ms | 3.07 ms (-14%) | 2.96 ms | 2.72 ms (-8%) |
+| 10k | 35.5 ms | 30.1 ms (-15%) | 17.5 ms | 15.5 ms (-12%) |
+| 50k | 131.8 ms | 108.7 ms (-18%) | 53.3 ms | 48.3 ms (-9%) |
+
+One-core samples at 50k: the dynamic sweep goes from about 15% to 2.1% (`SweepLayered`); the static tree sweep is unchanged. Refreshing the unions costs about 3.5 ns per body (14 us for the 4096-body pile in `LayeredRayBench.RefreshLayers`), about 0.2 ms a frame at 50k. In the pile (rays straight down through a mixed stack, a filter that accepts one body in eight) the per-ray cost is the same within noise, since nearly every slot holds an accepted body.
+
+Dropped on the way, all bit-identical and all slower or no better: the indexed grid on the dynamic tree (the grid build adds about 11 ms of broadphase at 50k), a hoisted SIMD ray walk (80 ns against 55 ns per ray in a micro bench), and tracing packets of 4 rays through the union of their boxes and replaying per ray (13% plus 4.7% of samples against 15%).
+
+Digests at 10k are identical to main for all nine flag sets, `--verify` is unchanged, and goldens are identical at w1 and w4. New tests cast 6000 random rays with random filters (including zero, default, negative and positive groups) at 900 bodies with and without layers after a build, 30 steps, a filter change and a rebuild, under three seeds, and compare every hit field bit for bit; others check that a filter span reaches the unions when nothing moves and that a positive-group query finds its body in a mixed node.
+

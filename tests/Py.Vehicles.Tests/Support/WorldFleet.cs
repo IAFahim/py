@@ -27,6 +27,7 @@ namespace Py.Vehicles.Testing
         public WorldFleet(int count, bool shapeWheels = false, bool cylinderWheels = false, float spacing = 6f, float height = 0.75f, bool addGround = true, bool wheelsHitGroundOnly = false)
         {
             World = World.Create(count + 16);
+            World.DynamicTree.Layered = true;
             Count = count;
             Ground = -1;
             if (addGround)
