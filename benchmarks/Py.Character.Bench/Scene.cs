@@ -1,0 +1,322 @@
+using Py;
+using Py.Character;
+
+namespace Py.Character.Bench;
+
+public static unsafe class Scene
+{
+    const int N = Methods.N;
+    const float Dt = 1f / 60f;
+
+    static Program.Bench bench = null!;
+    static World* W;
+    static CharacterSystem* Sys;
+    static CharacterContext* Ctx;
+    static BasicRules Rules;
+    static DefaultRules Defaults;
+    static StepParams Steps;
+    static CharacterState saved;
+    static int failures;
+
+    static readonly BasicHit[] Ground = new BasicHit[N];
+    static readonly CharacterHit[] Wall = new CharacterHit[N];
+    static readonly float[] WallDistance = new float[N];
+    static readonly V3[] Forward = new V3[N];
+    static readonly int[] Body = new int[N];
+    static readonly DeferredImpulse[] Impulses = new DeferredImpulse[64];
+    static int crate;
+
+    static World life;
+    static CharacterSystem lifeSys;
+    static int lifeShape;
+    static CharacterSnapshot snapshot;
+
+    static CharacterStep Begin(int i)
+    {
+        var s = Sys->StepFor(W, Sys, Ctx, i, Dt);
+        saved = *s.State;
+        Ctx->Hits.Clear();
+        Ctx->ProjectionHits.Clear();
+        Ctx->HasRegion = false;
+        return s;
+    }
+
+    static void End(ref CharacterStep s)
+    {
+        *s.State = saved;
+        Ctx->Deferred.Clear();
+        Ctx->DeferredStart = 0;
+    }
+
+    static void Expect(string name, bool ok)
+    {
+        if (ok) return;
+        failures++;
+        Console.WriteLine($"  verification failed: {name}");
+    }
+
+    static ulong Digest()
+    {
+        ulong h = 1469598103934665603ul;
+        for (int i = 0; i < Sys->Count; i++)
+        {
+            var b = Sys->States.Ptr[i];
+            var bytes = new ReadOnlySpan<byte>(&b, sizeof(CharacterState));
+            for (int k = 0; k < bytes.Length; k++) h = (h ^ bytes[k]) * 1099511628211ul;
+        }
+        return h;
+    }
+
+    static void Setup()
+    {
+        bench = new Program.Bench(N, 1);
+        for (int i = 0; i < 60; i++) bench.Step();
+        W = bench.W;
+        Sys = bench.Sys;
+        Ctx = bench.Contexts;
+        Rules = bench.Rules;
+        Defaults = Rules.Base;
+        Steps = Rules.Steps;
+        for (int b = 0; b < W->Bodies.Length; b++)
+            if (W->Bodies.Ptr[b].IsAlive && W->Bodies.Ptr[b].IsDynamic && (W->Bodies.Ptr[b].Flags & (BodyFlags.Kinematic | BodyFlags.Character)) == 0) { crate = b; break; }
+        Sys->AddPlatform(*W, crate);
+        int grounded = 0, walls = 0;
+        for (int i = 0; i < N; i++)
+        {
+            var s = Begin(i);
+            Body[i] = s.Self;
+            if (CharacterUpdate.GroundDetection(ref Rules, ref s, 0.1f, out var g, out _)) grounded++;
+            Ground[i] = g.IsValid ? g : new BasicHit { Body = 0, Position = s.Position, Normal = V3.Up };
+            M.SinCos(i * 2.399963f, out float sn, out float cs);
+            Forward[i] = new V3(sn, 0f, cs);
+            var from = s.State->Pose;
+            if (CharacterQueries.CastClosestObstruction(ref Rules, ref s, from, Forward[i], 3f, -1, out var w, out float d))
+            {
+                walls++;
+                Wall[i] = CharacterHit.Create(BasicHit.From(w), true, false, Forward[i] * 5f);
+                WallDistance[i] = d;
+            }
+            else
+            {
+                Wall[i] = CharacterHit.Create(Ground[i], true, true, Forward[i] * 5f);
+                WallDistance[i] = 0.5f;
+            }
+            End(ref s);
+        }
+        Expect("ground found under most characters", grounded > N / 2);
+        Expect("some characters face an obstruction", walls > N / 50);
+        for (int k = 0; k < Impulses.Length; k++)
+            Impulses[k] = new DeferredImpulse { Body = crate, LinearVelocityChange = Forward[k] * 1e-4f, AngularVelocityChange = Forward[k + 1] * 1e-4f };
+        life = World.Create(256);
+        lifeSys = CharacterSystem.Create(256);
+        lifeShape = life.Shapes.AddCapsule(new V3(0f, 0.5f, 0f), new V3(0f, 1.5f, 0f), 0.5f);
+        for (int i = 0; i < 64; i++) lifeSys.Add(ref life, lifeShape, new Pose(Q.Identity, new V3(i * 2f, 0f, 0f)), Filter.Default, CharacterProperties.Default);
+        snapshot = new CharacterSnapshot
+        {
+            States = new Buf<CharacterState>(N),
+            Props = new Buf<CharacterProperties>(N),
+            Stateful = new Buf<StatefulHit>(N * Sys->StatefulCapacity),
+            StatefulCounts = new Buf<int>(N),
+            Platforms = new Buf<TrackedTransform>(16)
+        };
+    }
+
+    struct Baseline : IOp { public float Run(int i) { var s = Begin(i); End(ref s); return s.Self; } }
+
+    struct GroundDetection : IOp { public float Run(int i) { var s = Begin(i); CharacterUpdate.GroundDetection(ref Rules, ref s, 0.1f, out _, out float d); End(ref s); return d; } }
+    struct MoveWithCollisions : IOp { public float Run(int i) { var s = Begin(i); s.State->RelativeVelocity = Forward[i] * 6f; CharacterUpdate.MoveWithCollisions(ref Rules, ref s, Forward[i]); float x = s.State->Pose.pos.x; End(ref s); return x; } }
+    struct SolveOverlaps : IOp { public float Run(int i) { var s = Begin(i); CharacterUpdate.SolveOverlaps(ref Rules, ref s, Forward[i]); float x = s.State->Pose.pos.x; End(ref s); return x; } }
+    struct DecollideFromHit : IOp { public float Run(int i) { var s = Begin(i); CharacterUpdate.DecollideFromHit(ref Rules, ref s, Ground[i], 0.01f, Forward[i], true, true, true, false); float y = s.State->Pose.pos.y; End(ref s); return y; } }
+    struct HitDynamics : IOp { public float Run(int i) { var s = Begin(i); Ctx->Hits.Add(Wall[i]); CharacterUpdate.ProcessCharacterHitDynamics(ref Rules, ref s, Forward[i]); float x = s.State->RelativeVelocity.x; End(ref s); return x; } }
+    struct FutureSlope : IOp { public float Run(int i) { var s = Begin(i); s.State->RelativeVelocity = Forward[i] * 6f; s.State->IsGrounded = true; s.State->GroundHit = Ground[i]; CharacterUpdate.DetectFutureSlopeChange(ref Rules, ref s, Steps, 0.05f, 0.05f, 0.25f, out bool t, out bool f, out float a); End(ref s); return a + (t ? 1f : 0f) + (f ? 2f : 0f); } }
+
+    struct CastAll : IOp { public float Run(int i) { var s = Begin(i); int n = CharacterQueries.CastAll(ref s, s.State->Pose, Forward[i], 3f); End(ref s); return n; } }
+    struct DistanceAll : IOp { public float Run(int i) { var s = Begin(i); int n = CharacterQueries.DistanceAll(ref s, s.State->Pose, 0.05f); End(ref s); return n; } }
+    struct Raycast : IOp { public float Run(int i) { var s = Begin(i); CharacterQueries.RaycastClosest(ref Rules, ref s, s.Position + V3.Up, -V3.Up, 1.5f, out _, out float d); End(ref s); return d; } }
+    struct FilterForMove : IOp { public float Run(int i) { var s = Begin(i); CharacterQueries.CastAll(ref s, s.State->Pose, Forward[i], 3f); CharacterQueries.FilterForMove(ref Rules, ref s, Forward[i], -1, true, out var h, out bool o); End(ref s); return h.Fraction + (o ? 1f : 0f); } }
+    struct SortCastHits : IOp { public float Run(int i) { var s = Begin(i); CharacterQueries.CastAll(ref s, s.State->Pose, Forward[i], 3f); CharacterQueries.SortCastHits(ref Ctx->CastHits); End(ref s); return Ctx->CastHits.Length; } }
+    struct CastObstruction : IOp { public float Run(int i) { var s = Begin(i); CharacterQueries.CastClosestObstruction(ref Rules, ref s, s.State->Pose, Forward[i], 3f, -1, out _, out float d); End(ref s); return d; } }
+    struct WouldHit : IOp { public float Run(int i) { var s = Begin(i); bool h = CharacterControl.MovementWouldHitNonGroundedObstruction(ref Rules, ref s, Forward[i] * 0.2f, out _); End(ref s); return h ? 1f : 0f; } }
+
+    struct DefaultsGroundingUp : IOp { public float Run(int i) { var s = Begin(i); CharacterDefaults.UpdateGroundingUp(ref s); float y = s.State->GroundingUp.y; End(ref s); return y; } }
+    struct DefaultsCanCollide : IOp { public float Run(int i) { var s = Begin(i); bool c = CharacterDefaults.CanCollideWithHit(ref s, Wall[i].Hit); End(ref s); return c ? 1f : 0f; } }
+    struct DefaultsSlopeNormal : IOp { public float Run(int i) { var s = Begin(i); bool g = CharacterDefaults.IsGroundedOnSlopeNormal(ref s, Wall[i].Hit.Normal); End(ref s); return g ? 1f : 0f; } }
+    struct DefaultsPreventGrounding : IOp { public float Run(int i) { var s = Begin(i); s.State->RelativeVelocity = Forward[i] * 6f; bool g = CharacterDefaults.ShouldPreventGroundingBasedOnVelocity(ref s, Ground[i]); End(ref s); return g ? 1f : 0f; } }
+    struct DefaultsGroundedOnHit : IOp { public float Run(int i) { var s = Begin(i); bool g = CharacterDefaults.IsGroundedOnHit(ref Rules, ref s, Wall[i].Hit, GroundingEvaluation.MovementHit, Steps); End(ref s); return g ? 1f : 0f; } }
+    struct DefaultsGroundedOnSteps : IOp { public float Run(int i) { var s = Begin(i); bool g = CharacterDefaults.IsGroundedOnSteps(ref Rules, ref s, Wall[i].Hit, Steps); End(ref s); return g ? 1f : 0f; } }
+    struct DefaultsProjectVelocity : IOp { public float Run(int i) { var s = Begin(i); Ctx->ProjectionHits.Add(ProjectionHit.Create(Ground[i], true)); Ctx->ProjectionHits.Add(ProjectionHit.Create(Wall[i].Hit, false)); var v = Forward[i] * 6f; bool g = true; var gh = Ground[i]; CharacterDefaults.ProjectVelocityOnHits(ref s, ref v, ref g, ref gh, Forward[i], Steps); End(ref s); return v.x; } }
+    struct DefaultsMovementHit : IOp { public float Run(int i) { var s = Begin(i); s.State->IsGrounded = true; s.State->GroundHit = Ground[i]; var h = Wall[i]; var dir = Forward[i]; float rem = 0.1f; CharacterDefaults.OnMovementHit(ref Rules, ref s, ref h, ref dir, ref rem, Forward[i], WallDistance[i], Steps); End(ref s); return rem + dir.x; } }
+    struct DefaultsSteppingUp : IOp { public float Run(int i) { var s = Begin(i); s.State->IsGrounded = true; s.State->GroundHit = Ground[i]; var h = Wall[i]; var dir = Forward[i]; float rem = 0.1f; bool up = CharacterDefaults.CheckForSteppingUpHit(ref Rules, ref s, ref h, ref dir, ref rem, WallDistance[i], Steps); End(ref s); return rem + (up ? 1f : 0f); } }
+
+    struct BasicGroundingUp : IOp { public float Run(int i) { var s = Begin(i); Rules.UpdateGroundingUp(ref s); float y = s.State->GroundingUp.y; End(ref s); return y; } }
+    struct BasicCanCollide : IOp { public float Run(int i) { var s = Begin(i); bool c = Rules.CanCollideWithHit(ref s, Wall[i].Hit); End(ref s); return c ? 1f : 0f; } }
+    struct BasicGroundedOnHit : IOp { public float Run(int i) { var s = Begin(i); bool g = Rules.IsGroundedOnHit(ref s, Wall[i].Hit, GroundingEvaluation.MovementHit); End(ref s); return g ? 1f : 0f; } }
+    struct BasicMovementHit : IOp { public float Run(int i) { var s = Begin(i); s.State->IsGrounded = true; s.State->GroundHit = Ground[i]; var h = Wall[i]; var dir = Forward[i]; float rem = 0.1f; Rules.OnMovementHit(ref s, ref h, ref dir, ref rem, Forward[i], WallDistance[i]); End(ref s); return rem + dir.x; } }
+    struct BasicMasses : IOp { public float Run(int i) { var s = Begin(i); var a = Methods.MA[i]; var b = Methods.MB[i]; Rules.OverrideDynamicHitMasses(ref s, ref a, ref b, Wall[i].Hit); End(ref s); return a.InvMass; } }
+    struct BasicProjectVelocity : IOp { public float Run(int i) { var s = Begin(i); Ctx->ProjectionHits.Add(ProjectionHit.Create(Ground[i], true)); Ctx->ProjectionHits.Add(ProjectionHit.Create(Wall[i].Hit, false)); var v = Forward[i] * 6f; bool g = true; var gh = Ground[i]; Rules.ProjectVelocityOnHits(ref s, ref v, ref g, ref gh, Forward[i]); End(ref s); return v.x; } }
+    struct BasicGravity : IOp { public float Run(int i) { var s = Begin(i); float y = Rules.Gravity(ref s).y; End(ref s); return y; } }
+    struct BasicControl : IOp { public float Run(int i) { var s = Begin(i); Rules.ControlVelocity(ref s); float x = s.State->RelativeVelocity.x; End(ref s); return x; } }
+
+    struct DefaultGroundingUp : IOp { public float Run(int i) { var s = Begin(i); Defaults.UpdateGroundingUp(ref s); float y = s.State->GroundingUp.y; End(ref s); return y; } }
+    struct DefaultCanCollide : IOp { public float Run(int i) { var s = Begin(i); bool c = Defaults.CanCollideWithHit(ref s, Wall[i].Hit); End(ref s); return c ? 1f : 0f; } }
+    struct DefaultGroundedOnHit : IOp { public float Run(int i) { var s = Begin(i); bool g = Defaults.IsGroundedOnHit(ref s, Wall[i].Hit, GroundingEvaluation.MovementHit); End(ref s); return g ? 1f : 0f; } }
+    struct DefaultMovementHit : IOp { public float Run(int i) { var s = Begin(i); s.State->IsGrounded = true; s.State->GroundHit = Ground[i]; var h = Wall[i]; var dir = Forward[i]; float rem = 0.1f; Defaults.OnMovementHit(ref s, ref h, ref dir, ref rem, Forward[i], WallDistance[i]); End(ref s); return rem + dir.x; } }
+    struct DefaultMasses : IOp { public float Run(int i) { var s = Begin(i); var a = Methods.MA[i]; var b = Methods.MB[i]; Defaults.OverrideDynamicHitMasses(ref s, ref a, ref b, Wall[i].Hit); End(ref s); return a.InvMass; } }
+    struct DefaultProjectVelocity : IOp { public float Run(int i) { var s = Begin(i); Ctx->ProjectionHits.Add(ProjectionHit.Create(Ground[i], true)); Ctx->ProjectionHits.Add(ProjectionHit.Create(Wall[i].Hit, false)); var v = Forward[i] * 6f; bool g = true; var gh = Ground[i]; Defaults.ProjectVelocityOnHits(ref s, ref v, ref g, ref gh, Forward[i]); End(ref s); return v.x; } }
+    struct DefaultControl : IOp { public float Run(int i) { var s = Begin(i); Defaults.ControlVelocity(ref s); float x = s.State->RelativeVelocity.x; End(ref s); return x; } }
+    struct DefaultGravity : IOp { public float Run(int i) { var s = Begin(i); float y = Defaults.Gravity(ref s).y; End(ref s); return y; } }
+
+    struct HasVelocityAndMass : IOp { public float Run(int i) => BodyMath.HasVelocityAndMass(*W, (Body[i] + i) % W->Bodies.Length) ? 1f : 0f; }
+    struct IsDynamic : IOp { public float Run(int i) => BodyMath.IsDynamic(*W, (Body[i] + i) % W->Bodies.Length) ? 1f : 0f; }
+    struct BodyComponents : IOp { public float Run(int i) { BodyMath.GetBodyComponents(*W, (Body[i] + i) % W->Bodies.Length, out var p, out var v, out var m); return p.pos.x + v.Linear.x + m.InvMass; } }
+    struct BodyPointVelocity : IOp { public float Run(int i) => BodyMath.BodyPointVelocity(*W, (Body[i] + i) % W->Bodies.Length, Ground[i].Position).x; }
+
+    struct CharacterOf : IOp { public float Run(int i) => Sys->CharacterOf((Body[i] + i) % W->Bodies.Length); }
+    struct PlatformOf : IOp { public float Run(int i) => Sys->PlatformOf((Body[i] + i) % W->Bodies.Length); }
+    struct HasTracked : IOp { public float Run(int i) => Sys->HasTrackedTransform(*W, (i & 1) == 0 ? crate : Body[i]) ? 1f : 0f; }
+    struct Tracked : IOp { public float Run(int i) => Sys->Tracked(crate).PointDisplacement(Ground[i].Position).x; }
+    struct StatefulCount : IOp { public float Run(int i) => Sys->StatefulCount(i); }
+    struct StatefulAt : IOp { public float Run(int i) => Sys->StatefulAt(i, i & 7).Hit.Hit.Normal.y; }
+    struct ClearDeferred : IOp { public float Run(int i) { Ctx->Deferred.Add(Impulses[i & 63]); Ctx->ClearDeferred(); return Ctx->Deferred.Length; } }
+
+    struct AddRemove : IOp
+    {
+        public float Run(int i)
+        {
+            int c = lifeSys.Add(ref life, lifeShape, new Pose(Q.Identity, new V3(i & 63, 0f, 3f)), Filter.Default, CharacterProperties.Default);
+            int body = lifeSys.Bodies.Ptr[c];
+            lifeSys.Remove(c);
+            life.Remove(body);
+            return body;
+        }
+    }
+
+    struct AttachRemove : IOp
+    {
+        public float Run(int i)
+        {
+            int body = life.AddKinematic(lifeShape, new Pose(Q.Identity, new V3(i & 63, 0f, 3f)), Filter.Default);
+            int c = lifeSys.Attach(life, body, CharacterProperties.Default);
+            lifeSys.Remove(c);
+            life.Remove(body);
+            return c;
+        }
+    }
+
+    struct PlatformAddRemove : IOp
+    {
+        public float Run(int i)
+        {
+            int body = lifeSys.Bodies.Ptr[i & 63];
+            lifeSys.AddPlatform(life, body);
+            lifeSys.RemovePlatform(body);
+            return body;
+        }
+    }
+
+    struct SystemCreate : IOp { public float Run(int i) { var s = CharacterSystem.Create(64, 8); int c = s.States.Capacity; s.Dispose(); return c; } }
+    struct ContextCreate : IOp { public float Run(int i) { var c = CharacterContext.Create(32, i); int n = c.Hits.Capacity; c.Dispose(); return n; } }
+    struct SnapshotDispose : IOp { public float Run(int i) { var s = new CharacterSnapshot { States = new Buf<CharacterState>(64), Props = new Buf<CharacterProperties>(64), Stateful = new Buf<StatefulHit>(512), StatefulCounts = new Buf<int>(64), Platforms = new Buf<TrackedTransform>(4) }; int n = s.States.Capacity; s.Dispose(); return n; } }
+
+    struct Tick : IOp { public float Run(int i) { Sys->Tick(ref *W, ref Rules, ref *Ctx, Dt); return Sys->States.Ptr[0].Pose.pos.x; } }
+    struct UpdateRange : IOp { public float Run(int i) { Sys->BeginRange(0, Sys->Count); Sys->UpdateRange(ref *W, ref Rules, ref *Ctx, 0, Sys->Count, Dt); Ctx->ClearDeferred(); return Sys->States.Ptr[0].Pose.pos.x; } }
+    struct ApplyDeferred : IOp { public float Run(int i) { for (int k = 0; k < Impulses.Length; k++) Ctx->Deferred.Add(Impulses[k]); Sys->ApplyDeferred(ref *W, ref *Ctx); return Ctx->Deferred.Length; } }
+    struct WriteBack : IOp { public float Run(int i) { Sys->WriteBack(ref *W); return W->Bodies.Ptr[Body[0]].Pose.pos.x; } }
+    struct BeginTick : IOp { public float Run(int i) { Sys->BeginTick(*W); return Sys->Stored.Ptr[0].Mass; } }
+    struct StoreAll : IOp { public float Run(int i) { Sys->StoreCharacterData(); return Sys->Stored.Ptr[0].Mass; } }
+    struct UpdatePlatforms : IOp { public float Run(int i) { Sys->UpdatePlatforms(*W); return Sys->Platforms.Ptr[0].Current.pos.x; } }
+    struct Save : IOp { public float Run(int i) { Sys->Save(ref snapshot); return snapshot.States.Length; } }
+    struct Restore : IOp { public float Run(int i) { Sys->Restore(snapshot); return Sys->States.Length; } }
+
+    static long allocated;
+
+    static void Measure<T>(string name, int n = N, int warm = 50) where T : struct, IOp => allocated += Methods.Measure<T>(name, n, warm);
+
+    struct StoreRange : IOp { public float Run(int i) { Sys->StoreCharacterData(0, Sys->Count); return Sys->Stored.Ptr[0].Mass; } }
+
+    public static int Run()
+    {
+        Setup();
+        Console.WriteLine($"  scene: {N} characters on the bench course after 60 ticks; each character op below includes Begin/End (step, state save and restore, region reset), shown as its own row");
+        ulong before = Digest();
+        Measure<Baseline>("scene Begin/End baseline");
+        Measure<GroundDetection>("CharacterUpdate.GroundDetection");
+        Measure<MoveWithCollisions>("CharacterUpdate.MoveWithCollisions");
+        Measure<SolveOverlaps>("CharacterUpdate.SolveOverlaps");
+        Measure<DecollideFromHit>("CharacterUpdate.DecollideFromHit");
+        Measure<HitDynamics>("CharacterUpdate.ProcessCharacterHitDynamics");
+        Measure<FutureSlope>("CharacterUpdate.DetectFutureSlopeChange");
+        Measure<CastAll>("CharacterQueries.CastAll");
+        Measure<DistanceAll>("CharacterQueries.DistanceAll");
+        Measure<Raycast>("CharacterQueries.RaycastClosest");
+        Measure<FilterForMove>("CharacterQueries.CastAll+FilterForMove");
+        Measure<SortCastHits>("CharacterQueries.CastAll+SortCastHits");
+        Measure<CastObstruction>("CharacterQueries.CastClosestObstruction");
+        Measure<WouldHit>("CharacterControl.MovementWouldHitNonGrounded");
+        Measure<DefaultsGroundingUp>("CharacterDefaults.UpdateGroundingUp");
+        Measure<DefaultsCanCollide>("CharacterDefaults.CanCollideWithHit");
+        Measure<DefaultsSlopeNormal>("CharacterDefaults.IsGroundedOnSlopeNormal");
+        Measure<DefaultsPreventGrounding>("CharacterDefaults.ShouldPreventGrounding");
+        Measure<DefaultsGroundedOnHit>("CharacterDefaults.IsGroundedOnHit");
+        Measure<DefaultsGroundedOnSteps>("CharacterDefaults.IsGroundedOnSteps");
+        Measure<DefaultsProjectVelocity>("CharacterDefaults.ProjectVelocityOnHits");
+        Measure<DefaultsMovementHit>("CharacterDefaults.OnMovementHit");
+        Measure<DefaultsSteppingUp>("CharacterDefaults.CheckForSteppingUpHit");
+        Measure<BasicGroundingUp>("BasicRules.UpdateGroundingUp");
+        Measure<BasicCanCollide>("BasicRules.CanCollideWithHit");
+        Measure<BasicGroundedOnHit>("BasicRules.IsGroundedOnHit");
+        Measure<BasicMovementHit>("BasicRules.OnMovementHit");
+        Measure<BasicMasses>("BasicRules.OverrideDynamicHitMasses");
+        Measure<BasicProjectVelocity>("BasicRules.ProjectVelocityOnHits");
+        Measure<BasicGravity>("BasicRules.Gravity");
+        Measure<BasicControl>("BasicRules.ControlVelocity");
+        Measure<DefaultGroundingUp>("DefaultRules.UpdateGroundingUp");
+        Measure<DefaultCanCollide>("DefaultRules.CanCollideWithHit");
+        Measure<DefaultGroundedOnHit>("DefaultRules.IsGroundedOnHit");
+        Measure<DefaultMovementHit>("DefaultRules.OnMovementHit");
+        Measure<DefaultMasses>("DefaultRules.OverrideDynamicHitMasses");
+        Measure<DefaultProjectVelocity>("DefaultRules.ProjectVelocityOnHits");
+        Measure<DefaultControl>("DefaultRules.ControlVelocity");
+        Measure<DefaultGravity>("DefaultRules.Gravity");
+        Expect("character ops leave every character state unchanged", Digest() == before);
+        Measure<HasVelocityAndMass>("BodyMath.HasVelocityAndMass");
+        Measure<IsDynamic>("BodyMath.IsDynamic");
+        Measure<BodyComponents>("BodyMath.GetBodyComponents");
+        Measure<BodyPointVelocity>("BodyMath.BodyPointVelocity");
+        Measure<CharacterOf>("CharacterSystem.CharacterOf");
+        Measure<PlatformOf>("CharacterSystem.PlatformOf");
+        Measure<HasTracked>("CharacterSystem.HasTrackedTransform");
+        Measure<Tracked>("CharacterSystem.Tracked+PointDisplacement");
+        Measure<StatefulCount>("CharacterSystem.StatefulCount");
+        Measure<StatefulAt>("CharacterSystem.StatefulAt");
+        Measure<ClearDeferred>("CharacterContext.ClearDeferred");
+        int lifeCount = lifeSys.Count, lifeBodies = life.Bodies.Length;
+        Measure<AddRemove>("CharacterSystem.Add+Remove+World.Remove", 64);
+        Measure<AttachRemove>("CharacterSystem.Attach+Remove+World.Remove", 64);
+        Measure<PlatformAddRemove>("CharacterSystem.AddPlatform+RemovePlatform", 64);
+        Expect("add and remove leave the system and world as they were", lifeSys.Count == lifeCount && life.Bodies.Length <= lifeBodies + 1);
+        Measure<SystemCreate>("CharacterSystem.Create+Dispose", 64);
+        Measure<ContextCreate>("CharacterContext.Create+Dispose", 64);
+        Measure<SnapshotDispose>("CharacterSnapshot.Dispose (with its buffers)", 64);
+        Console.WriteLine($"  whole-system calls on {N} characters, ns per call:");
+        Measure<StoreAll>("CharacterSystem.StoreCharacterData", 1, 20);
+        Measure<StoreRange>("CharacterSystem.StoreCharacterData(range)", 1, 20);
+        Measure<BeginTick>("CharacterSystem.BeginTick", 1, 20);
+        Measure<WriteBack>("CharacterSystem.WriteBack", 1, 20);
+        Measure<UpdatePlatforms>("CharacterSystem.UpdatePlatforms", 1, 20);
+        Measure<ApplyDeferred>("CharacterSystem.ApplyDeferred (64 impulses)", 1, 20);
+        Measure<Save>("CharacterSystem.Save", 1, 20);
+        Measure<Restore>("CharacterSystem.Restore", 1, 20);
+        Measure<UpdateRange>("CharacterSystem.UpdateRange", 1, 5);
+        Measure<Tick>("CharacterSystem.Tick", 1, 5);
+        long a0 = GC.GetAllocatedBytesForCurrentThread();
+        Sys->Tick(ref *W, ref Rules, ref *Ctx, Dt);
+        Expect("a warm whole-system tick allocates nothing", GC.GetAllocatedBytesForCurrentThread() == a0);
+        Expect("no scene op allocated", allocated == 0);
+        snapshot.Dispose();
+        lifeSys.Dispose();
+        life.Dispose();
+        bench.Dispose();
+        return failures > 0 ? 1 : 0;
+    }
+}
