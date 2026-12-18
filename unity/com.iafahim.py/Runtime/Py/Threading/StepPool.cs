@@ -142,6 +142,7 @@ namespace Py
         public TreePairJob Tree;
         public byte* Roles;
         internal Line TaskNext;
+        internal Line Departed;
         public SweepJob Sweep;
         public GatherJob Gather;
         public SleepJob Sleep;
@@ -406,8 +407,15 @@ namespace Py
         public static void End(StepShared* s)
         {
             s->Phase = StepPhase.Done;
+            s->Departed.Value = 0;
             SpinBarrier.Wait(&s->Barrier);
-            SpinBarrier.Wait(&s->Barrier);
+            int others = s->Barrier.Total - 1;
+            for (int spins = 0; Volatile.Read(ref s->Departed.Value) < others; spins++)
+            {
+                if (spins < 64) Thread.SpinWait(16);
+                else if (spins < 4096) Thread.Yield();
+                else Thread.Sleep(1);
+            }
             current = null;
             Monitor.Exit(Gate);
         }
@@ -454,7 +462,7 @@ namespace Py
                     int phase = s->Phase;
                     if (phase == StepPhase.Done)
                     {
-                        SpinBarrier.Wait(&s->Barrier);
+                        Interlocked.Increment(ref s->Departed.Value);
                         break;
                     }
                     StepShared.Run(s, phase, id);

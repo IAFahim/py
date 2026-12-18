@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 namespace Py
 {
@@ -26,6 +27,8 @@ namespace Py
             Advance();
             if (workers > 1) StepPool.End(s);
         }
+
+        internal readonly int StepWorkersOut => dyn.Shared == null ? -1 : Volatile.Read(ref dyn.Shared->Departed.Value);
 
         StepShared* EnsureShared(int workers)
         {
