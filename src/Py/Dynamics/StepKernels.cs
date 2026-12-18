@@ -228,25 +228,6 @@ namespace Py
             }
         }
 
-        public static bool MovedBounds(Body* bodies, Shape* shapes, Aabb* bounds, int start, int end)
-        {
-            bool moved = false;
-            for (int i = start; i < end; i++)
-            {
-                ref var b = ref bodies[i];
-                if ((b.Flags & (BodyFlags.Alive | BodyFlags.Dynamic | BodyFlags.Sleeping)) != (BodyFlags.Alive | BodyFlags.Dynamic)) continue;
-                var bb = Aabb.Transform(b.Pose, shapes[b.Shape].LocalBounds);
-                if (!moved)
-                {
-                    var o = (uint*)(bounds + i);
-                    var n = (uint*)&bb;
-                    moved = (o[0] ^ n[0] | o[1] ^ n[1] | o[2] ^ n[2] | o[3] ^ n[3] | o[4] ^ n[4] | o[5] ^ n[5]) != 0;
-                }
-                bounds[i] = bb;
-            }
-            return moved;
-        }
-
         public static bool DampMovedBounds(Body* bodies, Motion* motions, Shape* shapes, Aabb* bounds, float dt, int start, int end)
         {
             bool moved = false;

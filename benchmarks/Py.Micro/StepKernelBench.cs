@@ -143,9 +143,6 @@ namespace Py.Micro
         }
 
         [Benchmark]
-        public bool MovedBounds() => StepKernels.MovedBounds(s->Bodies, s->Shapes, bounds, 0, bodies);
-
-        [Benchmark]
         public bool DampMovedBounds() => StepKernels.DampMovedBounds(s->Bodies, motions, s->Shapes, bounds, 0f, 0, bodies);
 
         [Benchmark]

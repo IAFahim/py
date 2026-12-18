@@ -14,10 +14,10 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Module | Types | Methods | Kernels | Wrappers | Benchmarked | Missing | Alloc yes | Alloc no | Alloc measured | Alloc unknown | SIMD |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Py | 41 | 313 | 200 | 34 | 313 | 0 | 232 | 0 | 80 | 1 | 110 |
+| Py | 41 | 312 | 199 | 34 | 312 | 0 | 230 | 0 | 81 | 1 | 110 |
 | Py.Character | 25 | 180 | 88 | 24 | 180 | 0 | 74 | 0 | 106 | 0 | 37 |
 | Py.Vehicles | 15 | 55 | 40 | 9 | 55 | 0 | 54 | 0 | 0 | 1 | 6 |
-| all | 81 | 548 | 328 | 67 | 548 | 0 | 360 | 0 | 186 | 2 | 153 |
+| all | 81 | 547 | 327 | 67 | 547 | 0 | 358 | 0 | 187 | 2 | 153 |
 
 ## Py
 
@@ -410,7 +410,6 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `StepKernels.SleepMin(in SleepJob, int, int)` | kernel | Py.Micro: StepKernelBench.SleepIslands | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `StepKernels.SleepBlock(in SleepJob, int, int)` | kernel | Py.Micro: StepKernelBench.SleepIslands | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `StepKernels.SleepApply(in SleepJob, int, int)` | kernel | Py.Micro: StepKernelBench.SleepIslands | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
-| `StepKernels.MovedBounds(Body*, Shape*, Aabb*, int, int)` | kernel | Py.Micro: StepKernelBench.MovedBounds | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `StepKernels.DampMovedBounds(Body*, Motion*, Shape*, Aabb*, float, int, int)` | kernel | Py.Micro: StepKernelBench.DampMovedBounds | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `StepKernels.Sweep(in SweepJob, int, int, ref V3)` | kernel | Py.Micro: StepKernelBench.Sweep | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via M.Max |
 | `StepKernels.SweepBody(in SweepJob, int, ref V3)` | kernel | Py.Micro: StepKernelBench.SweepBody | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via M.Max |
@@ -521,7 +520,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `World.Restore(byte*)` | instance | Py.Micro: SnapshotBench.Restore; Py.Micro: RewindBench.RestoreBackAndForth; +3 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing (allocates in StepPool.Grow on another path) | via M.Min |
 | `World.Restore(byte*, int)` | wrapper -> Broadphase.RestBounds | Py.Micro: SnapshotBench.RestoreWorkers4; Py.Micro: RewindBench.RestoreBackAndForthWorkers4; +1 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore (allocates in StepPool.Grow on another path) | via M.Min |
 | `World.Create(int)` | kernel | Py.Micro: StepBench.CreateFillDispose; Py.Bench: Program.Main | measured | no |
-| `World.BodyRef(int)` | instance | Py.Vehicles.Bench: BodyLoadOp.Run; Py.Vehicles.Bench: Program.MeasureWorld | yes: Py.Vehicles.Tests: AllocationTests.AWarmWorldFrameAllocatesNothing via VehicleWorld.Step | no |
+| `World.BodyRef(int)` | instance | Py.Vehicles.Bench: BodyLoadOp.Run; Py.Vehicles.Bench: Program.MeasureWorld | measured | no |
 | `World.MotionRef(int)` | instance | Py.Micro: MassBench.RefreshOnePercent; Py.Micro: WorldEditBench.SetMass; +2 more | yes: Py.Vehicles.Tests: AllocationTests.AWarmWorldFrameAllocatesNothing via VehicleWorld.Step | no |
 | `World.AddMaterial(in Material)` | instance | Py.Micro: WorldEditBench.AddMaterial | measured | no |
 | `World.AddStatic(int, Pose, Filter, ushort, ulong)` | instance | Py.Micro: StepBench.CreateFillDispose; Py.Bench: Program.Main | measured | no |

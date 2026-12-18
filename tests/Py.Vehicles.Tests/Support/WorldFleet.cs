@@ -143,7 +143,7 @@ namespace Py.Vehicles.Testing
             for (int i = 0; i < world.Pushes.Length; i++)
             {
                 ref Push push = ref world.Pushes[i];
-                ref Body body = ref world.BodyRef(push.Body);
+                ref Body body = ref world.Bodies[push.Body];
                 ref Motion motion = ref world.MotionRef(push.Body);
                 motion.Linear += push.Impulse * motion.InvMass;
                 Q frame = body.Pose.rot * motion.CenterOfMass.rot;
@@ -153,7 +153,7 @@ namespace Py.Vehicles.Testing
             world.Pushes.Clear();
             for (int i = 0; i < world.BodyCount; i++)
             {
-                ref Body body = ref world.BodyRef(i);
+                ref Body body = ref world.Bodies[i];
                 if (!body.IsAlive || !body.IsDynamic)
                 {
                     continue;

@@ -19,11 +19,11 @@ public unsafe class LayeredTreeTests
         return new Filter(belongs, collides, group);
     }
 
-    static void Compare(ref World w, RayCastInput* inputs, RayCastHit* a, RayCastHit* b, int count, string stage)
+    static void Compare(ref World w, RayCastInput* inputs, RayCastHit* a, RayCastHit* b, int count, string stage, bool refresh = true)
     {
         w.DynamicTree.Layered = true;
-        w.RefreshLayers();
-        Assert.True(w.DynamicTree.LayersReady);
+        if (refresh) w.RefreshLayers();
+        Assert.Equal(refresh, w.LayeredRaysReady);
         for (int s = 0; s < count; s += 37) w.CastRays(inputs, a, s, Math.Min(37, count - s));
         w.DynamicTree.Layered = false;
         for (int s = 0; s < count; s += 37) w.CastRays(inputs, b, s, Math.Min(37, count - s));
@@ -88,6 +88,16 @@ public unsafe class LayeredTreeTests
             }
             w.UpdateBroadphase();
             Compare(ref w, inputs, a, b, count, "refiltered");
+            for (int i = 2; i < w.BodyCount; i += 2)
+            {
+                var f = RandomFilter(ref r);
+                w.BodyRef(i).Filter = f;
+                w.BodyRef(i).BaseFilter = f;
+            }
+            Compare(ref w, inputs, a, b, count, "hand edited", false);
+            w.Step();
+            Assert.True(w.LayeredRaysReady);
+            Compare(ref w, inputs, a, b, count, "stepped after edit");
             w.RebuildBroadphase();
             Compare(ref w, inputs, a, b, count, "rebuilt");
         }
@@ -112,7 +122,7 @@ public unsafe class LayeredTreeTests
         RayCastHit hit;
         w.Step();
         w.Step();
-        Assert.True(w.DynamicTree.LayersReady);
+        Assert.True(w.LayeredRaysReady);
         w.CastRays(&ray, &hit, 0, 1);
         Assert.Equal(-1, hit.Body);
         w.AddSpan(new ModeSpan { Body = 5, StartTick = w.Tick, EndTick = long.MaxValue, Filter = new Filter(4u, 4u), ReplaceFilter = 1 });
@@ -131,7 +141,7 @@ public unsafe class LayeredTreeTests
         int ball = w.Shapes.AddSphere(V3.Zero, 0.5f);
         for (int i = 0; i < 40; i++) w.AddDynamic(ball, new Pose(Q.Identity, new V3(i * 2f, 0f, 0f)), 1f, new Filter(2u, 2u, i == 5 ? 7 : 0));
         w.UpdateBroadphase();
-        Assert.True(w.DynamicTree.LayersReady);
+        Assert.True(w.LayeredRaysReady);
         var ray = new RayCastInput { Origin = new V3(10f, 5f, 0f), Direction = V3.Down, MaxDistance = 10f, Filter = new Filter(0u, 0u, 7), IgnoreBody = -1 };
         RayCastHit hit;
         w.CastRays(&ray, &hit, 0, 1);
@@ -139,6 +149,33 @@ public unsafe class LayeredTreeTests
         ray.Filter = new Filter(0u, 0u, 6);
         w.CastRays(&ray, &hit, 0, 1);
         Assert.Equal(-1, hit.Body);
+        w.Dispose();
+    }
+
+    [Fact]
+    public void HandEditedFilterIsSeenBeforeTheNextStep()
+    {
+        var w = World.Create(64);
+        w.Gravity = V3.Zero;
+        w.DynamicTree.Layered = true;
+        int ball = w.Shapes.AddSphere(V3.Zero, 0.5f);
+        for (int i = 0; i < 40; i++) w.AddDynamic(ball, new Pose(Q.Identity, new V3(i * 2f, 0f, 0f)), 1f, new Filter(2u, 0xffffffffu));
+        var ray = new RayCastInput { Origin = new V3(10f, 5f, 0f), Direction = V3.Down, MaxDistance = 10f, Filter = new Filter(4u, 4u), IgnoreBody = -1 };
+        RayCastHit hit;
+        w.Step();
+        w.Step();
+        Assert.True(w.LayeredRaysReady);
+        w.CastRays(&ray, &hit, 0, 1);
+        Assert.Equal(-1, hit.Body);
+        w.BodyRef(5).Filter = new Filter(4u, 4u);
+        w.BodyRef(5).BaseFilter = new Filter(4u, 4u);
+        Assert.False(w.LayeredRaysReady);
+        w.CastRays(&ray, &hit, 0, 1);
+        Assert.Equal(5, hit.Body);
+        w.Step();
+        Assert.True(w.LayeredRaysReady);
+        w.CastRays(&ray, &hit, 0, 1);
+        Assert.Equal(5, hit.Body);
         w.Dispose();
     }
 }

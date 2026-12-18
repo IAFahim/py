@@ -887,3 +887,12 @@ Time from the start of `ApplyExternal` to the end of the bounds phase, paired in
 At 1k on 4 cores the phase barrier dominates. Whole frames are 60 to 180 ms at 50k on this VM, so the 0.7 to 1.2 ms saved is inside frame noise. One-core samples at 50k: `ApplyExternal` + `WakeForced` + `ApplyForces` go from about 1750 to 130; the bounds pass grows from about 1230 to 1630. `StepKernelBench.NextForced` scans 4096 bodies in 1.2 us.
 
 Digests at 10k are identical to main for all nine flag sets, `--verify` is unchanged, the 50k pile digest is the same at 1 and 4 workers, and goldens are identical at w1 and w4. A new test checks `NextForced` against the scalar rule for every start and length up to 70, with ±0, NaN, infinities and denormals in the columns.
+
+# Layered rays fall back after hand edits (`core/layer-failsafe`)
+
+A filter written through `World.BodyRef` between steps used to leave the dynamic tree's filter unions stale until the next broadphase update, so a layered ray could skip a body that the plain walk would hit. The world now keeps two counters in a small native buffer that every copy of the struct shares. With `DynamicTree.Layered` on, `BodyRef` increments the first. `RefreshLayers` copies it to the second, and `CastRays` uses the unions only while the two match, so after any `BodyRef` call it takes the plain walk (the same bits, just slower) until the next update. With layers off, `BodyRef` costs one well-predicted branch. `VehicleWorld` and the test fleet now read bodies through `World.Bodies[id]`, so the vehicle step keeps the unions in use. Writes straight into `World.Bodies` are not tracked; the docs say to call `UpdateBroadphase` after them.
+
+`StepKernels.MovedBounds` and `StepPhase.MovedBounds` are gone; `DampMovedBounds` replaced them in `core/apply-external`.
+
+The fuzz test now also rewrites half the filters through `BodyRef` after a step and compares every hit bit for bit without a refresh, then again after the next step. It fails without the counters. A second test checks that one hand-edited body is hit at once and still after the next step.
+
