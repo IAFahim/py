@@ -28,5 +28,5 @@
             "define": "PY_UNITY_PHYSICS"
         }
     ],
-    "noEngineReferences": true
+    "noEngineReferences": false
 }

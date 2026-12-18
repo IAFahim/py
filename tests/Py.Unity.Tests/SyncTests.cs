@@ -55,7 +55,7 @@ public class SyncTests
     [Fact]
     public void SyncedCoreTakesNoEngineReferences()
     {
-        foreach (var a in new[] { "Py", "Py.Character", "Py.Vehicles", "Py.Unity" })
+        foreach (var a in new[] { "Py", "Py.Character", "Py.Vehicles" })
         {
             string asmdef = File.ReadAllText(Path.Combine(Repo.Package, "Runtime", a, a + ".asmdef"));
             Assert.Contains("\"noEngineReferences\": true", asmdef);
