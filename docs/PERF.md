@@ -819,3 +819,28 @@ Steady-state samples at 50k cars, `--world --solver`, one core:
 On one core that is about 1.2% of the frame. With 4 cores the count runs in the parallel part and the serial reaction pass goes away: best frame at 50k over three interleaved runs is 37.6 / 37.4 / 38.2 ms on main and 35.6 / 34.3 / 38.0 ms with the skip. In cache (1024 cars, method bench) the reaction pass goes from 5.2 ns per car (1.3 ns per wheel) to 1.3 ns per car.
 
 Digests at 10k are identical to main for default, `--round`, `--solver`, `--solver --round`, `--parallel`, `--parked`, `--substeps 12` and `--solver --parallel`; `--verify` at 1k to 1M is unchanged; goldens are identical at w1 and w4. A new test checks the count against the contacts and that both overloads push the same bits in the same order with cars on dynamic platforms.
+
+# Layer filters on the dynamic tree (`vehicles/wheel-sweep`)
+
+## What changed
+
+At 50k cars the wheel rays' walk of the dynamic tree (`Bvh.Sweep` from `World.CastRays`) was the only part of a vehicle frame that grew with the fleet: 14% of one-core samples at 10k and 15 to 18% at 50k, about 105 ns per ray over 4 internal nodes and 2.3 items. A warm second pass over the same rays cost 75% of the first, so it was bound by the per-node work rather than memory. Every item it reached was a chassis that `SolidRayVisitor` then rejects by filter.
+
+`Bvh.Layered` (off by default; the vehicle test fleet and bench turn it on for `World.DynamicTree`) keeps one `Filter` per wide child slot: the OR of `BelongsTo` and `CollidesWith` of every body below it, and the group index when all of them share it. A slot whose bodies mix a positive group with others is marked mixed and is never skipped by a query with a positive group. `Bvh.SweepLayered` is `Bvh.Sweep` with one extra test per node: the four slot filters are checked against the ray's filter and rejected slots are dropped from the ray mask. Skipping is exact, because the visitor rejects such a body first, with no side effects, so hits, their order and every later `maxFraction` are the same bits. The unions are computed bottom-up from the bodies after every build, refit and no-move broadphase update (`World.RefreshLayers`), so they follow `ModeSpan` filter changes; they are invalid (and the sweep falls back to `Sweep`) whenever the tree's build count changed since the last refresh.
+
+## Results
+
+Paired in one process, alternating the flag every 2 frames, median frame, `--world --solver` (4 vCPU VM):
+
+| cars | 1 core plain | 1 core layered | 4 cores plain | 4 cores layered |
+|---|---|---|---|---|
+| 1k | 3.57 ms | 3.07 ms (-14%) | 2.96 ms | 2.72 ms (-8%) |
+| 10k | 35.5 ms | 30.1 ms (-15%) | 17.5 ms | 15.5 ms (-12%) |
+| 50k | 131.8 ms | 108.7 ms (-18%) | 53.3 ms | 48.3 ms (-9%) |
+
+One-core samples at 50k: the dynamic sweep goes from about 15% to 2.1% (`SweepLayered`); the static tree sweep is unchanged. Refreshing the unions costs about 3.5 ns per body (14 us for the 4096-body pile in `LayeredRayBench.RefreshLayers`), about 0.2 ms a frame at 50k. In the pile (rays straight down through a mixed stack, a filter that accepts one body in eight) the per-ray cost is the same within noise, since nearly every slot holds an accepted body.
+
+Dropped on the way, all bit-identical and all slower or no better: the indexed grid on the dynamic tree (the grid build adds about 11 ms of broadphase at 50k), a hoisted SIMD ray walk (80 ns against 55 ns per ray in a micro bench), and tracing packets of 4 rays through the union of their boxes and replaying per ray (13% plus 4.7% of samples against 15%).
+
+Digests at 10k are identical to main for all nine flag sets, `--verify` is unchanged, and goldens are identical at w1 and w4. New tests cast 6000 random rays with random filters (including zero, default, negative and positive groups) at 900 bodies with and without layers after a build, 30 steps, a filter change and a rebuild, under three seeds, and compare every hit field bit for bit; others check that a filter span reaches the unions when nothing moves and that a positive-group query finds its body in a mixed node.
+

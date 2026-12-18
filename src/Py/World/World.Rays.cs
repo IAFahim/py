@@ -90,6 +90,7 @@ namespace Py
 #else
             v.Fields = null;
 #endif
+            bool layered = DynamicTree.LayersReady;
             int end = start + count;
             for (int b0 = start; b0 < end; b0 += RayBlock)
             {
@@ -115,7 +116,8 @@ namespace Py
                     v.Normal = default;
                     v.Slot = i - b0;
                     StaticTree.SweepPruned(input.Origin, v.Delta, default, 1f, ref v);
-                    DynamicTree.Sweep(input.Origin, v.Delta, default, v.Best, ref v);
+                    if (layered) DynamicTree.SweepLayered(input.Origin, v.Delta, default, v.Best, input.Filter, ref v);
+                    else DynamicTree.Sweep(input.Origin, v.Delta, default, v.Best, ref v);
                     ref var slot = ref slots[i - b0];
                     slot.Start = input.Origin;
                     slot.Delta = v.Delta;
