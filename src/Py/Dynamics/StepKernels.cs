@@ -485,12 +485,12 @@ namespace Py
                 if (j == i) continue;
                 if (k >= staticCount)
                 {
-                    if (!sw[j].Overlaps(box)) continue;
                     ref var bj = ref bodies[j];
                     bool asleep = (bj.Flags & BodyFlags.Sleeping) != 0;
                     bool jMoves = (bj.Flags & BodyFlags.Kinematic) == 0 && (bj.Mode & Modes.Frozen) == 0 && !asleep;
                     if (jMoves && (kin || j < i)) continue;
                     if (!jMoves && kin && j < i && (bj.Flags & BodyFlags.ReportTriggers) != 0) continue;
+                    if (!sw[j].Overlaps(box)) continue;
                     if (asleep && wakes && Collides(bodies, job.Materials, i, j, !kin))
                     {
                         MarkWake(job, j);
