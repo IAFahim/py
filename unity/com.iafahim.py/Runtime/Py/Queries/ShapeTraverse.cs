@@ -9,9 +9,10 @@ namespace Py
         bool VisitChild(int childShape, in Pose childPose, int subKey, ref float maxFraction);
     }
 
+    [SkipLocalsInit]
     public static unsafe class ShapeTraverse
     {
-        public static void Sweep<V>(in ShapeStore store, in Shape s, V3 origin, V3 delta, V3 inflate, float maxFraction, ref V visitor) where V : struct, ILeafVisitor
+        public static void Sweep<V>(in ShapeStore store, in Shape s, in V3 origin, in V3 delta, in V3 inflate, float maxFraction, ref V visitor) where V : struct, ILeafVisitor
         {
             float max = maxFraction;
             switch (s.Type)
@@ -45,63 +46,38 @@ namespace Py
             }
         }
 
-        static void SweepTree<V>(in ShapeStore store, in Shape s, V3 origin, V3 delta, V3 inflate, ref float max, ref V visitor, bool mesh) where V : struct, ILeafVisitor
+        [SkipLocalsInit]
+        static void SweepTree<V>(in ShapeStore store, in Shape s, in V3 origin, in V3 delta, in V3 inflate, ref float max, ref V visitor, bool mesh) where V : struct, ILeafVisitor
         {
             if (s.Count == 0) return;
             var nodes = store.Nodes.Ptr + s.Data;
             var items = store.NodeItems.Ptr;
             var inv = new V3(1f / delta.x, 1f / delta.y, 1f / delta.z);
-            int* st = stackalloc int[64];
-            float* sd = stackalloc float[64];
-            if (!Inflated(nodes[0].Bounds, inflate).RayHit(origin, inv, max, out float t0)) return;
+            int* st = stackalloc int[Wide.StackSize];
+            float* sd = stackalloc float[Wide.StackSize];
+            float* enter = stackalloc float[4];
+            int* order = stackalloc int[4];
             int sp = 0;
             st[sp] = 0;
-            sd[sp++] = t0;
+            sd[sp++] = float.NegativeInfinity;
             while (sp > 0)
             {
                 --sp;
                 if (sd[sp] > max) continue;
-                ref var n = ref nodes[st[sp]];
-                if (n.IsLeaf)
+                int code = st[sp];
+                if (code < 0)
                 {
-                    for (int i = 0; i < n.Count; i++)
-                        if (!VisitItem(store, s, items[n.First + i], mesh, ref max, ref visitor)) return;
+                    int leaf = ~code;
+                    int first = leaf >> 3, end = first + (leaf & 7);
+                    for (int i = first; i < end; i++)
+                        if (!VisitItem(store, s, items[i], mesh, ref max, ref visitor)) return;
                     continue;
                 }
-                bool hl = Inflated(nodes[n.Left].Bounds, inflate).RayHit(origin, inv, max, out float tl);
-                bool hr = Inflated(nodes[n.Right].Bounds, inflate).RayHit(origin, inv, max, out float tr);
-                if (hl && hr)
-                {
-                    if (tl <= tr)
-                    {
-                        st[sp] = n.Right;
-                        sd[sp++] = tr;
-                        st[sp] = n.Left;
-                        sd[sp++] = tl;
-                    }
-                    else
-                    {
-                        st[sp] = n.Left;
-                        sd[sp++] = tl;
-                        st[sp] = n.Right;
-                        sd[sp++] = tr;
-                    }
-                }
-                else if (hl)
-                {
-                    st[sp] = n.Left;
-                    sd[sp++] = tl;
-                }
-                else if (hr)
-                {
-                    st[sp] = n.Right;
-                    sd[sp++] = tr;
-                }
+                var n = nodes + code;
+                int mask = Wide.RayMask(n, origin, inv, inflate, max, enter);
+                sp = Wide.PushNear(n, mask, enter, order, st, sd, sp);
             }
         }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static Aabb Inflated(in Aabb b, V3 inflate) => new Aabb(b.min - inflate, b.max + inflate);
 
         public static void Nearest<V>(in ShapeStore store, in Shape s, in Aabb query, float maxDistance, ref V visitor) where V : struct, ILeafVisitor
         {
@@ -120,96 +96,64 @@ namespace Py
             }
         }
 
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static float GapSq(in Aabb a, in Aabb b)
-        {
-            float gx = M.Max(M.Max(a.min.x - b.max.x, b.min.x - a.max.x), 0f);
-            float gy = M.Max(M.Max(a.min.y - b.max.y, b.min.y - a.max.y), 0f);
-            float gz = M.Max(M.Max(a.min.z - b.max.z, b.min.z - a.max.z), 0f);
-            return gx * gx + gy * gy + gz * gz;
-        }
-
+        [SkipLocalsInit]
         static void NearestTree<V>(in ShapeStore store, in Shape s, in Aabb query, ref float max, ref V visitor, bool mesh) where V : struct, ILeafVisitor
         {
             if (s.Count == 0) return;
             var nodes = store.Nodes.Ptr + s.Data;
             var items = store.NodeItems.Ptr;
-            int* st = stackalloc int[64];
-            float* sd = stackalloc float[64];
-            float g0 = GapSq(nodes[0].Bounds, query);
-            float lim = M.Max(max, 0f);
-            if (g0 > lim * lim) return;
+            int* st = stackalloc int[Wide.StackSize];
+            float* sd = stackalloc float[Wide.StackSize];
+            float* gap = stackalloc float[4];
+            int* order = stackalloc int[4];
             int sp = 0;
             st[sp] = 0;
-            sd[sp++] = g0;
+            sd[sp++] = 0f;
             while (sp > 0)
             {
                 --sp;
-                lim = M.Max(max, 0f);
+                float lim = M.Max(max, 0f);
                 float lim2 = lim * lim;
                 if (sd[sp] > lim2) continue;
-                ref var n = ref nodes[st[sp]];
-                if (n.IsLeaf)
+                int code = st[sp];
+                if (code < 0)
                 {
-                    for (int i = 0; i < n.Count; i++)
-                        if (!VisitItem(store, s, items[n.First + i], mesh, ref max, ref visitor)) return;
+                    int leaf = ~code;
+                    int first = leaf >> 3, end = first + (leaf & 7);
+                    for (int i = first; i < end; i++)
+                        if (!VisitItem(store, s, items[i], mesh, ref max, ref visitor)) return;
                     continue;
                 }
-                float gl = GapSq(nodes[n.Left].Bounds, query);
-                float gr = GapSq(nodes[n.Right].Bounds, query);
-                bool hl = gl <= lim2, hr = gr <= lim2;
-                if (hl && hr)
-                {
-                    if (gl <= gr)
-                    {
-                        st[sp] = n.Right;
-                        sd[sp++] = gr;
-                        st[sp] = n.Left;
-                        sd[sp++] = gl;
-                    }
-                    else
-                    {
-                        st[sp] = n.Left;
-                        sd[sp++] = gl;
-                        st[sp] = n.Right;
-                        sd[sp++] = gr;
-                    }
-                }
-                else if (hl)
-                {
-                    st[sp] = n.Left;
-                    sd[sp++] = gl;
-                }
-                else if (hr)
-                {
-                    st[sp] = n.Right;
-                    sd[sp++] = gr;
-                }
+                var n = nodes + code;
+                int mask = Wide.GapMask(n, query, lim2, gap);
+                sp = Wide.PushNear(n, mask, gap, order, st, sd, sp);
             }
         }
 
+        [SkipLocalsInit]
         static void OverlapTree<V>(in ShapeStore store, in Shape s, in Aabb box, ref float max, ref V visitor, bool mesh) where V : struct, ILeafVisitor
         {
             if (s.Count == 0) return;
             var nodes = store.Nodes.Ptr + s.Data;
             var items = store.NodeItems.Ptr;
-            int* st = stackalloc int[64];
+            int* st = stackalloc int[Wide.StackSize];
             int sp = 0;
             st[sp++] = 0;
             while (sp > 0)
             {
-                ref var n = ref nodes[st[--sp]];
-                if (!n.Bounds.Overlaps(box)) continue;
-                if (n.IsLeaf)
+                int code = st[--sp];
+                if (code < 0)
                 {
-                    for (int i = 0; i < n.Count; i++)
-                        if (!VisitItem(store, s, items[n.First + i], mesh, ref max, ref visitor)) return;
+                    int leaf = ~code;
+                    int first = leaf >> 3, end = first + (leaf & 7);
+                    for (int i = first; i < end; i++)
+                        if (!VisitItem(store, s, items[i], mesh, ref max, ref visitor)) return;
+                    continue;
                 }
-                else
-                {
-                    st[sp++] = n.Right;
-                    st[sp++] = n.Left;
-                }
+                var n = nodes + code;
+                int mask = Wide.OverlapMask(n, box);
+                for (int k = 3; k >= 0; k--)
+                    if ((mask & (1 << k)) != 0) st[sp++] = Wide.Code(n, k);
             }
         }
 
@@ -237,7 +181,7 @@ namespace Py
                     if (!HeightfieldCell(store, s, x, z, box.min.y, box.max.y, ref max, ref visitor)) return;
         }
 
-        static void HeightfieldSweep<V>(in ShapeStore store, in Shape s, V3 origin, V3 delta, V3 inflate, ref float max, ref V visitor) where V : struct, ILeafVisitor
+        static void HeightfieldSweep<V>(in ShapeStore store, in Shape s, in V3 origin, in V3 delta, in V3 inflate, ref float max, ref V visitor) where V : struct, ILeafVisitor
         {
             var scale = s.A;
             var inf = inflate + new V3(s.Radius, 0f, s.Radius);

@@ -12,6 +12,7 @@ namespace Py
             return body != ignore && b.IsAlive && (b.Mode & Modes.NoQuery) == 0 && Filter.IsEnabled(filter, b.Filter);
         }
 
+        [SkipLocalsInit]
         public readonly bool CastRay<C>(in RayInput input, ref C collector) where C : struct, ICollector<RayHit>
         {
             var v = new RayVisitor<C>();
@@ -37,6 +38,7 @@ namespace Py
             return r;
         }
 
+        [SkipLocalsInit]
         struct RayVisitor<C> : ISweepVisitor where C : struct, ICollector<RayHit>
         {
             public Body* Bodies;
@@ -69,9 +71,11 @@ namespace Py
             }
         }
 
+        [SkipLocalsInit]
         public readonly bool CastShape<C>(in CastInput input, ref C collector) where C : struct, ICollector<CastHit>
         {
-            var v = new CastVisitor<C>();
+            CastVisitor<C> v;
+            v.Stop = false;
             v.Bodies = Bodies.Ptr;
             v.Bounds = Bounds.Ptr;
             v.Shapes = Shapes;
@@ -97,6 +101,7 @@ namespace Py
             return r;
         }
 
+        [SkipLocalsInit]
         struct CastVisitor<C> : ISweepVisitor where C : struct, ICollector<CastHit>
         {
             public Body* Bodies;
@@ -131,6 +136,7 @@ namespace Py
             }
         }
 
+        [SkipLocalsInit]
         public readonly bool Distance<C>(in DistanceInput input, ref C collector) where C : struct, ICollector<DistanceHit>
         {
             var box = Aabb.Transform(input.Pose, Shapes[input.Shape].LocalBounds).Expanded(M.Max(input.MaxDistance, 0f));
@@ -155,6 +161,7 @@ namespace Py
             return r;
         }
 
+        [SkipLocalsInit]
         struct DistanceVisitor<C> : IBodyCollector where C : struct, ICollector<DistanceHit>
         {
             public Body* Bodies;

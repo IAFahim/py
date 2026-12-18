@@ -19,11 +19,13 @@ namespace Py
     {
         public Buf<TreeNode> Nodes;
         public Buf<int> Items;
+        public AlignedBuf<WideNode> Wide;
         public float BuiltCost;
         public float Cost;
         Buf<BuildBox> boxes;
         Buf<byte> bins;
         Buf<BuildTask> tasks;
+        Buf<int> wideSource;
 
         const int LeafSize = 4;
         const int Bins = 12;
@@ -46,6 +48,8 @@ namespace Py
             b.boxes = new Buf<BuildBox>(capacity + 1);
             b.bins = new Buf<byte>(capacity + 1);
             b.tasks = new Buf<BuildTask>(64);
+            b.Wide = new AlignedBuf<WideNode>(capacity / 2 + 1);
+            b.wideSource = new Buf<int>(capacity * 2 + 4);
             return b;
         }
 
@@ -81,6 +85,8 @@ namespace Py
         void Prepare(int count)
         {
             Nodes.Clear();
+            Wide.Clear();
+            wideSource.Clear();
             Items.Resize(count);
             boxes.Resize(count);
             bins.Resize(count);
@@ -179,11 +185,13 @@ namespace Py
                 tasks.Add(new BuildTask { Bounds = lb, Centers = lc, Node = left, Start = t.Start, End = mid, Depth = t.Depth + 1 });
             }
             BuiltCost = Cost = InternalCost(Nodes.Ptr, Nodes.Length);
+            Py.Wide.Collapse(Nodes.Ptr, Nodes.Length, ref Wide, ref wideSource, 0);
         }
 
         public void Refit(Aabb* bounds)
         {
             Cost = Refit(Nodes.Ptr, Nodes.Length, Items.Ptr, bounds);
+            Py.Wide.Refresh(Nodes.Ptr, Wide.Ptr, wideSource.Ptr, Wide.Length);
         }
 
         [SkipLocalsInit]
@@ -481,54 +489,63 @@ namespace Py
             (bins.Ptr[a], bins.Ptr[b]) = (bins.Ptr[b], bins.Ptr[a]);
         }
 
+        [SkipLocalsInit]
         public readonly void Overlap<C>(in Aabb box, ref C collector) where C : struct, IBodyCollector
         {
-            if (Nodes.Length == 0) return;
-            int* st = stackalloc int[64];
+            if (Wide.Length == 0) return;
+            var wide = Wide.Ptr;
+            var items = Items.Ptr;
+            int* st = stackalloc int[Py.Wide.StackSize];
             int sp = 0;
             st[sp++] = 0;
             while (sp > 0)
             {
-                ref var n = ref Nodes.Ptr[st[--sp]];
-                if (!n.Bounds.Overlaps(box)) continue;
-                if (n.IsLeaf)
+                int code = st[--sp];
+                if (code < 0)
                 {
-                    for (int i = 0; i < n.Count; i++)
-                        if (!collector.Add(Items.Ptr[n.First + i])) return;
+                    int leaf = ~code;
+                    int first = leaf >> 3, end = first + (leaf & 7);
+                    for (int i = first; i < end; i++)
+                        if (!collector.Add(items[i])) return;
+                    continue;
                 }
-                else
-                {
-                    st[sp++] = n.Right;
-                    st[sp++] = n.Left;
-                }
+                var n = wide + code;
+                int mask = Py.Wide.OverlapMask(n, box);
+                for (int k = 3; k >= 0; k--)
+                    if ((mask & (1 << k)) != 0) st[sp++] = Py.Wide.Code(n, k);
             }
         }
 
-        public readonly void Sweep<C>(V3 origin, V3 delta, V3 inflate, float maxFraction, ref C visitor) where C : struct, ISweepVisitor
+        [SkipLocalsInit]
+        public readonly void Sweep<C>(in V3 origin, in V3 delta, in V3 inflate, float maxFraction, ref C visitor) where C : struct, ISweepVisitor
         {
-            if (Nodes.Length == 0) return;
             var inv = new V3(1f / delta.x, 1f / delta.y, 1f / delta.z);
-            int* st = stackalloc int[64];
-            int sp = 0;
-            st[sp++] = 0;
             float max = maxFraction;
+            if (Wide.Length == 0) return;
+            var wide = Wide.Ptr;
+            var items = Items.Ptr;
+            int* st = stackalloc int[Py.Wide.StackSize];
+            float* sd = stackalloc float[Py.Wide.StackSize];
+            float* enter = stackalloc float[4];
+            int sp = 0;
+            st[sp] = 0;
+            sd[sp++] = float.NegativeInfinity;
             while (sp > 0)
             {
-                ref var n = ref Nodes.Ptr[st[--sp]];
-                var b = new Aabb(n.Bounds.min - inflate, n.Bounds.max + inflate);
-                if (!b.RayHit(origin, inv, max, out _)) continue;
-                if (n.IsLeaf)
+                --sp;
+                if (sd[sp] > max) continue;
+                int code = st[sp];
+                if (code < 0)
                 {
-                    for (int i = 0; i < n.Count; i++)
-                    {
-                        if (!visitor.Visit(Items.Ptr[n.First + i], ref max)) return;
-                    }
+                    int leaf = ~code;
+                    int first = leaf >> 3, end = first + (leaf & 7);
+                    for (int i = first; i < end; i++)
+                        if (!visitor.Visit(items[i], ref max)) return;
+                    continue;
                 }
-                else
-                {
-                    st[sp++] = n.Right;
-                    st[sp++] = n.Left;
-                }
+                var n = wide + code;
+                int mask = Py.Wide.RayMask(n, origin, inv, inflate, max, enter);
+                sp = Py.Wide.PushOrdered(n, mask, enter, st, sd, sp);
             }
         }
 
@@ -539,6 +556,8 @@ namespace Py
             boxes.Dispose();
             bins.Dispose();
             tasks.Dispose();
+            Wide.Dispose();
+            wideSource.Dispose();
         }
     }
 

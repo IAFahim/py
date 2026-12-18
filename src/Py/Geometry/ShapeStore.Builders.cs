@@ -114,13 +114,9 @@ namespace Py
             int nodeFirst = Nodes.Length;
             int itemFirst = NodeItems.Length;
             for (int i = 0; i < tree.Items.Length; i++) NodeItems.Add(tree.Items.Ptr[i]);
-            for (int i = 0; i < tree.Nodes.Length; i++)
-            {
-                var n = tree.Nodes.Ptr[i];
-                if (n.IsLeaf) n.First += itemFirst;
-                Nodes.Add(n);
-            }
-            nodeCount = tree.Nodes.Length;
+            var source = new Buf<int>(4);
+            nodeCount = Wide.Collapse(tree.Nodes.Ptr, tree.Nodes.Length, ref Nodes, ref source, itemFirst);
+            source.Dispose();
             tree.Dispose();
             return nodeFirst;
         }

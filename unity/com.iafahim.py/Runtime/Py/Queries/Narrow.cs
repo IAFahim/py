@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 
 namespace Py
 {
+    [SkipLocalsInit]
     public static unsafe class Narrow
     {
         const int MaxCastIterations = 40;
@@ -285,7 +286,15 @@ namespace Py
             }
             var ls = pose.InverseApply(start);
             var ld = pose.InverseRotate(delta);
-            var v = new RayLeafVisitor { Store = store, Start = ls, Delta = ld, Best = maxFraction, Shape = shapeId };
+            RayLeafVisitor v;
+            v.Store = store;
+            v.Start = ls;
+            v.Delta = ld;
+            v.Best = maxFraction;
+            v.Normal = default;
+            v.SubKey = 0;
+            v.Hit = false;
+            v.Shape = shapeId;
             ShapeTraverse.Sweep(store, s, ls, ld, default, maxFraction, ref v);
             fraction = v.Best;
             normal = pose.Rotate(v.Normal);
@@ -293,6 +302,7 @@ namespace Py
             return v.Hit;
         }
 
+        [SkipLocalsInit]
         struct RayLeafVisitor : ILeafVisitor
         {
             public ShapeStore Store;
@@ -344,9 +354,9 @@ namespace Py
             ref var cs = ref store.Shapes.Ptr[castShape];
             ref var ts = ref store.Shapes.Ptr[targetShape];
             subKey = 0;
-            var mc = Convex.FromShape(store, cs, start);
             if (ts.IsConvex)
             {
+                var mc = Convex.FromShape(store, cs, start);
                 var tc = Convex.FromShape(store, ts, targetPose);
                 if (!CastConvex(mc, translation, tc, maxFraction, out fraction, out position, out normal)) return false;
                 if (!Gjk.HasClosedForm(mc.Type, tc.Type)) SnapFaceNormal(store, ts, tc, position, ref normal);
@@ -358,7 +368,15 @@ namespace Py
             var bb = cs.LocalBounds;
             var relBounds = Aabb.Transform(rel, bb);
             var inflate = relBounds.Extents * 0.5f;
-            var v = new CastLeafVisitor { Store = store, Moving = localMoving, Translation = lt, Best = maxFraction };
+            CastLeafVisitor v;
+            v.Store = store;
+            v.Moving = localMoving;
+            v.Translation = lt;
+            v.Best = maxFraction;
+            v.Position = default;
+            v.Normal = default;
+            v.SubKey = 0;
+            v.Hit = false;
             ShapeTraverse.Sweep(store, ts, relBounds.Center, lt, inflate, maxFraction, ref v);
             fraction = v.Best;
             position = targetPose.Apply(v.Position);
@@ -367,6 +385,7 @@ namespace Py
             return v.Hit;
         }
 
+        [SkipLocalsInit]
         struct CastLeafVisitor : ILeafVisitor
         {
             public ShapeStore Store;
@@ -446,6 +465,7 @@ namespace Py
             return v.Hit;
         }
 
+        [SkipLocalsInit]
         struct DistanceLeafVisitor : ILeafVisitor
         {
             public ShapeStore Store;
