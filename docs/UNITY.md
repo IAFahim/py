@@ -2,7 +2,7 @@
 
 py stays plain .NET. The Unity package is a thin adapter: py's own source compiled by Unity, a reinterpret bridge to Unity.Mathematics, optional Entities glue and an optional Unity Physics query backend. No physics logic lives in the package.
 
-Unity itself is not available on the machine that built this package, so everything here is compiled and tested against Unity's real sources or field-for-field stubs, never inside the editor. The checklist at the end is the part that still needs one real Unity run.
+The package is compiled and tested two ways: in plain .NET against Unity's real sources or field-for-field stubs (part of the gate), and inside the Unity 7 editor. The checklist at the end is the Unity run, with the results of the last one.
 
 ## Layout
 
@@ -14,11 +14,11 @@ unity/com.iafahim.py/
     Py/                        synced copy of src/Py           + Py.asmdef            (noEngineReferences)
     Py.Character/              synced copy of src/Py.Character + Py.Character.asmdef  (references Py)
     Py.Vehicles/               synced copy of src/Py.Vehicles  + Py.Vehicles.asmdef   (references Py)
-    Py.Unity/                  PyUnity bridge, PyUnityLayout check (Py, Unity.Mathematics, Collections, Burst; noEngineReferences)
+    Py.Unity/                  PyUnity bridge, PyUnityLayout check (Py, Unity.Mathematics, Collections, Burst; sees the engine's math module)
     Py.Unity.Entities/         components, copy jobs, PyStepSystem (only compiled when com.unity.entities >= 1.0 is present: PY_ENTITIES)
     Py.Unity.Physics/          UnityPhysicsQueries, UnityWheelGround, UnityImpulseSink, Filter/Material/hit mapping (only with com.unity.physics >= 1.0: PY_UNITY_PHYSICS)
   Editor/                      layout check at domain reload
-  Tests/Runtime/               NUnit tests for the Unity Test Runner (UNITY_INCLUDE_TESTS)
+  Tests/Runtime/               NUnit tests for the Unity Test Runner, PlayMode (UNITY_INCLUDE_TESTS)
 ```
 
 Every folder carries a `csc.rsp` with `-nullable:enable` (py uses `?` annotations) and every file and folder carries a `.meta`.
@@ -33,7 +33,7 @@ Package Manager, "Add package from git URL":
 https://github.com/IAFahim/py.git?path=/unity/com.iafahim.py
 ```
 
-The repository is private, so git on that machine needs credentials for it. For local work on py itself, add it to `Packages/manifest.json` as `"com.iafahim.py": "file:/path/to/py/unity/com.iafahim.py"`; Unity then compiles the files in place.
+For local work on py itself, add it to `Packages/manifest.json` as `"com.iafahim.py": "file:/path/to/py/unity/com.iafahim.py"`; Unity then compiles the files in place.
 
 Dependencies pulled in: `com.unity.burst`, `com.unity.collections`, `com.unity.mathematics`. Add `com.unity.entities` and/or `com.unity.physics` to turn on the optional assemblies. Unity Physics 1.5 and Entities 1.5 need Unity 6000.0; the core and the bridge only need 2022.3.
 
@@ -135,15 +135,13 @@ What is known without the editor:
 - `World.Step(workers > 1)` uses py's own `StepPool` threads; inside a job use `Step()` (one worker).
 - Burst compiles only reachable code, so `ToString`, `GetHashCode` and `HashCode.Combine` in py's math types do not matter unless called.
 
-## Untested without Unity
+## What Unity 7 needs
 
-- Any compile by Unity's own compiler, Burst, IL2CPP or the job safety system.
-- The `.asmdef` files: `versionDefines` + `defineConstraints` behaviour, references by name to optional assemblies, `noEngineReferences`, `csc.rsp`.
-- `.meta` files accepted by the importer.
-- The Entities system at runtime (scheduling, `GetComponentDataPtrRW` change versions, singleton lookup).
-- `UnityPhysicsQueries` against a real `CollisionWorld`: the .NET tests feed the adapters planted hits and planted bodies through stubs, which proves the mapping, filtering, ignore, closest, overlap order and the layouts against Unity's sources, but not that py's and Unity's normal, position and fraction conventions agree or that `CollisionWorld.OverlapAabb` returns the same set as py (the two Unity Physics tests below check that).
+- Unity 7 forwards `Unity.Mathematics` types to `UnityEngine.MathematicsModule`. An assembly with `noEngineReferences` cannot name `float3` (CS1069), so `Py.Unity` and `Py.Unity.Physics` have it off. `Py`, `Py.Character` and `Py.Vehicles` keep it on, and `SyncTests` checks that.
+- Every type with static fields must say whether Unity resets them between Play sessions (UAL0010, UAL0013). `StepPool`, `SpinBarrier` and `PyMemory` keep theirs: worker threads, their locks and the allocator hook outlive a Play session. The attribute is declared in `src/Py/Memory/NoAutoStaticsCleanup.cs`, because an engine-free assembly cannot see Unity's own.
+- Unity prints package warnings only for `file:` installs, not for git URLs.
 
-## Checklist for the first Unity run
+## Unity checklist
 
 1. New Unity 6000.0 project, add Entities 1.5 and Unity Physics 1.5, then add the package from the git URL (or `file:`). Console must show no errors from `com.iafahim.py`, no "has no meta file" messages and no `py: layout of ...` error (that line comes from `PyLayoutCheck` and covers Unity Physics too). The one warning to expect is CS0436 if Unity's class library already ships `SkipLocalsInitAttribute` (py declares its own for netstandard2.1); note it if it appears.
 2. Check that `Py`, `Py.Character`, `Py.Vehicles`, `Py.Unity`, `Py.Unity.Entities`, `Py.Unity.Physics` appear in the Project window's Packages view and that no layout error was logged at domain reload.
