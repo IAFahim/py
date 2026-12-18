@@ -40,7 +40,24 @@ namespace Py.Bench
             int gapReused = 0;
             for (int i = 0; i < w.GapCache.Length; i++) if (w.GapCache[i].Age > 0) gapReused++;
             Console.WriteLine($"pairs {keyCount}, pair infos {infoCount}, manifolds {w.ManifoldCount}, cached {w.ContactCache.Length}, gaps {w.GapCache.Length} ({gapReused} reused)");
+            if (Environment.GetEnvironmentVariable("TILEEXP") is string te) { var parts = te.Split(','); TileExp.Run(w, int.Parse(parts[0]), int.Parse(parts[1])); w.Dispose(); return 0; }
             bool only = args.Length > 2;
+            int remap = Environment.GetEnvironmentVariable("REMAP") is string rs ? int.Parse(rs) : 0;
+            if (remap > 0)
+            {
+                unsafe
+                {
+                    var sh = w.Jobs(out _, out _, out _, out _);
+                    int nb = w.BlockCount;
+                    for (int bi = 0; bi < nb; bi++)
+                        for (int l = 0; l < 8; l++)
+                        {
+                            int A = sh->Blocks[bi].A[l], B = sh->Blocks[bi].B[l];
+                            if (A > 0) sh->Blocks[bi].A[l] = 1 + (A - 1) % remap;
+                            if (B > 0) sh->Blocks[bi].B[l] = 1 + (B - 1) % remap;
+                        }
+                }
+            }
             for (int round = 0; round < rounds; round++)
             {
                 if (only) Console.WriteLine($"{args[2]} {Time(ref w, args[2] == "solve" ? 0 : args[2] == "pairs" ? 2 : args[2] == "prepare" ? 3 : 1, 21):F2} ms (median of 21)");
