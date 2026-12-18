@@ -819,3 +819,23 @@ Steady-state samples at 50k cars, `--world --solver`, one core:
 On one core that is about 1.2% of the frame. With 4 cores the count runs in the parallel part and the serial reaction pass goes away: best frame at 50k over three interleaved runs is 37.6 / 37.4 / 38.2 ms on main and 35.6 / 34.3 / 38.0 ms with the skip. In cache (1024 cars, method bench) the reaction pass goes from 5.2 ns per car (1.3 ns per wheel) to 1.3 ns per car.
 
 Digests at 10k are identical to main for default, `--round`, `--solver`, `--solver --round`, `--parallel`, `--parked`, `--substeps 12` and `--solver --parallel`; `--verify` at 1k to 1M is unchanged; goldens are identical at w1 and w4. A new test checks the count against the contacts and that both overloads push the same bits in the same order with cars on dynamic platforms.
+
+# Store chassis motions on worker threads (`vehicles/parallel-store`)
+
+## What changed
+
+`VehicleWorld.Store` ran on one thread after the parallel vehicle step. For each car it read the spec (for `Disabled`), the body flags (for sleep) and the telemetry, wrote the chassis velocity into the world `Motion`, and added a zero push to wake a sleeping chassis. Pushes share one buffer, so it could not run in ranges. `StepRange` now records the decision in a new `VehicleTelemetry.Store` byte (`Skip`, `Write` or `WriteAndWake`; the struct stays 24 bytes) while the spec and body flags are already loaded. Two new methods split the work: `StoreMotions(in World, bodies, chassis, telemetry, start, end)` writes motions only, reads no spec and no body flags, and touches no other car, so its ranges can run on separate threads; `Wake(ref World, bodies, telemetry)` then adds the wake pushes on one thread, in car order. Together they give the same motions and the same pushes in the same order as `Store`, which stays as it was. The store phase needs its own barrier after the vehicle step, because during `Step` a wheel resting on another car reads that car's velocity from the world. It cannot go inside `World.Step`'s worker phases without a core hook. The test fleet runs the store on workers from 8192 cars up and on one thread below that.
+
+## Results
+
+Store phase only, timed inside real 4-core frames, alternating serial and worker store frame by frame on the same fleet (median of 100 each, two runs):
+
+| cars | serial `StoreMotions` + `Wake` | worker `StoreMotions` + serial `Wake` |
+|---|---|---|
+| 1,000 | 0.014 / 0.029 ms | 0.040 / 0.065 ms |
+| 10,000 | 0.125 / 0.144 ms | 0.108 / 0.131 ms |
+| 50,000 | 1.18 / 1.38 ms | 0.70 / 0.85 ms |
+
+The old `Store` took 2.1 ms at 50k in the one-core split; about 0.65 ms of that was the spec read alone. On one core the whole frame is unchanged, because `World.Step` then loads the body lines that `Store` used to load. Whole 4-core frames, alternating old `Store` and the new path on one fleet, 150 frames each (median, two runs): 1k 7.19 / 4.67 ms against 7.19 / 4.38 ms, 10k 11.2 / 12.0 ms against 11.7 / 12.3 ms, 50k 58.4 / 62.9 ms against 55.8 / 60.4 ms. The VM's noise is larger than the 1k and 10k differences; at 50k the median drops by about 2.5 ms. In cache (1024 cars, method bench, `DOTNET_TieredCompilation=0`) `Store` is 12.6 ns per car, `StoreMotions` 9.0 ns and `Wake` 0.7 ns. With tiered compilation the method bench reads `Wake` at about 10 ns, because it stays on its first-tier code for that run; the frame bench does not show this.
+
+Digests at 10k are identical to main for default, `--round`, `--solver`, `--solver --round`, `--parallel`, `--parked`, `--substeps 12`, `--solver --parallel` and `--solver --parallel --parked`; `--verify` is unchanged; goldens are identical at w1 and w4 (the golden scenes still call `Store`). A new test runs `StoreMotions` over two ranges in reverse order plus `Wake` against `Store` every frame, bit for bit, with resting, waking and disabled cars.

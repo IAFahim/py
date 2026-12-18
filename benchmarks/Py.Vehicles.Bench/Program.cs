@@ -255,7 +255,8 @@ namespace Py.Vehicles.Bench
                 watch.Stop();
                 vehicles += watch.Elapsed.TotalMilliseconds;
                 watch.Restart();
-                VehicleWorld.Store(ref fleet.World, fleet.BodyIds, fleet.Chassis, fleet.Specs, fleet.Telemetry, 0, count);
+                VehicleWorld.StoreMotions(in fleet.World, fleet.BodyIds, fleet.Chassis, fleet.Telemetry, 0, count);
+                VehicleWorld.Wake(ref fleet.World, fleet.BodyIds, fleet.Telemetry);
                 VehicleWorld.ApplyReactions(ref fleet.World, fleet.Specs, fleet.Telemetry, fleet.Contacts);
                 if (solver)
                 {
