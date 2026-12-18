@@ -68,6 +68,17 @@ public unsafe class DeterminismTests
     }
 
     [Fact]
+    public void GenericQuerySourceMatchesScopedQueries()
+    {
+        ulong scoped = Run(1, 0, null, null, out int g, out _);
+        using var t = new Town(Characters, 1);
+        t.GenericQueries = true;
+        for (int i = 0; i < Ticks; i++) t.Step(0, null, null);
+        Assert.Equal(scoped, t.Digest());
+        Assert.True(g > Characters / 2);
+    }
+
+    [Fact]
     public void RangeSplitTickWorkIsBitIdentical()
     {
         ulong whole = Run(1, 0, null, null, out int g, out _);
@@ -133,7 +144,8 @@ public unsafe class DeterminismTests
                 for (int i = c * batchSize; i < Math.Min(tt.Count, (c + 1) * batchSize); i++)
                 {
                     var s = tt.R.System.StepFor(tt.R.W, tt.R.Sys, tt.Contexts + c, i, Rig.Dt);
-                    CharacterUpdate.UpdateCharacter(ref tt.Rules, ref s);
+                    var env = new PyCharacterWorld(tt.R.W, tt.R.Sys);
+                    CharacterUpdate.UpdateCharacter(ref tt.Rules, ref env, ref s);
                 }
             });
             t.R.System.ApplyDeferredOrdered(ref t.R.World, t.Contexts, 4);

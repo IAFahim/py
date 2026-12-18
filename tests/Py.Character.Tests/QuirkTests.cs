@@ -66,7 +66,7 @@ public unsafe class QuirkTests
         var hit = CharacterHit.Create(Plane(V3.Up), false, true, default);
         var dir = V3.Forward;
         float remaining = 1f;
-        CharacterDefaults.OnMovementHit(ref r.Rules, ref s, ref hit, ref dir, ref remaining, V3.Forward, 0f, StepParams.Default);
+        CharacterDefaults.OnMovementHit(ref r.Rules, ref r.Env, ref s, ref hit, ref dir, ref remaining, V3.Forward, 0f, StepParams.Default);
         Assert.Equal(0f, remaining);
         Assert.False(float.IsNaN(r.S(c).Pose.pos.x + r.S(c).Pose.pos.y + r.S(c).Pose.pos.z));
         Assert.False(float.IsNaN(dir.x + dir.y + dir.z));

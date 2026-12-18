@@ -2,19 +2,18 @@ namespace Py.Character
 {
     public static unsafe partial class CharacterUpdate
     {
-        public static void ProcessCharacterHitDynamics<R>(ref R rules, ref CharacterStep s, V3 origVelDir) where R : struct, ICharacterRules
+        public static void ProcessCharacterHitDynamics<R, W>(ref R rules, ref W world, ref CharacterStep s, V3 origVelDir) where R : struct, ICharacterRules where W : struct, ICharacterWorld
         {
             ref var b = ref *s.State;
             ref var props = ref *s.Props;
             ref var ctx = ref *s.Context;
-            ref var world = ref *s.World;
             ctx.Processed.Clear();
             for (int i = 0; i < ctx.Hits.Length; i++)
             {
                 var hit = ctx.Hits.Ptr[i];
                 int other = hit.Hit.Body;
                 if (other < 0 || other == b.Parent) continue;
-                if (!BodyMath.HasVelocityAndMass(world, other)) continue;
+                if (!world.BodyComponents(other, out var otherXf, out var otherVel, out var otherMass)) continue;
                 if (Contains(ref ctx.Processed, other)) continue;
                 ctx.Processed.Add(other);
 
@@ -22,12 +21,9 @@ namespace Py.Character
                 var selfMass = BodyMass.Character(props.SimulateDynamicBody, props.Mass);
                 var selfXf = b.Pose;
 
-                var otherXf = world.Bodies.Ptr[other].Pose;
-                int otherChar = s.System->CharacterOf(other);
+                int otherChar = world.CharacterOf(other);
                 bool otherIsCharacter = otherChar >= 0;
                 bool otherIsDynamic;
-                BodyVelocity otherVel;
-                BodyMass otherMass;
                 if (otherIsCharacter)
                 {
                     ref var sd = ref s.System->Stored.Ptr[otherChar];
@@ -36,10 +32,7 @@ namespace Py.Character
                     otherMass = BodyMass.Character(sd.SimulateDynamicBody, sd.Mass);
                 }
                 else
-                {
-                    BodyMath.GetBodyComponents(world, other, out otherXf, out otherVel, out otherMass);
                     otherIsDynamic = otherMass.InvMass > 0f;
-                }
 
                 var n = hit.Hit.Normal;
                 if (hit.WasCharacterGroundedOnHitEnter && !hit.IsGroundedOnHit)
@@ -86,14 +79,13 @@ namespace Py.Character
             }
         }
 
-        public static void GroundPushing<R>(ref R rules, ref CharacterStep s, V3 gravity, float forceMultiplier) where R : struct, ICharacterRules
+        public static void GroundPushing<R, W>(ref R rules, ref W world, ref CharacterStep s, V3 gravity, float forceMultiplier) where R : struct, ICharacterRules where W : struct, ICharacterWorld
         {
             ref var b = ref *s.State;
             ref var props = ref *s.Props;
-            ref var world = ref *s.World;
-            if (!(b.IsGrounded && props.SimulateDynamicBody && BodyMath.IsDynamic(world, b.GroundHit.Body))) return;
-            if (s.System->CharacterOf(b.GroundHit.Body) >= 0) return;
-            BodyMath.GetBodyComponents(world, b.GroundHit.Body, out var gXf, out var gVel, out var gMass);
+            if (!(b.IsGrounded && props.SimulateDynamicBody && world.IsDynamic(b.GroundHit.Body))) return;
+            if (world.CharacterOf(b.GroundHit.Body) >= 0) return;
+            world.BodyComponents(b.GroundHit.Body, out var gXf, out var gVel, out var gMass);
             var selfVel = new BodyVelocity { Linear = BodyMath.PointVelocity(gVel, gMass, gXf, b.GroundHit.Position) + gravity * s.Dt };
             var selfMass = BodyMass.Character(true, props.Mass);
             rules.OverrideDynamicHitMasses(ref s, ref selfMass, ref gMass, b.GroundHit);

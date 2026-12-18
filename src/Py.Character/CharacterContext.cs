@@ -89,11 +89,11 @@ namespace Py.Character
         StepParams Steps { get; }
         void UpdateGroundingUp(ref CharacterStep s);
         bool CanCollideWithHit(ref CharacterStep s, in BasicHit hit);
-        bool IsGroundedOnHit(ref CharacterStep s, in BasicHit hit, GroundingEvaluation evaluation);
-        void OnMovementHit(ref CharacterStep s, ref CharacterHit hit, ref V3 remainingDirection, ref float remainingDistance, V3 originalDirection, float hitDistance);
+        bool IsGroundedOnHit<W>(ref W world, ref CharacterStep s, in BasicHit hit, GroundingEvaluation evaluation) where W : struct, ICharacterWorld;
+        void OnMovementHit<W>(ref W world, ref CharacterStep s, ref CharacterHit hit, ref V3 remainingDirection, ref float remainingDistance, V3 originalDirection, float hitDistance) where W : struct, ICharacterWorld;
         void OverrideDynamicHitMasses(ref CharacterStep s, ref BodyMass self, ref BodyMass other, in BasicHit hit);
         void ProjectVelocityOnHits(ref CharacterStep s, ref V3 velocity, ref bool grounded, ref BasicHit groundHit, V3 originalDirection);
-        void ControlVelocity(ref CharacterStep s);
+        void ControlVelocity<W>(ref W world, ref CharacterStep s) where W : struct, ICharacterWorld;
         V3 Gravity(ref CharacterStep s);
     }
 
@@ -107,11 +107,11 @@ namespace Py.Character
         public readonly StepParams Steps => StepAndSlope;
         public void UpdateGroundingUp(ref CharacterStep s) => CharacterDefaults.UpdateGroundingUp(ref s);
         public bool CanCollideWithHit(ref CharacterStep s, in BasicHit hit) => CharacterDefaults.CanCollideWithHit(ref s, hit);
-        public bool IsGroundedOnHit(ref CharacterStep s, in BasicHit hit, GroundingEvaluation evaluation) => CharacterDefaults.IsGroundedOnHit(ref this, ref s, hit, evaluation, StepAndSlope);
-        public void OnMovementHit(ref CharacterStep s, ref CharacterHit hit, ref V3 remainingDirection, ref float remainingDistance, V3 originalDirection, float hitDistance) => CharacterDefaults.OnMovementHit(ref this, ref s, ref hit, ref remainingDirection, ref remainingDistance, originalDirection, hitDistance, StepAndSlope);
+        public bool IsGroundedOnHit<W>(ref W world, ref CharacterStep s, in BasicHit hit, GroundingEvaluation evaluation) where W : struct, ICharacterWorld => CharacterDefaults.IsGroundedOnHit(ref this, ref world, ref s, hit, evaluation, StepAndSlope);
+        public void OnMovementHit<W>(ref W world, ref CharacterStep s, ref CharacterHit hit, ref V3 remainingDirection, ref float remainingDistance, V3 originalDirection, float hitDistance) where W : struct, ICharacterWorld => CharacterDefaults.OnMovementHit(ref this, ref world, ref s, ref hit, ref remainingDirection, ref remainingDistance, originalDirection, hitDistance, StepAndSlope);
         public void OverrideDynamicHitMasses(ref CharacterStep s, ref BodyMass self, ref BodyMass other, in BasicHit hit) { }
         public void ProjectVelocityOnHits(ref CharacterStep s, ref V3 velocity, ref bool grounded, ref BasicHit groundHit, V3 originalDirection) => CharacterDefaults.ProjectVelocityOnHits(ref s, ref velocity, ref grounded, ref groundHit, originalDirection, StepAndSlope);
-        public void ControlVelocity(ref CharacterStep s) { }
+        public void ControlVelocity<W>(ref W world, ref CharacterStep s) where W : struct, ICharacterWorld { }
         public readonly V3 Gravity(ref CharacterStep s) => GravityVector;
     }
 }

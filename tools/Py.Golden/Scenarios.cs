@@ -329,7 +329,8 @@ namespace Py.Golden
                         for (int i = 0; i < count; i++)
                         {
                             var st = sys->StepFor(w, sys, ctx, i, dt);
-                            CharacterUpdate.UpdateCharacter(ref rules, ref st);
+                            var env = new PyCharacterWorld(w, sys);
+                            CharacterUpdate.UpdateCharacter(ref rules, ref env, ref st);
                         }
                     }
                     else
@@ -345,7 +346,8 @@ namespace Py.Golden
                             for (int i = a0; i < a1; i++)
                             {
                                 var st = ((CharacterSystem*)sp)->StepFor((World*)wp, (CharacterSystem*)sp, (CharacterContext*)cp + k, i, dt);
-                                CharacterUpdate.UpdateCharacter(ref local, ref st);
+                                var env = new PyCharacterWorld((World*)wp, (CharacterSystem*)sp);
+                                CharacterUpdate.UpdateCharacter(ref local, ref env, ref st);
                             }
                         });
                     }

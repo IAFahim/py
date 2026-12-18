@@ -160,10 +160,11 @@ public static unsafe class Program
             int per = (Count + Workers - 1) / Workers;
             int s0 = worker * per, s1 = Math.Min(Count, s0 + per);
             var rules = Rules;
+            var env = new PyCharacterWorld(W, Sys);
             for (int i = s0; i < s1; i++)
             {
                 var s = Sys->StepFor(W, Sys, Contexts + worker, i, Dt);
-                CharacterUpdate.UpdateCharacter(ref rules, ref s);
+                CharacterUpdate.UpdateCharacter(ref rules, ref env, ref s);
             }
         }
 

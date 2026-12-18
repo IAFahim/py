@@ -310,13 +310,31 @@ namespace Unity.Physics
         public static BlobAssetReference<Collider> Create(SphereGeometry geometry, CollisionFilter filter) => BlobAssetReference<Collider>.Create(new Collider { Filter = filter, Center = geometry.Center, Radius = geometry.Radius });
     }
 
-    public struct RigidBody
+    public unsafe struct RigidBody
     {
         public BlobAssetReference<Collider> Collider;
         public RigidTransform WorldFromBody;
         public Entity Entity;
         public byte CustomTags;
         public float Scale;
+
+        public bool CalculateDistance(ColliderDistanceInput input, out DistanceHit closestHit)
+        {
+            closestHit = default;
+            if (!Collider.IsCreated || input.Collider == null) return false;
+            var a = *input.Collider;
+            var b = Collider.Value;
+            if (a.Radius <= 0f || b.Radius <= 0f) return false;
+            var ca = input.Transform.pos + a.Center;
+            var cb = WorldFromBody.pos + b.Center;
+            var d = ca - cb;
+            float len = (float)Math.Sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+            float gap = len - a.Radius - b.Radius;
+            if (gap > input.MaxDistance) return false;
+            var n = len > 0f ? d * (1f / len) : new float3(0f, 1f, 0f);
+            closestHit = new DistanceHit { Fraction = gap, Position = cb + n * b.Radius, SurfaceNormal = n };
+            return true;
+        }
 
         public Aabb CalculateAabb()
         {
@@ -411,10 +429,26 @@ namespace Unity.Physics
         }
     }
 
+    public struct MotionVelocity
+    {
+        public float3 LinearVelocity;
+        public float3 AngularVelocity;
+        public float3 InverseInertia;
+        public float InverseMass;
+    }
+
+    public struct MotionData
+    {
+        public RigidTransform WorldFromMotion;
+        public RigidTransform BodyFromMotion;
+    }
+
     public struct PhysicsWorld : IDisposable
     {
         public CollisionWorld CollisionWorld;
         public NativeArray<float3> LinearVelocities;
+        public NativeArray<MotionVelocity> MotionVelocities;
+        public NativeArray<MotionData> MotionDatas;
 
         public PhysicsWorld(int numStaticBodies, int numDynamicBodies, int numJoints)
         {
@@ -422,6 +456,8 @@ namespace Unity.Physics
             CollisionWorld.AllBodies = new NativeArray<RigidBody>(numStaticBodies + numDynamicBodies, Allocator.Persistent);
             CollisionWorld.DynamicCount = numDynamicBodies;
             LinearVelocities = new NativeArray<float3>(numDynamicBodies, Allocator.Persistent);
+            MotionVelocities = new NativeArray<MotionVelocity>(numDynamicBodies, Allocator.Persistent);
+            MotionDatas = new NativeArray<MotionData>(numDynamicBodies, Allocator.Persistent);
         }
 
         public int NumDynamicBodies => CollisionWorld.NumDynamicBodies;
@@ -433,6 +469,8 @@ namespace Unity.Physics
         {
             CollisionWorld.AllBodies.Dispose();
             LinearVelocities.Dispose();
+            MotionVelocities.Dispose();
+            MotionDatas.Dispose();
         }
     }
 }

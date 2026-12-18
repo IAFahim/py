@@ -19,34 +19,34 @@ namespace Py.Character
             return M.Dot(s.State->GroundingUp, normal) > s.Props->MaxGroundedSlopeDotProduct;
         }
 
-        public static bool ShouldPreventGroundingBasedOnVelocity(ref CharacterStep s, in BasicHit hit)
+        public static bool ShouldPreventGroundingBasedOnVelocity<W>(ref W world, ref CharacterStep s, in BasicHit hit) where W : struct, ICharacterWorld
         {
             ref var b = ref *s.State;
             if (b.WasGroundedBeforeCharacterUpdate) return false;
             var v = b.RelativeVelocity;
             float vn = M.Dot(v, hit.Normal);
             if (vn <= CharacterConstants.DotProductSimilarityEpsilon || M.LengthSq(v) <= CharacterConstants.MinVelocityLengthSqForGroundingIgnoreCheck) return false;
-            if (BodyMath.HasVelocityAndMass(*s.World, hit.Body))
+            if (world.BodyComponents(hit.Body, out var xf, out var bv, out var bm))
             {
-                var groundVelocity = BodyMath.BodyPointVelocity(*s.World, hit.Body, hit.Position);
+                var groundVelocity = BodyMath.PointVelocity(bv, bm, xf, hit.Position);
                 return vn > M.Dot(groundVelocity, hit.Normal);
             }
             return true;
         }
 
-        public static bool IsGroundedOnHit<R>(ref R rules, ref CharacterStep s, in BasicHit hit, GroundingEvaluation evaluation, in StepParams p) where R : struct, ICharacterRules
+        public static bool IsGroundedOnHit<R, W>(ref R rules, ref W world, ref CharacterStep s, in BasicHit hit, GroundingEvaluation evaluation, in StepParams p) where R : struct, ICharacterRules where W : struct, ICharacterWorld
         {
-            if (ShouldPreventGroundingBasedOnVelocity(ref s, hit)) return false;
+            if (ShouldPreventGroundingBasedOnVelocity(ref world, ref s, hit)) return false;
             float d = M.Dot(s.State->GroundingUp, hit.Normal);
             if (d > s.Props->MaxGroundedSlopeDotProduct) return true;
             if (p.StepHandling && p.MaxStepHeight > 0f && d > CharacterConstants.DotProductSimilarityEpsilon
                 && (evaluation == GroundingEvaluation.GroundProbing || evaluation == GroundingEvaluation.StepUpHit)
-                && !BodyMath.IsDynamic(*s.World, hit.Body))
-                return IsGroundedOnSteps(ref rules, ref s, hit, p);
+                && !world.IsDynamic(hit.Body))
+                return IsGroundedOnSteps(ref rules, ref world, ref s, hit, p);
             return false;
         }
 
-        public static bool IsGroundedOnSteps<R>(ref R rules, ref CharacterStep s, in BasicHit hit, in StepParams p) where R : struct, ICharacterRules
+        public static bool IsGroundedOnSteps<R, W>(ref R rules, ref W world, ref CharacterStep s, in BasicHit hit, in StepParams p) where R : struct, ICharacterRules where W : struct, ICharacterWorld
         {
             var up = s.State->GroundingUp;
             float maxH = p.MaxStepHeight;
@@ -56,12 +56,12 @@ namespace Py.Character
 
             bool backGrounded = false;
             float backDist = 0f;
-            if (CharacterQueries.RaycastClosest(ref rules, ref s, hit.Position + back * off, -up, maxH, out var r, out float rd) && rd > 0f)
+            if (CharacterQueries.RaycastClosest(ref rules, ref world, ref s, hit.Position + back * off, -up, maxH, out var r, out float rd) && rd > 0f)
             {
                 backDist = rd;
                 backGrounded = IsGroundedOnSlopeNormal(ref s, r.Normal);
             }
-            else if (extra > off && CharacterQueries.RaycastClosest(ref rules, ref s, hit.Position + back * extra, -up, maxH, out r, out rd) && rd > 0f)
+            else if (extra > off && CharacterQueries.RaycastClosest(ref rules, ref world, ref s, hit.Position + back * extra, -up, maxH, out r, out rd) && rd > 0f)
             {
                 backDist = rd;
                 backGrounded = IsGroundedOnSlopeNormal(ref s, r.Normal);
@@ -71,15 +71,15 @@ namespace Py.Character
             bool forwardGrounded = false;
             float forwardHeight = maxH - backDist;
             var fStart = hit.Position + up * forwardHeight;
-            if (CharacterQueries.RaycastClosest(ref rules, ref s, fStart, -back, off, out r, out rd) && rd > 0f)
+            if (CharacterQueries.RaycastClosest(ref rules, ref world, ref s, fStart, -back, off, out r, out rd) && rd > 0f)
                 forwardGrounded = IsGroundedOnSlopeNormal(ref s, r.Normal);
-            if (!forwardGrounded && CharacterQueries.RaycastClosest(ref rules, ref s, fStart - back * off, -up, forwardHeight, out r, out _))
+            if (!forwardGrounded && CharacterQueries.RaycastClosest(ref rules, ref world, ref s, fStart - back * off, -up, forwardHeight, out r, out _))
                 forwardGrounded = IsGroundedOnSlopeNormal(ref s, r.Normal);
             if (!forwardGrounded && extra > off)
             {
-                if (CharacterQueries.RaycastClosest(ref rules, ref s, fStart, -back, extra, out r, out rd) && rd > 0f)
+                if (CharacterQueries.RaycastClosest(ref rules, ref world, ref s, fStart, -back, extra, out r, out rd) && rd > 0f)
                     forwardGrounded = IsGroundedOnSlopeNormal(ref s, r.Normal);
-                if (!forwardGrounded && CharacterQueries.RaycastClosest(ref rules, ref s, fStart - back * extra, -up, forwardHeight, out r, out _))
+                if (!forwardGrounded && CharacterQueries.RaycastClosest(ref rules, ref world, ref s, fStart - back * extra, -up, forwardHeight, out r, out _))
                     forwardGrounded = IsGroundedOnSlopeNormal(ref s, r.Normal);
             }
             return forwardGrounded;
@@ -161,12 +161,12 @@ namespace Py.Character
             }
         }
 
-        public static void OnMovementHit<R>(ref R rules, ref CharacterStep s, ref CharacterHit hit, ref V3 direction, ref float remainingDistance, V3 originalDirection, float hitDistance, in StepParams p) where R : struct, ICharacterRules
+        public static void OnMovementHit<R, W>(ref R rules, ref W world, ref CharacterStep s, ref CharacterHit hit, ref V3 direction, ref float remainingDistance, V3 originalDirection, float hitDistance, in StepParams p) where R : struct, ICharacterRules where W : struct, ICharacterWorld
         {
             ref var b = ref *s.State;
             bool steppedUp = false;
             if (p.StepHandling && !hit.IsGroundedOnHit && M.Dot(M.NormalizeSafe(b.RelativeVelocity), b.GroundingUp) > CharacterConstants.MinVelocityDotRatioWithGroundingUpForSteppingUpHits)
-                steppedUp = CheckForSteppingUpHit(ref rules, ref s, ref hit, ref direction, ref remainingDistance, hitDistance, p);
+                steppedUp = CheckForSteppingUpHit(ref rules, ref world, ref s, ref hit, ref direction, ref remainingDistance, hitDistance, p);
 
             s.Context->ProjectionHits.Add(ProjectionHit.Create(hit.Hit, hit.IsGroundedOnHit));
 
@@ -186,16 +186,16 @@ namespace Py.Character
             }
         }
 
-        public static bool CheckForSteppingUpHit<R>(ref R rules, ref CharacterStep s, ref CharacterHit hit, ref V3 direction, ref float remainingDistance, float hitDistance, in StepParams p) where R : struct, ICharacterRules
+        public static bool CheckForSteppingUpHit<R, W>(ref R rules, ref W world, ref CharacterStep s, ref CharacterHit hit, ref V3 direction, ref float remainingDistance, float hitDistance, in StepParams p) where R : struct, ICharacterRules where W : struct, ICharacterWorld
         {
             ref var b = ref *s.State;
-            if (!(s.Props->EvaluateGrounding && p.StepHandling && !hit.IsGroundedOnHit && p.MaxStepHeight > 0f && !BodyMath.IsDynamic(*s.World, hit.Hit.Body))) return false;
+            if (!(s.Props->EvaluateGrounding && p.StepHandling && !hit.IsGroundedOnHit && p.MaxStepHeight > 0f && !world.IsDynamic(hit.Hit.Body))) return false;
             var up = b.GroundingUp;
             float maxH = p.MaxStepHeight;
             const float off = CharacterConstants.CollisionOffset;
 
             float upDist = maxH;
-            if (CharacterQueries.CastClosestObstruction(ref rules, ref s, b.Pose, up, maxH, CharacterConstants.None, out _, out float ud))
+            if (CharacterQueries.CastClosestObstruction(ref rules, ref world, ref s, b.Pose, up, maxH, CharacterConstants.None, out _, out float ud))
                 upDist = M.Max(0f, ud - off);
             if (upDist <= 0f) return false;
             var startF = b.Pose.pos + up * upDist;
@@ -207,21 +207,21 @@ namespace Py.Character
             float fwdLen = M.Length(fwdVec);
             var fwdDir = M.NormalizeSafe(fwdVec);
             float fwdDist = fwdLen;
-            if (CharacterQueries.CastClosestObstruction(ref rules, ref s, new Pose(b.Pose.rot, startF), fwdDir, fwdLen, CharacterConstants.None, out _, out float fd))
+            if (CharacterQueries.CastClosestObstruction(ref rules, ref world, ref s, new Pose(b.Pose.rot, startF), fwdDir, fwdLen, CharacterConstants.None, out _, out float fd))
                 fwdDist = M.Max(0f, fd - off);
             if (fwdDist <= 0f) return false;
             var startD = startF + fwdDir * fwdDist;
 
-            if (!CharacterQueries.CastClosestObstruction(ref rules, ref s, new Pose(b.Pose.rot, startD), -up, upDist, CharacterConstants.None, out var d, out float dd) || dd <= 0f) return false;
+            if (!CharacterQueries.CastClosestObstruction(ref rules, ref world, ref s, new Pose(b.Pose.rot, startD), -up, upDist, CharacterConstants.None, out var d, out float dd) || dd <= 0f) return false;
             var stepHit = BasicHit.From(d);
-            if (!rules.IsGroundedOnHit(ref s, stepHit, GroundingEvaluation.StepUpHit)) return false;
+            if (!rules.IsGroundedOnHit(ref world, ref s, stepHit, GroundingEvaluation.StepUpHit)) return false;
             float hitHeight = upDist - dd;
             float stepped = M.Max(0f, hitHeight + off);
 
             if (p.CharacterWidthForStepGroundingCheck > 0f)
             {
                 var slopeDir = -M.NormalizeSafe(M.Cross(M.Cross(up, stepHit.Normal), stepHit.Normal));
-                if (CharacterQueries.RaycastClosest(ref rules, ref s, stepHit.Position + up * off + slopeDir * off, -up, maxH, out var r, out _))
+                if (CharacterQueries.RaycastClosest(ref rules, ref world, ref s, stepHit.Position + up * off + slopeDir * off, -up, maxH, out var r, out _))
                     stepped += M.Tan(CharacterMath.AngleRadians(up, r.Normal)) * p.CharacterWidthForStepGroundingCheck * 0.5f;
             }
             if (stepped >= maxH) return false;

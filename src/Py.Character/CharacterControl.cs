@@ -106,11 +106,11 @@ namespace Py.Character
             rotation = M.Slerp(rotation, target, CharacterMath.GetSharpnessInterpolant(sharpness, dt));
         }
 
-        public static bool MovementWouldHitNonGroundedObstruction<R>(ref R rules, ref CharacterStep s, V3 movement, out CastHit hit) where R : struct, ICharacterRules
+        public static bool MovementWouldHitNonGroundedObstruction<R, W>(ref R rules, ref W world, ref CharacterStep s, V3 movement, out CastHit hit) where R : struct, ICharacterRules where W : struct, ICharacterWorld
         {
             float len = M.Length(movement);
-            if (!CharacterQueries.CastClosestObstruction(ref rules, ref s, s.State->Pose, M.NormalizeSafe(movement), len, CharacterConstants.None, out hit, out _)) return false;
-            return s.Props->EvaluateGrounding && !rules.IsGroundedOnHit(ref s, BasicHit.From(hit), GroundingEvaluation.Default);
+            if (!CharacterQueries.CastClosestObstruction(ref rules, ref world, ref s, s.State->Pose, M.NormalizeSafe(movement), len, CharacterConstants.None, out hit, out _)) return false;
+            return s.Props->EvaluateGrounding && !rules.IsGroundedOnHit(ref world, ref s, BasicHit.From(hit), GroundingEvaluation.Default);
         }
     }
 
@@ -159,13 +159,13 @@ namespace Py.Character
         public readonly StepParams Steps => Base.StepAndSlope;
         public void UpdateGroundingUp(ref CharacterStep s) => CharacterDefaults.UpdateGroundingUp(ref s);
         public bool CanCollideWithHit(ref CharacterStep s, in BasicHit hit) => CharacterDefaults.CanCollideWithHit(ref s, hit);
-        public bool IsGroundedOnHit(ref CharacterStep s, in BasicHit hit, GroundingEvaluation evaluation) => CharacterDefaults.IsGroundedOnHit(ref this, ref s, hit, evaluation, Base.StepAndSlope);
-        public void OnMovementHit(ref CharacterStep s, ref CharacterHit hit, ref V3 remainingDirection, ref float remainingDistance, V3 originalDirection, float hitDistance) => CharacterDefaults.OnMovementHit(ref this, ref s, ref hit, ref remainingDirection, ref remainingDistance, originalDirection, hitDistance, Base.StepAndSlope);
+        public bool IsGroundedOnHit<W>(ref W world, ref CharacterStep s, in BasicHit hit, GroundingEvaluation evaluation) where W : struct, ICharacterWorld => CharacterDefaults.IsGroundedOnHit(ref this, ref world, ref s, hit, evaluation, Base.StepAndSlope);
+        public void OnMovementHit<W>(ref W world, ref CharacterStep s, ref CharacterHit hit, ref V3 remainingDirection, ref float remainingDistance, V3 originalDirection, float hitDistance) where W : struct, ICharacterWorld => CharacterDefaults.OnMovementHit(ref this, ref world, ref s, ref hit, ref remainingDirection, ref remainingDistance, originalDirection, hitDistance, Base.StepAndSlope);
         public void OverrideDynamicHitMasses(ref CharacterStep s, ref BodyMass self, ref BodyMass other, in BasicHit hit) { }
         public void ProjectVelocityOnHits(ref CharacterStep s, ref V3 velocity, ref bool grounded, ref BasicHit groundHit, V3 originalDirection) => CharacterDefaults.ProjectVelocityOnHits(ref s, ref velocity, ref grounded, ref groundHit, originalDirection, Base.StepAndSlope);
         public readonly V3 Gravity(ref CharacterStep s) => Base.GravityVector;
 
-        public void ControlVelocity(ref CharacterStep s)
+        public void ControlVelocity<W>(ref W world, ref CharacterStep s) where W : struct, ICharacterWorld
         {
             ref var b = ref *s.State;
             ref var c = ref Control;
@@ -187,7 +187,7 @@ namespace Py.Character
             {
                 var before = b.RelativeVelocity;
                 CharacterControl.StandardAirMove(ref b.RelativeVelocity, airAccel, c.AirMaxSpeed, b.GroundingUp, s.Dt, false);
-                if (c.PreventAirAccelerationAgainstUngroundedHits && CharacterControl.MovementWouldHitNonGroundedObstruction(ref this, ref s, b.RelativeVelocity * s.Dt, out _))
+                if (c.PreventAirAccelerationAgainstUngroundedHits && CharacterControl.MovementWouldHitNonGroundedObstruction(ref this, ref world, ref s, b.RelativeVelocity * s.Dt, out _))
                     b.RelativeVelocity = before;
             }
             b.RelativeVelocity += Base.GravityVector * s.Dt;

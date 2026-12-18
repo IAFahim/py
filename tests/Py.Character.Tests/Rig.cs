@@ -14,6 +14,7 @@ public unsafe sealed class Rig : IDisposable
     public CharacterSystem* Sys;
     public CharacterContext* Ctx;
     public DefaultRules Rules = DefaultRules.Create();
+    public PyCharacterWorld Env;
     public int Capsule;
 
     public Rig()
@@ -24,6 +25,7 @@ public unsafe sealed class Rig : IDisposable
         *W = World.Create();
         *Sys = CharacterSystem.Create();
         *Ctx = CharacterContext.Create();
+        Env = new PyCharacterWorld(W, Sys);
         Capsule = W->Shapes.AddCapsule(new V3(0f, 0.5f, 0f), new V3(0f, 1.5f, 0f), 0.5f);
     }
 
@@ -84,25 +86,25 @@ public unsafe sealed class Rig : IDisposable
     public void Init(int i)
     {
         var s = Step(i);
-        CharacterUpdate.Initialize(ref Rules, ref s, Dt);
+        CharacterUpdate.Initialize(ref Rules, ref Env, ref s, Dt);
     }
 
     public void Ground(int i)
     {
         var s = Step(i);
-        CharacterUpdate.Grounding(ref Rules, ref s);
+        CharacterUpdate.Grounding(ref Rules, ref Env, ref s);
     }
 
     public void Move(int i)
     {
         var s = Step(i);
-        CharacterUpdate.MovementAndDecollisions(ref Rules, ref s);
+        CharacterUpdate.MovementAndDecollisions(ref Rules, ref Env, ref s);
     }
 
     public void Full(int i)
     {
         var s = Step(i);
-        CharacterUpdate.UpdateCharacter(ref Rules, ref s);
+        CharacterUpdate.UpdateCharacter(ref Rules, ref Env, ref s);
     }
 
     public void ApplyDeferred() => Sys->ApplyDeferred(ref *W, ref *Ctx);

@@ -188,6 +188,54 @@ namespace Py.Unity
             sphereCollider.Dispose();
             py.Dispose();
         }
+
+        [Test]
+        public void UnityCharacterBodiesReadMotionData()
+        {
+            var shapes = new global::Unity.Collections.NativeArray<global::Unity.Entities.BlobAssetReference<global::Unity.Physics.Collider>>(1, global::Unity.Collections.Allocator.Temp);
+            var world = new global::Unity.Physics.PhysicsWorld(1, 2, 0);
+            var bodies = world.Bodies;
+            bodies[0] = new global::Unity.Physics.RigidBody { WorldFromBody = new RigidTransform(quaternion.identity, new float3(1f, 2f, 3f)), Entity = global::Unity.Entities.Entity.Null, Scale = 1f };
+            bodies[1] = new global::Unity.Physics.RigidBody { WorldFromBody = new RigidTransform(quaternion.identity, new float3(4f, 0f, 0f)), Entity = global::Unity.Entities.Entity.Null, Scale = 1f };
+            bodies[2] = new global::Unity.Physics.RigidBody { WorldFromBody = new RigidTransform(quaternion.identity, new float3(0f, -1f, 0f)), Entity = global::Unity.Entities.Entity.Null, Scale = 1f };
+            var motions = world.MotionVelocities;
+            motions[0] = new global::Unity.Physics.MotionVelocity { LinearVelocity = new float3(1f, 0f, 0f), AngularVelocity = new float3(0f, 2f, 0f), InverseInertia = new float3(0.5f, 0.5f, 0.5f), InverseMass = 0.25f };
+            motions[1] = new global::Unity.Physics.MotionVelocity { LinearVelocity = new float3(0f, 3f, 0f), InverseMass = 0f };
+            var datas = world.MotionDatas;
+            datas[0] = new global::Unity.Physics.MotionData { BodyFromMotion = new RigidTransform(quaternion.identity, new float3(0f, 0.5f, 0f)) };
+            var queries = new UnityCharacterBodies(world, new UnityPhysicsQueries(world.CollisionWorld, shapes));
+
+            Assert.IsTrue(queries.IsDynamic(0));
+            Assert.IsFalse(queries.IsDynamic(1));
+            Assert.IsFalse(queries.IsDynamic(2));
+            Assert.IsFalse(queries.IsDynamic(-1));
+
+            Assert.IsTrue(queries.BodyComponents(0, out var pose, out var velocity, out var mass));
+            Assert.AreEqual(2f, pose.pos.y);
+            Assert.AreEqual(1f, velocity.Linear.x);
+            Assert.AreEqual(2f, velocity.Angular.y);
+            Assert.AreEqual(0.25f, mass.InvMass);
+            Assert.AreEqual(0.5f, mass.InvInertia.z);
+            Assert.AreEqual(0.5f, mass.Frame.pos.y);
+            Assert.IsTrue(queries.BodyComponents(1, out _, out velocity, out mass));
+            Assert.AreEqual(3f, velocity.Linear.y);
+            Assert.AreEqual(0f, mass.InvMass);
+            Assert.IsFalse(queries.BodyComponents(2, out pose, out _, out _));
+            Assert.AreEqual(0f, pose.pos.y);
+
+            Assert.IsTrue(queries.BodyPose(2, out pose));
+            Assert.AreEqual(-1f, pose.pos.y);
+            Assert.IsFalse(queries.BodyPose(3, out _));
+
+            var characterOfBody = stackalloc int[3] { -1, 7, -1 };
+            var env = new Py.Character.QueriesCharacterWorld<UnityCharacterBodies>(queries) { CharacterOfBody = characterOfBody, CharacterOfBodyCount = 3 };
+            Assert.AreEqual(7, env.CharacterOf(1));
+            Assert.AreEqual(-1, env.CharacterOf(0));
+            Assert.IsTrue(env.IsDynamic(0));
+
+            world.Dispose();
+            shapes.Dispose();
+        }
 #endif
     }
 }

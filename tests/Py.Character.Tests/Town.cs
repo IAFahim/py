@@ -17,6 +17,7 @@ public unsafe sealed class Town : IDisposable
     public int Count;
     public int SplitChunk;
     public bool RebuildTree;
+    public bool GenericQueries;
 
     public Town(int characters, int contexts)
     {
@@ -103,6 +104,7 @@ public unsafe sealed class Town : IDisposable
         }
         else R.System.BeginTick(R.World);
         if (batchSize <= 0) batchSize = Count;
+        var generic = GenericWorld();
         int batches = (Count + batchSize - 1) / batchSize;
         for (int k = 0; k < batches; k++)
         {
@@ -112,7 +114,8 @@ public unsafe sealed class Town : IDisposable
             for (int i = start; i < end; i++)
             {
                 var s = R.System.StepFor(R.W, R.Sys, Contexts + ctx, i, Rig.Dt);
-                CharacterUpdate.UpdateCharacter(ref Rules, ref s);
+                if (GenericQueries) CharacterUpdate.UpdateCharacter(ref Rules, ref generic, ref s);
+                else CharacterUpdate.UpdateCharacter(ref Rules, ref R.Env, ref s);
             }
         }
         R.System.ApplyDeferredOrdered(ref R.World, Contexts, ContextCount);
@@ -122,6 +125,22 @@ public unsafe sealed class Town : IDisposable
         R.World.UpdateBroadphase();
         if (RebuildTree) R.World.RebuildBroadphase();
         TickIndex++;
+    }
+
+    Buf<int> characterOfBody;
+
+    QueriesCharacterWorld<WorldBodyQueries> GenericWorld()
+    {
+        var q = new QueriesCharacterWorld<WorldBodyQueries>(new WorldBodyQueries(R.W));
+        if (!GenericQueries) return q;
+        if (!characterOfBody.IsCreated) characterOfBody = new Buf<int>(R.World.Bodies.Length);
+        characterOfBody.Resize(R.World.Bodies.Length);
+        for (int b = 0; b < characterOfBody.Length; b++) characterOfBody.Ptr[b] = CharacterConstants.None;
+        for (int i = 0; i < R.System.Bodies.Length; i++) characterOfBody.Ptr[R.System.Bodies.Ptr[i]] = i;
+        q.BodyOfCharacter = R.System.Bodies.Ptr;
+        q.CharacterOfBody = characterOfBody.Ptr;
+        q.CharacterOfBodyCount = characterOfBody.Length;
+        return q;
     }
 
     static ulong Add(ulong h, float f) => (h ^ (uint)BitConverter.SingleToInt32Bits(f)) * 1099511628211UL;
@@ -163,6 +182,7 @@ public unsafe sealed class Town : IDisposable
         for (int i = 0; i < ContextCount; i++) Contexts[i].Dispose();
         NativeMemory.Free(Contexts);
         Inputs.Dispose();
+        characterOfBody.Dispose();
         R.Dispose();
     }
 }
