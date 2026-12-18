@@ -31,7 +31,7 @@ namespace Py
         {
             if (dyn.Shared == null)
             {
-                dyn.SharedRaw = Marshal.AllocHGlobal(sizeof(StepShared) + 64);
+                dyn.SharedRaw = (IntPtr)PyMemory.Alloc(sizeof(StepShared) + 64, 64);
                 dyn.Shared = (StepShared*)(((long)dyn.SharedRaw + 63) & ~63L);
                 *dyn.Shared = default;
             }

@@ -77,7 +77,7 @@ namespace Py
             JointPreps.Dispose();
             for (int i = 0; i < Workers.Length; i++) Workers.Ptr[i].Dispose();
             Workers.Dispose();
-            if (SharedRaw != IntPtr.Zero) Marshal.FreeHGlobal(SharedRaw);
+            if (SharedRaw != IntPtr.Zero) PyMemory.Free((void*)SharedRaw);
             SharedRaw = IntPtr.Zero;
             Shared = null;
         }

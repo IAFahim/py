@@ -34,9 +34,7 @@ namespace Py
             int next = Capacity == 0 ? 16 : Capacity;
             while (next < capacity) next *= 2;
             long bytes = (long)next * sizeof(T);
-            var p = Ptr == null
-                ? (T*)Marshal.AllocHGlobal(new IntPtr(bytes))
-                : (T*)Marshal.ReAllocHGlobal((IntPtr)Ptr, new IntPtr(bytes));
+            var p = (T*)PyMemory.Realloc(Ptr, (long)Capacity * sizeof(T), bytes, 16);
             new Span<byte>((byte*)p + (long)Capacity * sizeof(T), (int)(bytes - (long)Capacity * sizeof(T))).Clear();
             Ptr = p;
             Capacity = next;
@@ -83,7 +81,7 @@ namespace Py
 
         public void Dispose()
         {
-            if (Ptr != null) Marshal.FreeHGlobal((IntPtr)Ptr);
+            PyMemory.Free(Ptr);
             Ptr = null;
             Length = 0;
             Capacity = 0;
