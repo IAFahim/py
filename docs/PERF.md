@@ -550,6 +550,9 @@ Where one 4-worker character frame goes (timed on `dc65b1b` with stopwatches aro
 
 ## What more cores would give
 
+100,000 characters in a 16.6 ms frame on 4 cores is not reachable with bit-identical results on this hardware. One core updates a character in about 1.5 µs, so it fits about 11,000 characters in 16.6 ms with nothing else in the frame. At 4 workers the measured character time is 51.9 ms for 100,000, or about 32,000 characters per 16.6 ms frame. Reaching 100,000 is a question of cores and settings (for example the opt-in rest mode for idle crowds), not of further trims to the default path.
+
+
 - The update range is about 150 ms of single-thread work, or 1.5 µs per character. Fitting it alone in 16.6 ms needs at least 9 workers scaling perfectly.
 - The bench's other per-frame work takes about 17 ms at 4 workers: broadphase rebuild about 7 ms and other about 10 ms (deferred impulses, write-back, moving the dynamic boxes). That is already over 16.6 ms before any character runs, so a 16.6 ms whole frame at 100k also needs those parts to scale.
 - Wide (SIMD across characters) can only speed up the share that is uniform work. In a 4-worker profile that share is the narrowphase (24.5 %), candidate filtering (16.5 %) and candidate gathering (14.6 %). Character logic and the `ICharacterRules` callbacks (26.6 %) stay scalar. Even at 8x on the uniform share, Amdahl caps the update at about 1.9x.
