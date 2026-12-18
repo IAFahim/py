@@ -131,8 +131,8 @@ namespace Py
         public readonly float SleepTimeOr => SleepTime > 0f ? SleepTime : 0.5f;
         public readonly bool SleepEnabled => SleepVelocity >= 0f;
         public readonly float PersistentDistanceOr => PersistentDistance > 0f ? PersistentDistance : 0.005f;
-        public readonly float PersistentAngleOr => PersistentAngle > 0f ? PersistentAngle : 0.01f;
-        public readonly int PersistentFramesOr => PersistentFrames > 0 ? PersistentFrames : 8;
+        public readonly float PersistentAngleOr => PersistentAngle > 0f ? PersistentAngle : 0.005f;
+        public readonly int PersistentFramesOr => PersistentFrames > 0 ? PersistentFrames : 32;
         internal readonly bool PersistentSet => PersistentContacts || PersistentDistance != 0f || PersistentAngle != 0f || PersistentFrames != 0;
     }
 
