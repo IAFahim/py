@@ -121,6 +121,7 @@ namespace Py.Unity
             Assert.AreEqual(0, managed);
         }
 
+        [TestCase(0)]
         [TestCase(1)]
         [TestCase(4)]
         public void ScheduledStepsChain(int workers)
@@ -149,6 +150,25 @@ namespace Py.Unity
             }
             w.Dispose();
             Assert.AreEqual(expected, actual);
+        }
+
+        [BurstCompile(FloatPrecision.High, FloatMode.Strict, CompileSynchronously = true)]
+        struct StepInsideJob : IJob
+        {
+            [NativeDisableUnsafePtrRestriction] public World* World;
+
+            public void Execute() => World->Step(4);
+        }
+
+        [Test]
+        public void ParallelStepInsideAJobRunsAlone()
+        {
+            var expected = Expected(300);
+            var w = Pile(300);
+            for (int t = 0; t < Ticks; t++) new StepInsideJob { World = &w }.Schedule().Complete();
+            ulong actual = w.Digest();
+            w.Dispose();
+            Assert.AreEqual(expected[Ticks - 1], actual);
         }
 
         [Test]

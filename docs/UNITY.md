@@ -57,7 +57,7 @@ Why copies and not a DLL or symlinks:
 
 ## What Unity compiles
 
-Unity defines neither `NET` nor `NET5_0_OR_GREATER`, so it compiles py's scalar netstandard paths (the ones `dotnet test tests/Py.Tests -p:PyNetStandard=true` covers); Burst vectorises those. Unity's C# is version 9.
+Unity 7 compiles against the .NET 10 class library, and each package assembly's `csc.rsp` defines `NET`, `NET10_0` and `NET5_0_OR_GREATER` to `NET10_0_OR_GREATER`. So Unity compiles the same SIMD paths as the .NET 10 build, with two exceptions in `PyHash` that Burst cannot compile (AVX-512, and `AdvSimd`, which breaks x64 Burst builds): they sit behind `#if !UNITY_5_3_OR_NEWER`, and the digest is the same without them. The netstandard2.1 check below still covers the scalar paths.
 
 `tests/Py.Unity.Check/` mirrors the package's assemblies as netstandard2.1 projects with `LangVersion 9`, nullable on and warnings as errors, compiled from the files under `unity/` (not from `src/`):
 
@@ -104,9 +104,9 @@ C# has no `static_assert` on struct sizes, so the checks are `PyUnityLayout.Chec
 
 - `PyWorld : IComponentData` holds a `World*` (made with `PyWorld.Create(capacity)` on `UnsafeUtility.Malloc`, freed with `Dispose()`), one singleton per Entities world.
 - `PyBody { int Id }` links an entity to a py body. `PyDriven` tags bodies whose `LocalTransform` drives py (kinematic, moved by game code); all other `PyBody` entities are driven by py.
-- `PyStepSystem` (`FixedStepSimulationSystemGroup`) schedules, with no main-thread sync: `PyCopyInJob` (Burst `IJobChunk`, `LocalTransform` to `Body.Pose` for driven entities), `PyStepJob` (`World->Step()`), `PyCopyOutJob` (Burst `IJobChunk`, `Body.Pose` to `LocalTransform` position and rotation, scale untouched). The copies read raw chunk pointers (`GetComponentDataPtrRO/RW`) into `PyTransforms.CopyIn/CopyOut`, plain static loops that are also tested in .NET (0 bytes allocated).
+- `PyStepSystem` (`FixedStepSimulationSystemGroup`) schedules, with no main-thread sync: `PyCopyInJob` (Burst `IJobChunk`, `LocalTransform` to `Body.Pose` for driven entities), `PyJobs.ScheduleStep` (the whole step under Burst, see below), `PyCopyOutJob` (Burst `IJobChunk`, `Body.Pose` to `LocalTransform` position and rotation, scale untouched). The copies read raw chunk pointers (`GetComponentDataPtrRO/RW`) into `PyTransforms.CopyIn/CopyOut`, plain static loops that are also tested in .NET (0 bytes allocated).
 - py's tick is still py's: `World.FixedDelta` is not touched. Set the group's timestep and `FixedDelta` to the same value.
-- `PyStepJob` is a managed job unless `PY_BURST_STEP` is defined (see Burst below).
+- `PyWorld.Workers` is the worker count of the step; 0 (the default) picks one worker per 250 awake bodies, up to the number of job threads (`World.WorkersFor`).
 
 ## Unity Physics backend (`PY_UNITY_PHYSICS`)
 
@@ -128,17 +128,35 @@ Characters: every environment query `CharacterQueries` makes is on `IQueries` no
 
 ## Burst
 
-What is known:
+The whole step runs under Burst, on Unity's job threads and Unity's allocator, and gives the same bits as plain .NET.
 
-- The bridge, `PyTransforms`, both copy jobs and the query adapters use only pointers, `NativeArray`, unmanaged structs and static methods: Burst-safe by construction.
-- py's queries, narrow phase, GJK, character and vehicle kernels are unmanaged structs and static methods, but the call graph of `World.Step` reaches `Buf<T>.Reserve` / `AlignedBuf<T>.Reserve` / `DynamicsScratch` (`Marshal.AllocHGlobal`, `ReAllocHGlobal`, `FreeHGlobal`), `Buffer.MemoryCopy` and `Span<T>.Clear`. Burst does not support the `Marshal` allocation calls, and it also reaches the worker pool's thread start, which is the first thing Burst rejects (BC1016 in `StepPool.Grow`), also for a one-worker step. `PyStepJob` is therefore a plain managed job by default; define `PY_BURST_STEP` to try Burst on it.
-- `World.Step(workers > 1)` uses py's own `StepPool` threads; inside a job use `Step()` (one worker).
-- Burst compiles only reachable code, so `ToString`, `GetHashCode` and `HashCode.Combine` in py's math types do not matter unless called.
+One step, two hosts. Everything under `src/` is shared byte for byte except `Host/`, two files that each side writes for itself:
+
+| File | In .NET (`src/Py/Host`) | In Unity (`Runtime/Py/Host`) |
+|---|---|---|
+| `PyMemory.cs` | `Marshal.AllocHGlobal`, or the functions given to `SetAllocator` | `UnsafeUtility.MallocTracked` / `FreeTracked`, `Allocator.Persistent` |
+| `StepPool.cs` | py's own sleeping threads | a Burst `IJobParallelFor` that lends job threads for the length of the step |
+
+`sync-unity.sh` leaves `Host/` alone on both sides. `SyncTests` checks that both have the same files and that no other file of the core names Unity.
+
+How workers share a step (`Threading/StepTeam.cs`): the leader publishes a phase by clearing a 64-bit mask of worker ids. Any thread claims an id with one compare-exchange and runs that id's range. The leader then runs every id nobody claimed, and waits only for the ids that were claimed. There is no barrier, so a step finishes whether one thread shows up or sixty-four, and late or missing job threads cannot deadlock it.
+
+Ways to step:
+
+- `PyJobs.ScheduleStep(world, workers, dependsOn)`: the whole step as jobs, nothing on the main thread. `workers` 0 is automatic.
+- `world.Step(workers)` on the main thread: leads the step there and borrows job threads. Inside a job it runs alone.
+- `World.Open(world, workers)` once, then `World.Join(world)` from any threads: what the jobs call, for a scheduler of your own.
+
+Rules:
+
+- Job threads that help a step spin between phases, so a step with every worker leaves nothing for other jobs while it runs. Give `PyWorld.Workers` a lower number to keep some free.
+- Compile your own jobs that step or query py with `[BurstCompile(FloatPrecision.High, FloatMode.Strict)]`. `Fast` and `Deterministic` change results (`Deterministic` flushes tiny numbers to zero, .NET does not).
+- Burst compiles `~v` on a `Vector128`/`Vector256` to all ones, without an error. Use `Wide.Not`. `BurstTrapTests` scans the built assemblies for it and for the other vector calls Burst gets wrong.
 
 ## What Unity 7 needs
 
-- Unity 7 forwards `Unity.Mathematics` types to `UnityEngine.MathematicsModule`. An assembly with `noEngineReferences` cannot name `float3` (CS1069), so `Py.Unity` and `Py.Unity.Physics` have it off. `Py`, `Py.Character` and `Py.Vehicles` keep it on, and `SyncTests` checks that.
-- Every type with static fields must say whether Unity resets them between Play sessions (UAL0010, UAL0013). `StepPool`, `SpinBarrier` and `PyMemory` keep theirs: worker threads, their locks and the allocator hook outlive a Play session. The attribute is declared in `src/Py/Memory/NoAutoStaticsCleanup.cs`, because an engine-free assembly cannot see Unity's own.
+- Unity 7 forwards `Unity.Mathematics` types to `UnityEngine.MathematicsModule`. An assembly with `noEngineReferences` cannot name `float3` (CS1069), so `Py.Unity` and `Py.Unity.Physics` have it off. `Py` has it off for its two `Host` files. `Py.Character` and `Py.Vehicles` keep it on, and `SyncTests` checks that.
+- Every type with static fields must say whether Unity resets them between Play sessions (UAL0010, UAL0013). In Unity py has no static state of its own apart from the count of live blocks in `PyMemory`, which must outlive a Play session.
 - Unity prints package warnings only for `file:` installs, not for git URLs.
 
 ## Last Unity run, 18 Dec 2026

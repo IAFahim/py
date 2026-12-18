@@ -17,7 +17,11 @@ namespace Py
 
         public const int MaxWorkers = 64;
 
+        const int BodiesPerWorker = 250;
+
         static int Clamp(int workers) => workers < 1 ? 1 : workers > MaxWorkers ? MaxWorkers : workers;
+
+        public readonly int WorkersFor(int most) => Math.Min(Clamp(most), 1 + AwakeCount / BodiesPerWorker);
 
         public void Step()
         {
@@ -47,7 +51,7 @@ namespace Py
             int id = Interlocked.Increment(ref s->Team.Arrived) - 1;
             if (id > 0)
             {
-                StepTeam.Follow(s, id);
+                if (id < s->Workers) StepTeam.Follow(s, id);
                 return;
             }
             world->Advance();

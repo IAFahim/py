@@ -79,6 +79,45 @@ public unsafe class StepTeamTests
     }
 
     [Fact]
+    public void WorkersGrowWithTheAwakeBodies()
+    {
+        var small = SolverSimdTests.MixedPile(100, 1ul);
+        var big = SolverSimdTests.MixedPile(1000, 1ul);
+        try
+        {
+            Assert.Equal(1, small.WorkersFor(12));
+            Assert.Equal(1 + big.AwakeCount / 250, big.WorkersFor(12));
+            Assert.Equal(2, big.WorkersFor(2));
+            Assert.Equal(1, big.WorkersFor(0));
+        }
+        finally
+        {
+            small.Dispose();
+            big.Dispose();
+        }
+    }
+
+    [Fact]
+    public void MoreJoinsThanWorkersLeaveAtOnce()
+    {
+        var expected = Serial(5);
+        var w = SolverSimdTests.MixedPile(400, 5ul);
+        try
+        {
+            for (int t = 0; t < Ticks; t++)
+            {
+                World.Open(&w, 1 + t % 3);
+                RunJoins(&w, 12, 6, false);
+                Assert.Equal(expected[t], w.Digest());
+            }
+        }
+        finally
+        {
+            w.Dispose();
+        }
+    }
+
+    [Fact]
     public void WorkerCountsMayChangeEveryStep()
     {
         var expected = Serial(7);

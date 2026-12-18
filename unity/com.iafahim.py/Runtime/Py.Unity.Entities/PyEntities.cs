@@ -113,7 +113,7 @@ namespace Py.Unity
             readTransforms.Update(ref state);
             writeTransforms.Update(ref state);
             var dep = new PyCopyInJob { World = world, Ids = ids, Transforms = readTransforms }.ScheduleParallel(drivenQuery, state.Dependency);
-            dep = PyJobs.ScheduleStep(world, py.Workers > 0 ? py.Workers : PyJobs.Workers, dep);
+            dep = PyJobs.ScheduleStep(world, py.Workers, dep);
             state.Dependency = new PyCopyOutJob { World = world, Ids = ids, Transforms = writeTransforms }.ScheduleParallel(bodyQuery, dep);
         }
     }

@@ -141,6 +141,9 @@ namespace Py.Micro
         public void RunBoundsPhase() => StepShared.Run(s, StepPhase.Bounds, 0);
 
         [Benchmark]
+        public void SolveColors() => StepShared.Colors(s, StepPhase.Solve);
+
+        [Benchmark]
         public void OpenAndJoin()
         {
             fixed (World* world = &w)
@@ -149,6 +152,9 @@ namespace Py.Micro
                 for (int i = 0; i < 4; i++) World.Join(world);
             }
         }
+
+        [Benchmark]
+        public int WorkersFor() => w.WorkersFor(12);
 
         [Benchmark]
         public void WorkerScratchDispose()

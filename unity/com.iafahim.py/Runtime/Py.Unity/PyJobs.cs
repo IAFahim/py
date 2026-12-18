@@ -18,8 +18,9 @@ namespace Py.Unity
     {
         [NativeDisableUnsafePtrRestriction] public World* World;
         public int Workers;
+        public int Most;
 
-        public void Execute() => Py.World.Open(World, Workers);
+        public void Execute() => Py.World.Open(World, Workers > 0 ? Workers : World->WorkersFor(Most));
     }
 
     [BurstCompile(FloatPrecision.High, FloatMode.Strict)]
@@ -41,11 +42,12 @@ namespace Py.Unity
             }
         }
 
-        public static JobHandle ScheduleStep(World* world, int workers, JobHandle dependsOn = default)
+        public static JobHandle ScheduleStep(World* world, int workers = 0, JobHandle dependsOn = default)
         {
-            if (workers < 2) return new PyStepJob { World = world }.Schedule(dependsOn);
-            dependsOn = new PyOpenJob { World = world, Workers = workers }.Schedule(dependsOn);
-            return new PyJoinJob { World = world }.Schedule(workers, 1, dependsOn);
+            int most = workers > 0 ? workers : Workers;
+            if (most < 2) return new PyStepJob { World = world }.Schedule(dependsOn);
+            dependsOn = new PyOpenJob { World = world, Workers = workers, Most = most }.Schedule(dependsOn);
+            return new PyJoinJob { World = world }.Schedule(most, 1, dependsOn);
         }
     }
 }
