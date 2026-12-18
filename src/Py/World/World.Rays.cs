@@ -73,6 +73,7 @@ namespace Py
         {
             var slots = stackalloc RaySlot[RayBlock];
             var deferred = stackalloc RayDeferred[RayPending];
+            var fields = stackalloc RayDeferred[RayPending];
             var lanes = stackalloc RayLane[RayLanes];
             int* stacks = stackalloc int[RayLanes * Wide.StackSize];
             float* dists = stackalloc float[RayLanes * Wide.StackSize];
@@ -82,11 +83,17 @@ namespace Py
             v.Materials = Materials.Ptr;
             v.Shapes = Shapes;
             v.Deferred = deferred;
+#if NET
+            v.Fields = fields;
+#else
+            v.Fields = null;
+#endif
             int end = start + count;
             for (int b0 = start; b0 < end; b0 += RayBlock)
             {
                 int b1 = b0 + RayBlock < end ? b0 + RayBlock : end;
                 v.DeferredCount = 0;
+                v.FieldCount = 0;
                 for (int i = b0; i < b1; i++)
                 {
                     ref var input = ref inputs[i];
@@ -101,7 +108,7 @@ namespace Py
                     v.SubKey = 0;
                     v.Normal = default;
                     v.Slot = i - b0;
-                    StaticTree.Sweep(input.Origin, delta, default, 1f, ref v);
+                    StaticTree.SweepPruned(input.Origin, delta, default, 1f, ref v);
                     DynamicTree.Sweep(input.Origin, delta, default, v.Best, ref v);
                     ref var slot = ref slots[i - b0];
                     slot.Start = input.Origin;
@@ -111,6 +118,7 @@ namespace Py
                     slot.Body = v.Body;
                     slot.SubKey = v.SubKey;
                 }
+                if (v.FieldCount > 0) FieldRays(slots, fields, v.FieldCount);
                 if (v.DeferredCount > 0) RunDeferred(slots, deferred, v.DeferredCount, lanes, stacks, dists);
                 for (int i = b0; i < b1; i++)
                 {
@@ -325,6 +333,8 @@ namespace Py
             public int Slot;
             public RayDeferred* Deferred;
             public int DeferredCount;
+            public RayDeferred* Fields;
+            public int FieldCount;
 
             public bool Visit(int body, ref float maxFraction)
             {
@@ -334,9 +344,15 @@ namespace Py
                 if (r != CollisionResponse.Collide && r != CollisionResponse.CollideRaiseEvents) return true;
                 float max = Best;
                 if (!Bounds[body].RayHit(Start, InvDelta, max, out _)) return true;
-                if (Deferred != null && DeferredCount < RayPending && Shapes.Shapes.Ptr[b.Shape].Type == ShapeType.Mesh)
+                ref var s = ref Shapes.Shapes.Ptr[b.Shape];
+                if (Deferred != null && DeferredCount < RayPending && s.Type == ShapeType.Mesh)
                 {
                     Deferred[DeferredCount++] = new RayDeferred { Slot = Slot, Body = body };
+                    return true;
+                }
+                if (Fields != null && FieldCount < RayPending && s.Type == ShapeType.Heightfield && s.Radius == 0f)
+                {
+                    Fields[FieldCount++] = new RayDeferred { Slot = Slot, Body = body };
                     return true;
                 }
                 if (!Narrow.RayShape(Shapes, b.Shape, b.Pose, Start, Delta, max, out float f, out var n, out int sk)) return true;

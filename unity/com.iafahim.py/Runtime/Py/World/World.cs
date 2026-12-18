@@ -74,6 +74,7 @@ namespace Py
             w.StaticIds = new Buf<int>(capacity);
             w.DynamicIds = new Buf<int>(capacity);
             w.StaticTree = Bvh.Create(capacity);
+            w.StaticTree.Indexed = true;
             w.DynamicTree = Bvh.Create(capacity);
             w.freeList = new Buf<int>(16);
             w.scratchAabb = new Buf<Aabb>(capacity);
