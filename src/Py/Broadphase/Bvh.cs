@@ -15,7 +15,7 @@ namespace Py
         public float Pad1;
     }
 
-    public unsafe struct Bvh : IDisposable
+    public unsafe partial struct Bvh : IDisposable
     {
         public Buf<TreeNode> Nodes;
         public Buf<int> Items;
@@ -27,6 +27,26 @@ namespace Py
         Buf<byte> bins;
         Buf<BuildTask> tasks;
         Buf<int> wideSource;
+        public bool Indexed;
+        AlignedBuf<WideNode> cells;
+        AlignedBuf<WideNode> huge;
+        Buf<Aabb> lean;
+        Buf<byte> leanFull;
+        Buf<int> hugePos;
+        Buf<byte> cellHuge;
+        int hugeCount;
+        int gridU;
+        int gridV;
+        int cellsU;
+        int cellsV;
+        float gridMinU;
+        float gridMinV;
+        float cellU;
+        float cellV;
+        float invCellU;
+        float invCellV;
+        float marginU;
+        float marginV;
 
         const int LeafSize = 4;
         const int Bins = 12;
@@ -148,6 +168,7 @@ namespace Py
         [SkipLocalsInit]
         void BuildPrepared(int count)
         {
+            ClearIndex();
             BuiltCost = 0f;
             Cost = 0f;
             Builds++;
@@ -188,12 +209,20 @@ namespace Py
             }
             BuiltCost = Cost = InternalCost(Nodes.Ptr, Nodes.Length);
             Py.Wide.Collapse(Nodes.Ptr, Nodes.Length, ref Wide, ref wideSource, 0);
+            BuildIndex(count);
         }
 
         public void Refit(Aabb* bounds)
         {
             Cost = Refit(Nodes.Ptr, Nodes.Length, Items.Ptr, bounds);
             Py.Wide.Refresh(Nodes.Ptr, Wide.Ptr, wideSource.Ptr, Wide.Length);
+            if (!Indexed || Items.Length < MinIndexed) return;
+            for (int i = 0; i < Items.Length; i++)
+            {
+                ref var b = ref bounds[Items.Ptr[i]];
+                boxes.Ptr[i] = new BuildBox { Min = b.min, Max = b.max };
+            }
+            BuildIndex(Items.Length);
         }
 
         [SkipLocalsInit]
@@ -560,6 +589,7 @@ namespace Py
             tasks.Dispose();
             Wide.Dispose();
             wideSource.Dispose();
+            DisposeIndex();
         }
     }
 
