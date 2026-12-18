@@ -321,6 +321,27 @@ public unsafe class PrismaticJointTests
     }
 
     [Fact]
+    public void JointFactoriesAllocateNothing()
+    {
+        var frame = new Pose(M.AxisAngle(V3.Up, 0.3f), new V3(1f, 2f, 3f));
+        float sum = 0f;
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++)
+        {
+            sum += Joint.Prismatic(i, frame, i + 1, Pose.Identity).BodyB;
+            sum += Joint.Prismatic(i, frame, i + 1, Pose.Identity, -1f, 1f).MaxDistance;
+            sum += Joint.Hinge(i, frame, i + 1, Pose.Identity).BodyB;
+            sum += Joint.Hinge(i, frame, i + 1, Pose.Identity, -1f, 1f).UpperAngle;
+            sum += Joint.Fixed(i, frame, i + 1, Pose.Identity).BodyB;
+            sum += Joint.Ball(i, V3.Zero, i + 1, V3.Up).BodyB;
+            sum += Joint.Distance(i, V3.Zero, i + 1, V3.Up, 0.5f, 1f).MaxDistance;
+            sum += Joint.Rope(i, V3.Zero, i + 1, V3.Up, 2f).MaxDistance;
+        }
+        Assert.Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.True(sum > 0f);
+    }
+
+    [Fact]
     public void WarmStepsAllocateNothing()
     {
         var w = Rig();
