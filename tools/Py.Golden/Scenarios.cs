@@ -454,7 +454,7 @@ namespace Py.Golden
                         });
                     }
                     VehicleWorld.Store(ref w, ids, chassis, specs, telemetry, 0, count);
-                    VehicleWorld.ApplyReactions(ref w, contacts);
+                    VehicleWorld.ApplyReactions(ref w, specs, telemetry, contacts);
                     w.FixedDelta = dt;
                     w.Step(workers);
                     ulong q = VehicleDigest.Start;

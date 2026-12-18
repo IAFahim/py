@@ -800,3 +800,22 @@ At 50k the one-core frame is about 61% vehicles, 38% store, reactions and `World
 | Narrow.RayBox | 3.5% | 3.8% |
 
 The ray traversal is the only part whose share grows with the fleet, from 14% to 18%, as the tree gets deeper. Everything else is flat. With 4 cores the main thread still runs `Store`, `ApplyReactions`, the broadphase update and the bench's own bookkeeping alone, which is what stops the 50k case short of 4x.
+
+# Skip cars with no reaction to push (`vehicles/reaction-skip`)
+
+## What changed
+
+`VehicleWorld.ApplyReactions(ref World, contacts)` runs on one thread after the parallel vehicle step and reads every 92-byte `WheelContact` to find the few that stand on a dynamic body. At 50k cars that is 18 MB a frame. `perf annotate` put 83% of its samples on the first load of each contact, so it was bound by memory bandwidth, not work. `StepRange` now counts, while the vehicle's contacts are still in L1, how many of them stand on a body that will take a push, and stores the count in a new `VehicleTelemetry.Reactions` byte (the struct stays 24 bytes; it used padding). A new overload `ApplyReactions(ref World, specs, telemetry, contacts)` skips cars whose count is 0 and runs the unchanged per-contact code on the rest. The fleet, the bench and the golden scenes use it.
+
+## Results
+
+Steady-state samples at 50k cars, `--world --solver`, one core:
+
+| function | main a47df9c | skip |
+|---|---|---|
+| VehicleWorld.ApplyReactions | 1.87% | 0.09% |
+| VehicleWorld.StepRange (now also counts) | 6.3% | 6.9% |
+
+On one core that is about 1.2% of the frame. With 4 cores the count runs in the parallel part and the serial reaction pass goes away: best frame at 50k over three interleaved runs is 37.6 / 37.4 / 38.2 ms on main and 35.6 / 34.3 / 38.0 ms with the skip. In cache (1024 cars, method bench) the reaction pass goes from 5.2 ns per car (1.3 ns per wheel) to 1.3 ns per car.
+
+Digests at 10k are identical to main for default, `--round`, `--solver`, `--solver --round`, `--parallel`, `--parked`, `--substeps 12` and `--solver --parallel`; `--verify` at 1k to 1M is unchanged; goldens are identical at w1 and w4. A new test checks the count against the contacts and that both overloads push the same bits in the same order with cars on dynamic platforms.

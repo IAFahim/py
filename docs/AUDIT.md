@@ -16,8 +16,8 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | Py | 41 | 312 | 199 | 34 | 312 | 0 | 231 | 0 | 80 | 1 | 110 |
 | Py.Character | 25 | 180 | 88 | 24 | 180 | 0 | 74 | 0 | 106 | 0 | 37 |
-| Py.Vehicles | 15 | 52 | 37 | 9 | 52 | 0 | 52 | 0 | 0 | 0 | 6 |
-| all | 81 | 544 | 324 | 67 | 544 | 0 | 357 | 0 | 186 | 1 | 153 |
+| Py.Vehicles | 15 | 53 | 38 | 9 | 53 | 0 | 53 | 0 | 0 | 0 | 6 |
+| all | 81 | 545 | 325 | 67 | 545 | 0 | 358 | 0 | 186 | 1 | 153 |
 
 ## Py
 
@@ -497,7 +497,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `World.AddJoint(in Joint)` | instance | Py.Micro: WorldEditBench.AddJoint; Py.Micro: StepBench.CreateFillDispose | measured | no |
 | `World.GetManifold(int)` | instance | Py.Micro: WorldEditBench.GetManifold | measured | no |
 | `World.Step()` | instance | Py.Micro: SnapshotBench.Step; Py.Micro: StepBench.Step; +3 more | yes: Py.Tests: PrismaticJointTests.WarmStepsAllocateNothing (allocates in StepPool.Grow on another path) | via M.Max |
-| `World.Step(int)` | wrapper -> StepPool.Begin | Py.Micro: StepBench.StepWorkers2; Py.Bench: SolverBench.Scene | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing (allocates in StepPool.Grow on another path) | via M.Max |
+| `World.Step(int)` | wrapper -> StepPool.Begin | Py.Micro: StepBench.StepWorkers2; Py.Bench: SolverBench.Scene; +1 more | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing (allocates in StepPool.Grow on another path) | via M.Max |
 | `World.SetMassDirty(int)` | instance | Py.Micro: MassBench.RefreshOnePercent; Py.Micro: MassBench.SetMassDirty | measured | no |
 | `World.RefreshMasses()` | wrapper -> WorldKernels.RefreshMasses | Py.Micro: MassBench.RefreshNoneDirty; Py.Micro: MassBench.RefreshOnePercent | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing | no |
 | `World.ApplyForces(float)` | wrapper -> WorldKernels.ApplyForces | Py.Micro: ForceBench.AllBodiesVector; Py.Micro: ForceBench.LinearOnlyVector; +1 more | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | via WorldKernels.ApplyForces |
@@ -1002,7 +1002,8 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `VehicleWorld.Store(ref World, ReadOnlySpan<int>, ReadOnlySpan<VehicleBody>, ReadOnlySpan<VehicleSpec>, ReadOnlySpan<VehicleTelemetry>, int, int)` | kernel | Py.Vehicles.Bench: Program.MeasureWorld | yes: Py.Vehicles.Tests: AllocationTests.AWarmWorldFrameAllocatesNothing | no |
 | `VehicleWorld.Step(in World, ReadOnlySpan<int>, Span<VehicleBody>, ReadOnlySpan<VehicleSpec>, Span<VehicleState>, ReadOnlySpan<VehicleInput>, Span<WheelState>, ReadOnlySpan<WheelSpec>, Span<WheelContact>, Span<VehicleTelemetry>, ReadOnlySpan<float>, float, int, int)` | kernel | Py.Vehicles.Bench: WorldStepOp.Run | yes: Py.Vehicles.Tests: AllocationTests.AWarmWorldFrameAllocatesNothing | via VehicleSimulation.SolveLanes |
 | `VehicleWorld.Step(in World, ReadOnlySpan<int>, Span<VehicleBody>, ReadOnlySpan<VehicleSpec>, Span<VehicleState>, ReadOnlySpan<VehicleInput>, Span<WheelState>, ReadOnlySpan<WheelSpec>, Span<WheelContact>, Span<VehicleTelemetry>, ReadOnlySpan<float>, ReadOnlySpan<float>, float, int, int)` | kernel | Py.Vehicles.Bench: Program.MeasureWorld | yes: Py.Vehicles.Tests: AllocationTests.AWarmWorldFrameAllocatesNothing via VehicleWorld.Step | via VehicleSimulation.SolveLanes |
-| `VehicleWorld.ApplyReactions(ref World, ReadOnlySpan<WheelContact>)` | kernel | Py.Vehicles.Bench: Program.MeasureWorld | yes: Py.Vehicles.Tests: AllocationTests.AWarmWorldFrameAllocatesNothing | no |
+| `VehicleWorld.ApplyReactions(ref World, ReadOnlySpan<VehicleSpec>, ReadOnlySpan<VehicleTelemetry>, ReadOnlySpan<WheelContact>)` | kernel | Py.Vehicles.Bench: ReactionsSkipOp.Run; Py.Vehicles.Bench: Program.MeasureWorld | yes: Py.Vehicles.Tests: AllocationTests.AWarmWorldFrameAllocatesNothing | no |
+| `VehicleWorld.ApplyReactions(ref World, ReadOnlySpan<WheelContact>)` | kernel | Py.Vehicles.Bench: ReactionsOp.Run | yes: Py.Vehicles.Tests: AllocationTests.AWarmWorldFrameAllocatesNothing via VehicleWorld.ApplyReactions | no |
 
 ### WheelShapes (`src/Py.Vehicles/VehicleWorld.cs`)
 

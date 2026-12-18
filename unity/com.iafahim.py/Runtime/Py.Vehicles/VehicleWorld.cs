@@ -385,6 +385,7 @@ namespace Py.Vehicles
                             deltaTime,
                             out telemetry[v]))
                     {
+                        telemetry[v].Reactions = Reactions(in world, wheelContacts);
                         offset += Rays(in spec, wheelSpecs);
                         continue;
                     }
@@ -403,6 +404,7 @@ namespace Py.Vehicles
                         ref batched,
                         world.Gravity,
                         deltaTime);
+                    telemetry[v].Reactions = Reactions(in world, wheelContacts);
                     offset += Rays(in spec, wheelSpecs);
                 }
             }
@@ -425,16 +427,44 @@ namespace Py.Vehicles
             return rays;
         }
 
+        public static void ApplyReactions(ref World world, ReadOnlySpan<VehicleSpec> specs, ReadOnlySpan<VehicleTelemetry> telemetry, ReadOnlySpan<WheelContact> contacts)
+        {
+            for (int v = 0; v < specs.Length; v++)
+            {
+                if (telemetry[v].Reactions == 0) continue;
+                ref readonly VehicleSpec spec = ref specs[v];
+                ApplyReactions(ref world, contacts.Slice(spec.FirstWheel, spec.WheelCount));
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static byte Reactions(in World world, ReadOnlySpan<WheelContact> contacts)
+        {
+            int count = 0;
+            for (int i = 0; i < contacts.Length; i++)
+            {
+                if (Reacts(in world, in contacts[i])) count++;
+            }
+
+            return (byte)count;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static bool Reacts(in World world, in WheelContact contact)
+        {
+            if (contact.Grounded == 0 || (uint)contact.Body >= (uint)world.BodyCount) return false;
+            ref readonly Body b = ref world.BodyRef(contact.Body);
+            return b.IsAlive && b.IsDynamic && (b.Flags & BodyFlags.Kinematic) == 0 && !(world.MotionRef(contact.Body).InvMass <= 0f);
+        }
+
         public static void ApplyReactions(ref World world, ReadOnlySpan<WheelContact> contacts)
         {
             for (int i = 0; i < contacts.Length; i++)
             {
                 ref readonly WheelContact contact = ref contacts[i];
-                if (contact.Grounded == 0 || (uint)contact.Body >= (uint)world.BodyCount) continue;
+                if (!Reacts(in world, in contact)) continue;
                 ref Body b = ref world.BodyRef(contact.Body);
-                if (!b.IsAlive || !b.IsDynamic || (b.Flags & BodyFlags.Kinematic) != 0) continue;
                 ref Motion m = ref world.MotionRef(contact.Body);
-                if (m.InvMass <= 0f) continue;
                 V3 impulse = -(contact.SuspensionImpulse + contact.FrictionImpulse);
                 if (impulse.x == 0f && impulse.y == 0f && impulse.z == 0f) continue;
                 V3 com = b.Pose.Apply(m.CenterOfMass.pos);

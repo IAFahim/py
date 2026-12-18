@@ -256,7 +256,7 @@ namespace Py.Vehicles.Bench
                 vehicles += watch.Elapsed.TotalMilliseconds;
                 watch.Restart();
                 VehicleWorld.Store(ref fleet.World, fleet.BodyIds, fleet.Chassis, fleet.Specs, fleet.Telemetry, 0, count);
-                VehicleWorld.ApplyReactions(ref fleet.World, fleet.Contacts);
+                VehicleWorld.ApplyReactions(ref fleet.World, fleet.Specs, fleet.Telemetry, fleet.Contacts);
                 if (solver)
                 {
                     fleet.World.FixedDelta = Dt;

@@ -116,6 +116,64 @@ namespace Py.Vehicles.Tests
         }
 
         [Fact]
+        public void SkippingVehiclesWithoutReactionsPushesExactlyWhatEveryContactPushes()
+        {
+            using WorldFleet fleet = new WorldFleet(4, spacing: 12f);
+            int deck = fleet.World.Shapes.AddBox(V3.Zero, new V3(3f, 0.1f, 3f), Q.Identity);
+            int first = fleet.World.AddDynamic(deck, new Pose(Q.Identity, new V3(12f, 0.1f, 0f)), 800f, Filter.Default);
+            int second = fleet.World.AddDynamic(deck, new Pose(Q.Identity, new V3(0f, 0.1f, 24f)), 800f, Filter.Default);
+            fleet.UseWorldStep = true;
+            for (int v = 0; v < 4; v++)
+            {
+                fleet.Inputs[v].Throttle = 0.5f;
+            }
+
+            for (int frame = 0; frame < 20; frame++)
+            {
+                fleet.Step(Dt);
+                fleet.World.UpdateBroadphase();
+                VehicleWorld.Step(in fleet.World, fleet.BodyIds, fleet.Chassis, fleet.Specs, fleet.States, fleet.Inputs, fleet.Wheels, fleet.WheelSpecs, fleet.Contacts, fleet.Telemetry, fleet.Table, Dt, 0, 4);
+                for (int v = 0; v < 4; v++)
+                {
+                    int expected = 0;
+                    for (int w = 0; w < VehiclePresets.CarWheelCount; w++)
+                    {
+                        ref WheelContact contact = ref fleet.Contacts[v * VehiclePresets.CarWheelCount + w];
+                        if (contact.Grounded != 0 && (contact.Body == first || contact.Body == second)) expected++;
+                    }
+
+                    Assert.Equal(expected, fleet.Telemetry[v].Reactions);
+                }
+
+                Assert.Equal(0, fleet.Telemetry[0].Reactions);
+                Assert.Equal(0, fleet.Telemetry[3].Reactions);
+                Assert.True(fleet.Telemetry[1].Reactions > 0);
+                Assert.True(fleet.Telemetry[2].Reactions > 0);
+                fleet.World.Pushes.Clear();
+                VehicleWorld.ApplyReactions(ref fleet.World, fleet.Specs, fleet.Telemetry, fleet.Contacts);
+                Push[] skipped = new Push[fleet.World.Pushes.Length];
+                for (int i = 0; i < skipped.Length; i++)
+                {
+                    skipped[i] = fleet.World.Pushes[i];
+                }
+
+                fleet.World.Pushes.Clear();
+                VehicleWorld.ApplyReactions(ref fleet.World, fleet.Contacts);
+                Assert.Equal(skipped.Length, fleet.World.Pushes.Length);
+                Assert.True(skipped.Length > 0);
+                for (int i = 0; i < skipped.Length; i++)
+                {
+                    Push all = fleet.World.Pushes[i];
+                    Assert.Equal(all.Body, skipped[i].Body);
+                    Assert.Equal(all.Impulse, skipped[i].Impulse);
+                    Assert.Equal(all.AngularImpulse, skipped[i].AngularImpulse);
+                }
+
+                fleet.World.Pushes.Clear();
+            }
+        }
+
+        [Fact]
         public void ACarRidesAKinematicPlatform()
         {
             using WorldFleet fleet = new WorldFleet(1, addGround: false);

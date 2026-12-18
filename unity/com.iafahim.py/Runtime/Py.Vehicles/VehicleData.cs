@@ -201,6 +201,7 @@ namespace Py.Vehicles
         public float RelativeForwardSpeed;
         public VehicleEvents Events;
         public byte Asleep;
+        public byte Reactions;
     }
 
     [StructLayout(LayoutKind.Sequential)]

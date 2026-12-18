@@ -88,7 +88,7 @@ namespace Py.Vehicles.Testing
             }
 
             VehicleWorld.Store(ref World, BodyIds, Chassis, Specs, Telemetry, 0, Count);
-            VehicleWorld.ApplyReactions(ref World, Contacts);
+            VehicleWorld.ApplyReactions(ref World, Specs, Telemetry, Contacts);
             if (UseWorldStep)
             {
                 World.FixedDelta = deltaTime;
