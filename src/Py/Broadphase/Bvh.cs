@@ -517,7 +517,7 @@ namespace Py
         }
 
         [SkipLocalsInit]
-        public readonly void Sweep<C>(V3 origin, V3 delta, V3 inflate, float maxFraction, ref C visitor) where C : struct, ISweepVisitor
+        public readonly void Sweep<C>(in V3 origin, in V3 delta, in V3 inflate, float maxFraction, ref C visitor) where C : struct, ISweepVisitor
         {
             var inv = new V3(1f / delta.x, 1f / delta.y, 1f / delta.z);
             float max = maxFraction;

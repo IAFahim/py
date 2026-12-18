@@ -74,7 +74,8 @@ namespace Py
         [SkipLocalsInit]
         public readonly bool CastShape<C>(in CastInput input, ref C collector) where C : struct, ICollector<CastHit>
         {
-            var v = new CastVisitor<C>();
+            CastVisitor<C> v;
+            v.Stop = false;
             v.Bodies = Bodies.Ptr;
             v.Bounds = Bounds.Ptr;
             v.Shapes = Shapes;

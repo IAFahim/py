@@ -12,7 +12,7 @@ namespace Py
     [SkipLocalsInit]
     public static unsafe class ShapeTraverse
     {
-        public static void Sweep<V>(in ShapeStore store, in Shape s, V3 origin, V3 delta, V3 inflate, float maxFraction, ref V visitor) where V : struct, ILeafVisitor
+        public static void Sweep<V>(in ShapeStore store, in Shape s, in V3 origin, in V3 delta, in V3 inflate, float maxFraction, ref V visitor) where V : struct, ILeafVisitor
         {
             float max = maxFraction;
             switch (s.Type)
@@ -47,7 +47,7 @@ namespace Py
         }
 
         [SkipLocalsInit]
-        static void SweepTree<V>(in ShapeStore store, in Shape s, V3 origin, V3 delta, V3 inflate, ref float max, ref V visitor, bool mesh) where V : struct, ILeafVisitor
+        static void SweepTree<V>(in ShapeStore store, in Shape s, in V3 origin, in V3 delta, in V3 inflate, ref float max, ref V visitor, bool mesh) where V : struct, ILeafVisitor
         {
             if (s.Count == 0) return;
             var nodes = store.Nodes.Ptr + s.Data;
@@ -181,7 +181,7 @@ namespace Py
                     if (!HeightfieldCell(store, s, x, z, box.min.y, box.max.y, ref max, ref visitor)) return;
         }
 
-        static void HeightfieldSweep<V>(in ShapeStore store, in Shape s, V3 origin, V3 delta, V3 inflate, ref float max, ref V visitor) where V : struct, ILeafVisitor
+        static void HeightfieldSweep<V>(in ShapeStore store, in Shape s, in V3 origin, in V3 delta, in V3 inflate, ref float max, ref V visitor) where V : struct, ILeafVisitor
         {
             var scale = s.A;
             var inf = inflate + new V3(s.Radius, 0f, s.Radius);
