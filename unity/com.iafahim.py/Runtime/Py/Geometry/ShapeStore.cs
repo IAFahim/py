@@ -9,7 +9,7 @@ namespace Py
         public Buf<HullFace> Faces;
         public Buf<int> FaceIndices;
         public Buf<Tri> Triangles;
-        public Buf<TreeNode> Nodes;
+        public AlignedBuf<WideNode> Nodes;
         public Buf<int> NodeItems;
         public Buf<float> Heights;
         public Buf<ChildShape> Children;
@@ -22,7 +22,7 @@ namespace Py
             s.Faces = new Buf<HullFace>(16);
             s.FaceIndices = new Buf<int>(16);
             s.Triangles = new Buf<Tri>(16);
-            s.Nodes = new Buf<TreeNode>(16);
+            s.Nodes = new AlignedBuf<WideNode>(16);
             s.NodeItems = new Buf<int>(16);
             s.Heights = new Buf<float>(16);
             s.Children = new Buf<ChildShape>(16);
