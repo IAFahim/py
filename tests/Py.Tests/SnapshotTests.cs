@@ -305,6 +305,7 @@ public unsafe class SnapshotAllocationTests
                     w.Capture(buf, 3);
                     w.Digest(3);
                     w.Restore(buf);
+                    w.Restore(buf, 3);
                 }
                 least = Math.Min(least, GC.GetTotalAllocatedBytes(true) - before);
             }

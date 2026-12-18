@@ -176,7 +176,7 @@ namespace Py.Vehicles.Tests
         [Fact]
         public unsafe void RewindingAWorldWithSleepingCarsReplaysTheSameFrames()
         {
-            using WorldFleet fleet = Make(8, 20f);
+            using WorldFleet fleet = Make(8, 6f);
             float Throttle(int frame, int v) => frame > 200 && v < 4 && ((frame / 50 + v) % 3) == 0 ? 0.6f : 0f;
             for (int i = 0; i < 230; i++)
             {

@@ -133,6 +133,7 @@ namespace Py.Bench
             if (args[0] == "rays") Rays(Arg(args, "w", 4));
             else if (args[0] == "agents") Agents(Arg(args, "n", 1000000), Arg(args, "w", 4), Arg(args, "frames", 5));
             else if (args[0] == "snapshot") Snapshots(Arg(args, "w", 4));
+            else if (args[0] == "rewind") Rewind(Arg(args, "n", 4096), Arg(args, "w", 4), Arg(args, "reps", 40));
             Console.WriteLine(failures == 0 ? "all outputs verified" : $"{failures} verification failures");
             return failures == 0 ? 0 : 1;
         }
@@ -434,6 +435,62 @@ namespace Py.Bench
             w->Dispose();
             NativeMemory.Free(w);
             Resimulate(threads);
+        }
+
+        static void Rewind(int count, int threads, int reps)
+        {
+            var w = (World*)NativeMemory.AllocZeroed((nuint)sizeof(World));
+            *w = Pile(count);
+            for (int t = 0; t < 60; t++) w->Step(threads);
+            int sizeA = w->SnapshotSize;
+            var a = (byte*)NativeMemory.AlignedAlloc((nuint)sizeA, 64);
+            w->Capture(a);
+            ulong da = w->Digest();
+            for (int t = 0; t < 10; t++) w->Step(threads);
+            int sizeB = w->SnapshotSize;
+            var b = (byte*)NativeMemory.AlignedAlloc((nuint)sizeB, 64);
+            w->Capture(b);
+            ulong db = w->Digest();
+            w->Restore(a);
+            Check(w->Digest() == da, "restore to the older tick gives its digest");
+            for (int t = 0; t < 10; t++) w->Step(threads);
+            Check(w->Digest() == db, "rewound world resimulates 10 ticks bit for bit");
+            var capture = new double[reps];
+            var older = new double[reps];
+            var newer = new double[reps];
+            var parallel = new double[reps];
+            long alloc = 0;
+            for (int r = 0; r < reps; r++)
+            {
+                long a0 = GC.GetTotalAllocatedBytes(true);
+                long t0 = Stopwatch.GetTimestamp();
+                w->Capture(b);
+                long t1 = Stopwatch.GetTimestamp();
+                w->Restore(a);
+                long t2 = Stopwatch.GetTimestamp();
+                Check(w->Digest() == da, "restore to the older tick");
+                long t3 = Stopwatch.GetTimestamp();
+                w->Restore(b);
+                long t4 = Stopwatch.GetTimestamp();
+                Check(w->Digest() == db, "restore to the newer tick");
+                long t5 = Stopwatch.GetTimestamp();
+                w->Restore(a, threads);
+                long t6 = Stopwatch.GetTimestamp();
+                Check(w->Digest() == da, "parallel restore to the older tick");
+                w->Restore(b, threads);
+                Check(w->Digest() == db, "parallel restore to the newer tick");
+                alloc = Math.Max(alloc, GC.GetTotalAllocatedBytes(true) - a0);
+                capture[r] = (t1 - t0) * 1e3 / Stopwatch.Frequency;
+                older[r] = (t2 - t1) * 1e3 / Stopwatch.Frequency;
+                newer[r] = (t4 - t3) * 1e3 / Stopwatch.Frequency;
+                parallel[r] = (t6 - t5) * 1e3 / Stopwatch.Frequency;
+            }
+            Console.WriteLine($"rewind: {count:N0}-box pile with joints, {w->BodyCount:N0} bodies, {sizeB:N0} bytes, capture {Median(capture):F3} ms, restore 10 ticks back {Median(older):F3} ms, restore 10 ticks forward {Median(newer):F3} ms, restore back on {threads} workers {Median(parallel):F3} ms (median of {reps})");
+            Check(alloc == 0, $"rewind allocates nothing ({alloc} B)");
+            NativeMemory.AlignedFree(a);
+            NativeMemory.AlignedFree(b);
+            w->Dispose();
+            NativeMemory.Free(w);
         }
 
         static void Resimulate(int threads)

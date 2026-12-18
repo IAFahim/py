@@ -238,10 +238,110 @@ namespace Py.Micro
         }
 
         [Benchmark]
-        public void RestBounds() => Broadphase.RestBounds(w.Bodies.Ptr, w.Shapes.Shapes.Ptr, w.Bounds.Ptr, 0, w.Bodies.Length);
+        public bool RestBounds() => Broadphase.RestBounds(w.Bodies.Ptr, w.Shapes.Shapes.Ptr, w.Bounds.Ptr, 0, w.Bodies.Length, w.DynamicIds.Ptr, w.DynamicIds.Length);
+
+        [Benchmark]
+        public void RestoreWorkers4() => w.Restore(buf, 4);
+
+        [Benchmark]
+        public void RestoreRange()
+        {
+            World.SnapshotLayout l;
+            w.Layout(&l);
+            World.RestoreRange(&l, buf, 0, l.Total);
+        }
 
         [Benchmark]
         public void Step() => w.Step();
+    }
+
+    [MemoryDiagnoser]
+    public unsafe class RewindBench
+    {
+        [Params(4096, 65536)]
+        public int N;
+
+        World w;
+        byte* older;
+        byte* newer;
+
+        [GlobalSetup]
+        public void Setup()
+        {
+            w = Scenes.Pile(N, true);
+            for (int i = 0; i < 60; i++) w.Step(4);
+            older = (byte*)NativeMemory.AlignedAlloc((nuint)w.SnapshotSize, 64);
+            w.Capture(older);
+            for (int i = 0; i < 10; i++) w.Step(4);
+            newer = (byte*)NativeMemory.AlignedAlloc((nuint)w.SnapshotSize, 64);
+            w.Capture(newer);
+        }
+
+        [GlobalCleanup]
+        public void Cleanup()
+        {
+            w.Dispose();
+            NativeMemory.AlignedFree(older);
+            NativeMemory.AlignedFree(newer);
+        }
+
+        [Benchmark]
+        public void RestoreBackAndForth()
+        {
+            w.Restore(older);
+            w.Restore(newer);
+        }
+
+        [Benchmark]
+        public void RestoreBackAndForthWorkers4()
+        {
+            w.Restore(older, 4);
+            w.Restore(newer, 4);
+        }
+
+        [Benchmark]
+        public void CaptureTwice()
+        {
+            w.Capture(older);
+            w.Capture(newer);
+        }
+    }
+
+    [MemoryDiagnoser]
+    public unsafe class EventsBench
+    {
+        World w;
+
+        [GlobalSetup]
+        public void Setup()
+        {
+            w = Scenes.Pile(49152, false);
+            for (int i = 0; i < w.Bodies.Length; i++) w.BodyRef(i).Flags |= BodyFlags.ReportContacts;
+            for (int i = 0; i < 45; i++) w.Step(4);
+        }
+
+        [GlobalCleanup]
+        public void Cleanup() => w.Dispose();
+
+        [Benchmark]
+        public float ScanEvents()
+        {
+            float sum = 0f;
+            var e = w.Events.Ptr;
+            for (int i = 0, n = w.Events.Length; i < n; i++)
+                if (e[i].Kind != ContactKind.Stay) sum += e[i].Impulse + e[i].BodyA;
+            return sum;
+        }
+
+        [Benchmark]
+        public float ScanTransitions()
+        {
+            float sum = 0f;
+            var e = w.Events.Ptr;
+            var t = w.Transitions.Ptr;
+            for (int i = 0, n = w.Transitions.Length; i < n; i++) sum += e[t[i]].Impulse + e[t[i]].BodyA;
+            return sum;
+        }
     }
 
     [MemoryDiagnoser]

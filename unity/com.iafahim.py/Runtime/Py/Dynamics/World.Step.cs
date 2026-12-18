@@ -79,6 +79,7 @@ namespace Py
             float h = dt / subs;
             RefreshMasses();
             Events.Clear();
+            Transitions.Clear();
             ApplySpans(Tick);
             WakeSpanEdges(Tick);
             ApplyExternal(dt);
@@ -274,6 +275,7 @@ namespace Py
         {
             Joints.Dispose();
             Events.Dispose();
+            Transitions.Dispose();
             WarmContacts.Dispose();
             Touching.Dispose();
             dyn.Dispose();

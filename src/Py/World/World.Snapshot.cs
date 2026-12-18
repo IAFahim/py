@@ -221,63 +221,108 @@ namespace Py
             return PyHash.Finish(acc, l.Total);
         }
 
+        public static void RestoreRange(SnapshotLayout* l, byte* src, long lo, long hi)
+        {
+            for (int s = 0; s < SnapshotLayout.Segments; s++)
+            {
+                long a = l->Offset[s], data = a + l->Bytes[s];
+                if (data <= lo) continue;
+                if (a >= hi) return;
+                long from = a > lo ? a : lo, to = data < hi ? data : hi;
+                if (from < to) Buffer.MemoryCopy(src + from, (byte*)l->Ptr[s] + (from - a), to - from, to - from);
+            }
+        }
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static void Load<T>(ref Buf<T> buf, ref byte* src, int count) where T : unmanaged
+        static void Size<T>(ref Buf<T> buf, int count) where T : unmanaged
         {
             if (count > buf.Capacity) buf.Reserve(count);
             buf.Length = count;
-            long bytes = (long)count * sizeof(T);
-            Buffer.MemoryCopy(src, buf.Ptr, bytes, bytes);
-            src += Pad(bytes);
         }
 
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static void LoadColumn(float* col, ref byte* src, int count, int clearTo)
-        {
-            long bytes = (long)count * sizeof(float);
-            Buffer.MemoryCopy(src, col, bytes, bytes);
-            src += Pad(bytes);
-            if (clearTo > count) new Span<float>(col + count, clearTo - count).Clear();
-        }
+        public void Restore(byte* src) => Restore(src, 1);
 
-        public void Restore(byte* src)
+        [SkipLocalsInit]
+        public void Restore(byte* src, int workers)
         {
-            var h = *(SnapshotHeader*)src;
-            src += Pad(sizeof(SnapshotHeader));
+            workers = workers < 1 ? 1 : workers > MaxWorkers ? MaxWorkers : workers;
+            var h = (SnapshotHeader*)src;
             int old = Bodies.Length;
-            int n = h.BodyCount;
-            Tick = h.Tick;
-            Gravity = h.Gravity;
-            FixedDelta = h.FixedDelta;
-            CollisionTolerance = h.CollisionTolerance;
-            SolverIterations = h.SolverIterations;
-            Substeps = h.Substeps;
-            Solver = h.Solver;
-            Load(ref Bodies, ref src, n);
-            Load(ref Motions, ref src, n);
-            if (Bounds.Capacity < n) Bounds.Reserve(n);
-            Bounds.Length = n;
+            int n = h->BodyCount;
+            Tick = h->Tick;
+            Gravity = h->Gravity;
+            FixedDelta = h->FixedDelta;
+            CollisionTolerance = h->CollisionTolerance;
+            SolverIterations = h->SolverIterations;
+            Substeps = h->Substeps;
+            Solver = h->Solver;
+            Size(ref Bodies, n);
+            Size(ref Motions, n);
+            Size(ref Bounds, n);
             if (ForceX.Length != Bodies.Capacity) SyncColumns();
-            LoadColumn(ForceX.Ptr, ref src, n, old);
-            LoadColumn(ForceY.Ptr, ref src, n, old);
-            LoadColumn(ForceZ.Ptr, ref src, n, old);
-            LoadColumn(TorqueX.Ptr, ref src, n, old);
-            LoadColumn(TorqueY.Ptr, ref src, n, old);
-            LoadColumn(TorqueZ.Ptr, ref src, n, old);
-            int words = (n + 63) >> 6, oldWords = (old + 63) >> 6;
-            Buffer.MemoryCopy(src, MassDirty.Ptr, (long)words * sizeof(ulong), (long)words * sizeof(ulong));
-            src += Pad((long)words * sizeof(ulong));
-            if (oldWords > words) new Span<ulong>(MassDirty.Ptr + words, oldWords - words).Clear();
-            Load(ref Spans, ref src, h.SpanCount);
-            Load(ref Pushes, ref src, h.PushCount);
-            Load(ref Joints, ref src, h.JointCount);
-            Load(ref WarmContacts, ref src, h.WarmCount);
-            Load(ref Touching, ref src, h.TouchCount);
-            Load(ref Materials, ref src, h.MaterialCount);
-            Load(ref freeList, ref src, h.FreeCount);
+            if (old > n)
+            {
+                int tail = old - n;
+                new Span<float>(ForceX.Ptr + n, tail).Clear();
+                new Span<float>(ForceY.Ptr + n, tail).Clear();
+                new Span<float>(ForceZ.Ptr + n, tail).Clear();
+                new Span<float>(TorqueX.Ptr + n, tail).Clear();
+                new Span<float>(TorqueY.Ptr + n, tail).Clear();
+                new Span<float>(TorqueZ.Ptr + n, tail).Clear();
+                int words = (n + 63) >> 6, oldWords = (old + 63) >> 6;
+                if (oldWords > words) new Span<ulong>(MassDirty.Ptr + words, oldWords - words).Clear();
+            }
+            Size(ref Spans, h->SpanCount);
+            Size(ref Pushes, h->PushCount);
+            Size(ref Joints, h->JointCount);
+            Size(ref WarmContacts, h->WarmCount);
+            Size(ref Touching, h->TouchCount);
+            Size(ref Materials, h->MaterialCount);
+            Size(ref freeList, h->FreeCount);
+            staticStamp = h->StaticStamp;
+            SnapshotLayout l;
+            Layout(&l);
             Events.Clear();
+            Transitions.Clear();
             spansClean = 0;
-            staticStamp = h.StaticStamp;
+            bool same;
+            if (workers == 1)
+            {
+                RestoreRange(&l, src, 0, l.Total);
+                RestoreStatic();
+                same = Broadphase.RestBounds(Bodies.Ptr, Shapes.Shapes.Ptr, Bounds.Ptr, 0, n, DynamicIds.Ptr, DynamicIds.Length);
+            }
+            else
+            {
+                var s = EnsureShared(workers);
+                s->Snapshot = &l;
+                s->SnapshotSrc = src;
+                s->Count = (int)(l.Total >> 6);
+                StepPool.Begin(s, workers);
+                StepPool.Phase(s, StepPhase.Restore);
+                RestoreStatic();
+                s->Bodies = Bodies.Ptr;
+                s->Shapes = Shapes.Shapes.Ptr;
+                s->Bounds = Bounds.Ptr;
+                s->Ids = DynamicIds.Ptr;
+                s->IdCount = DynamicIds.Length;
+                s->Count = n;
+                StepPool.Phase(s, StepPhase.RestBounds);
+                StepPool.End(s);
+                s->Snapshot = null;
+                s->SnapshotSrc = null;
+                same = true;
+                for (int k = 0; k < workers; k++) same &= !s->Scratch[k].Moved;
+            }
+            if (same && (DynamicIds.Length == 0 || DynamicIds.Ptr[DynamicIds.Length - 1] < n)) builtDynamicVersion = dynamicVersion;
+            else dynamicVersion++;
+            FinishBroadphase();
+            dyn.Fresh = true;
+            dyn.FreshTick = Tick;
+        }
+
+        void RestoreStatic()
+        {
             if (staticDirty == 0 && builtStaticStamp == staticStamp)
             {
                 int* ids = StaticIds.Ptr;
@@ -285,9 +330,6 @@ namespace Py
                 for (int i = 0, c = StaticIds.Length; i < c; i++) Bounds.Ptr[ids[i]] = bb[i];
             }
             else UpdateStaticBroadphase();
-            Broadphase.RestBounds(Bodies.Ptr, Shapes.Shapes.Ptr, Bounds.Ptr, 0, n);
-            dynamicVersion++;
-            FinishBroadphase();
         }
     }
 }

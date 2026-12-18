@@ -193,7 +193,8 @@ namespace Py
         {
             var v = new FilterCollector<C>();
             v.Bodies = Bodies.Ptr;
-            v.Shapes = Shapes;
+            v.Bounds = Bounds.Ptr;
+            v.Box = box;
             v.Filter = filter;
             v.Inner = collector;
             StaticTree.Overlap(box, ref v);
@@ -204,14 +205,15 @@ namespace Py
         struct FilterCollector<C> : IBodyCollector where C : struct, IBodyCollector
         {
             public Body* Bodies;
-            public ShapeStore Shapes;
+            public Aabb* Bounds;
+            public Aabb Box;
             public Filter Filter;
             public C Inner;
             public bool Stop;
 
             public bool Add(int body)
             {
-                if (!Accept(Bodies, body, Filter, -1)) return true;
+                if (!Bounds[body].Overlaps(Box) || !Accept(Bodies, body, Filter, -1)) return true;
                 if (Inner.Add(body)) return true;
                 Stop = true;
                 return false;
