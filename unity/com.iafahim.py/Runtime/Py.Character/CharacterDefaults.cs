@@ -85,7 +85,7 @@ namespace Py.Character
             return forwardGrounded;
         }
 
-        public static void ProjectVelocityOnHits(ref CharacterStep s, ref V3 v, ref bool grounded, ref BasicHit groundHit, V3 originalDirection, in StepParams p)
+        public static void ProjectVelocityOnHits(ref CharacterStep s, ref V3 v, ref bool grounded, ref BasicHit groundHit, in V3 originalDirection, in StepParams p)
         {
             ref var hits = ref s.Context->ProjectionHits;
             if (M.LengthSq(v) <= 0f || M.LengthSq(originalDirection) <= 0f || hits.Length == 0) return;

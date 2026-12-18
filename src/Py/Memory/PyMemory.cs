@@ -1,9 +1,11 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Threading;
+using Unity.Scripting.LifecycleManagement;
 
 namespace Py
 {
+    [NoAutoStaticsCleanup]
     public static unsafe class PyMemory
     {
         const int Header = 16;

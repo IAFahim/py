@@ -88,6 +88,25 @@ namespace Py.Character
     }
 
     [Serializable]
+    public struct CharacterRest
+    {
+        public bool Enabled;
+        public float Speed;
+        public float Margin;
+        public int Frames;
+
+        public static CharacterRest Default => new CharacterRest { Speed = 0.1f, Margin = 0.25f, Frames = 4 };
+    }
+
+    [Serializable]
+    public struct CharacterRestState
+    {
+        public Pose Pose;
+        public ulong Stamp;
+        public int Frames;
+    }
+
+    [Serializable]
     public struct StepParams
     {
         public bool StepHandling;
@@ -139,14 +158,16 @@ namespace Py.Character
         public V3 CharacterVelocityBeforeHit;
         public V3 CharacterVelocityAfterHit;
 
-        public static CharacterHit Create(in BasicHit hit, bool wasGroundedOnEnter, bool groundedOnHit, V3 before) => new CharacterHit
+        public static CharacterHit Create(in BasicHit hit, bool wasGroundedOnEnter, bool groundedOnHit, V3 before)
         {
-            Hit = hit,
-            WasCharacterGroundedOnHitEnter = wasGroundedOnEnter,
-            IsGroundedOnHit = groundedOnHit,
-            CharacterVelocityBeforeHit = before,
-            CharacterVelocityAfterHit = before
-        };
+            CharacterHit c;
+            c.Hit = hit;
+            c.WasCharacterGroundedOnHitEnter = wasGroundedOnEnter;
+            c.IsGroundedOnHit = groundedOnHit;
+            c.CharacterVelocityBeforeHit = before;
+            c.CharacterVelocityAfterHit = before;
+            return c;
+        }
     }
 
     [Serializable]
@@ -155,7 +176,13 @@ namespace Py.Character
         public BasicHit Hit;
         public bool IsGroundedOnHit;
 
-        public static ProjectionHit Create(in BasicHit hit, bool grounded) => new ProjectionHit { Hit = hit, IsGroundedOnHit = grounded };
+        public static ProjectionHit Create(in BasicHit hit, bool grounded)
+        {
+            ProjectionHit p;
+            p.Hit = hit;
+            p.IsGroundedOnHit = grounded;
+            return p;
+        }
     }
 
     [Serializable]

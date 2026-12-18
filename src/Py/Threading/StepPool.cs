@@ -1,9 +1,11 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Threading;
+using Unity.Scripting.LifecycleManagement;
 
 namespace Py
 {
+    [NoAutoStaticsCleanup]
     [StructLayout(LayoutKind.Explicit, Size = 128)]
     public struct SpinBarrier
     {
@@ -383,6 +385,7 @@ namespace Py
         }
     }
 
+    [NoAutoStaticsCleanup]
     static unsafe class StepPool
     {
         static readonly object Gate = new object();
