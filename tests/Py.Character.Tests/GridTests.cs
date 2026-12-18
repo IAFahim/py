@@ -91,6 +91,45 @@ public unsafe class GridTests
         grid.Dispose();
     }
 
+    [Fact]
+    public void GatherSkipsHiddenAndRemovedBodiesAndUsesFiltersSetBeforeTheBuild()
+    {
+        using var r = new Rig();
+        Populate(r, 900);
+        int n = r.World.Bodies.Length;
+        for (int b = 0; b < n; b++)
+        {
+            ref var body = ref r.World.Bodies.Ptr[b];
+            if (!body.IsDynamic) continue;
+            if (b % 7 == 0) body.Mode |= Modes.NoQuery;
+            else if (b % 11 == 0) body.Filter = new Filter(16u, 16u);
+            else if (b % 13 == 0) r.World.Remove(b);
+        }
+        r.World.UpdateBroadphase();
+        var grid = DynamicGrid.Create(16);
+        grid.Build(r.World);
+        var filters = new[] { Filter.Default, new Filter(16u, 16u), new Filter(1u, 2u), new Filter(4u, ~0u, -3) };
+        var mine = new Buf<int>(64);
+        var expected = new Buf<int>(64);
+        for (int q = 0; q < 2000; q++)
+        {
+            var c = new V3(Signed(70f), Signed(8f), Signed(70f));
+            var e = new V3(0.1f + Next() * 4f, 0.1f + Next() * 4f, 0.1f + Next() * 4f);
+            var box = new Aabb(c - e, c + e);
+            var f = filters[q & 3];
+            mine.Clear();
+            Assert.True(grid.Gather(r.World, box, f, ref mine));
+            Reference(ref r.World, box, f, ref expected);
+            Sort(ref mine);
+            Sort(ref expected);
+            Assert.Equal(expected.Length, mine.Length);
+            for (int k = 0; k < mine.Length; k++) Assert.Equal(expected[k], mine[k]);
+        }
+        mine.Dispose();
+        expected.Dispose();
+        grid.Dispose();
+    }
+
     static void SameBytes<T>(in Buf<T> a, in Buf<T> b) where T : unmanaged
     {
         Assert.Equal(a.Length, b.Length);
