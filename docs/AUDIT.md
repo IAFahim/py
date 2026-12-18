@@ -14,10 +14,10 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Module | Types | Methods | Kernels | Wrappers | Benchmarked | Missing | Alloc yes | Alloc no | Alloc measured | Alloc unknown | SIMD |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Py | 38 | 283 | 182 | 32 | 283 | 0 | 210 | 0 | 73 | 0 | 89 |
+| Py | 39 | 285 | 184 | 32 | 285 | 0 | 218 | 0 | 67 | 0 | 89 |
 | Py.Character | 19 | 136 | 87 | 12 | 136 | 0 | 64 | 0 | 72 | 0 | 29 |
 | Py.Vehicles | 15 | 52 | 37 | 9 | 52 | 0 | 52 | 0 | 0 | 0 | 6 |
-| all | 72 | 471 | 306 | 53 | 471 | 0 | 326 | 0 | 145 | 0 | 124 |
+| all | 73 | 473 | 308 | 53 | 473 | 0 | 334 | 0 | 139 | 0 | 124 |
 
 ## Py
 
@@ -185,6 +185,15 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `ILeafVisitor.Visit(in Convex, int, ref float)` | interface | not counted | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
 | `ILeafVisitor.VisitChild(int, in Pose, int, ref float)` | interface | not counted | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
 
+### IQueries (`src/Py/Queries/IQueries.cs`)
+
+| Method | Kind | Benchmark | Alloc-free | SIMD |
+|---|---|---|---|---|
+| `IQueries.CastRay<C>(in RayInput, ref C)` | interface | not counted | unknown | no |
+| `IQueries.CastShape<C>(in CastInput, ref C)` | interface | not counted | unknown | no |
+| `IQueries.Distance<C>(in DistanceInput, ref C)` | interface | not counted | unknown | no |
+| `IQueries.OverlapAabb<C>(in Aabb, in Filter, ref C)` | interface | not counted | unknown | no |
+
 ### ISweepVisitor (`src/Py/Broadphase/Bvh.cs`)
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
@@ -195,12 +204,14 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `Joint.Ball(int, V3, int, V3)` | kernel | Py.Micro: GeometryBench.JointBall; Py.Micro: WorldEditBench.AddJoint; +1 more | measured | no |
-| `Joint.Distance(int, V3, int, V3, float, float)` | kernel | Py.Micro: GeometryBench.JointDistance | measured | no |
-| `Joint.Rope(int, V3, int, V3, float)` | kernel | Py.Micro: GeometryBench.JointRope | measured | no |
-| `Joint.Hinge(int, Pose, int, Pose)` | kernel | Py.Micro: GeometryBench.JointHinge | measured | no |
-| `Joint.Hinge(int, Pose, int, Pose, float, float)` | kernel | Py.Micro: GeometryBench.JointHingeLimited | measured | no |
-| `Joint.Fixed(int, Pose, int, Pose)` | kernel | Py.Micro: GeometryBench.JointFixed | measured | no |
+| `Joint.Ball(int, V3, int, V3)` | kernel | Py.Micro: GeometryBench.JointBall; Py.Micro: WorldEditBench.AddJoint; +1 more | yes: Py.Tests: PrismaticJointTests.JointFactoriesAllocateNothing | no |
+| `Joint.Distance(int, V3, int, V3, float, float)` | kernel | Py.Micro: GeometryBench.JointDistance | yes: Py.Tests: PrismaticJointTests.JointFactoriesAllocateNothing | no |
+| `Joint.Rope(int, V3, int, V3, float)` | kernel | Py.Micro: GeometryBench.JointRope | yes: Py.Tests: PrismaticJointTests.JointFactoriesAllocateNothing | no |
+| `Joint.Hinge(int, Pose, int, Pose)` | kernel | Py.Micro: GeometryBench.JointHinge | yes: Py.Tests: PrismaticJointTests.JointFactoriesAllocateNothing | no |
+| `Joint.Hinge(int, Pose, int, Pose, float, float)` | kernel | Py.Micro: GeometryBench.JointHingeLimited | yes: Py.Tests: PrismaticJointTests.JointFactoriesAllocateNothing | no |
+| `Joint.Fixed(int, Pose, int, Pose)` | kernel | Py.Micro: GeometryBench.JointFixed | yes: Py.Tests: PrismaticJointTests.JointFactoriesAllocateNothing | no |
+| `Joint.Prismatic(int, Pose, int, Pose)` | kernel | Py.Micro: GeometryBench.JointPrismatic | yes: Py.Tests: PrismaticJointTests.JointFactoriesAllocateNothing | no |
+| `Joint.Prismatic(int, Pose, int, Pose, float, float)` | kernel | Py.Micro: GeometryBench.JointPrismaticLimited | yes: Py.Tests: PrismaticJointTests.JointFactoriesAllocateNothing | no |
 
 ### M (`src/Py/Mathematics/M.cs`)
 
@@ -458,7 +469,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `World.WakeAll()` | instance | Py.Micro: WorldEditBench.WakeAll; Py.Micro: StepBench.StepAwake | measured | no |
 | `World.AddJoint(in Joint)` | instance | Py.Micro: WorldEditBench.AddJoint; Py.Micro: StepBench.CreateFillDispose | measured | no |
 | `World.GetManifold(int)` | instance | Py.Micro: WorldEditBench.GetManifold | measured | no |
-| `World.Step()` | instance | Py.Micro: SnapshotBench.Step; Py.Micro: StepBench.Step; +2 more | yes: Py.Tests: SolverTests.WarmStepDoesNotAllocate (allocates in StepPool.Grow on another path) | via M.Max |
+| `World.Step()` | instance | Py.Micro: SnapshotBench.Step; Py.Micro: StepBench.Step; +3 more | yes: Py.Tests: PrismaticJointTests.WarmStepsAllocateNothing (allocates in StepPool.Grow on another path) | via M.Max |
 | `World.Step(int)` | wrapper -> StepPool.Begin | Py.Micro: StepBench.StepWorkers2; Py.Bench: SolverBench.Scene | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing (allocates in StepPool.Grow on another path) | via M.Max |
 | `World.SetMassDirty(int)` | instance | Py.Micro: MassBench.RefreshOnePercent; Py.Micro: MassBench.SetMassDirty | measured | no |
 | `World.RefreshMasses()` | wrapper -> WorldKernels.RefreshMasses | Py.Micro: MassBench.RefreshNoneDirty; Py.Micro: MassBench.RefreshOnePercent | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing | no |

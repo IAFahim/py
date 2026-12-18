@@ -71,7 +71,7 @@ Unity defines neither `NET` nor `NET5_0_OR_GREATER`, so it compiles py's scalar 
 The stubs (`tests/Py.Unity.Check/Stubs`) declare the same public signatures and the same field order as Unity.Mathematics 1.3, Collections, Burst, Jobs, Entities 1.5, Unity.Transforms and Unity Physics 1.5, as read from their sources. Two switches check them against the real thing when the sources are on disk:
 
 - `-p:UnityMathematicsSource=<com.unity.mathematics>/Unity.Mathematics` compiles the real Unity.Mathematics source instead of the stub (done for 1.3.3: everything builds and all tests pass).
-- `PY_UNITY_REF=<folder holding com.unity.mathematics, com.unity.physics, com.unity.entities>` makes `ReferenceTests` parse those sources and compare field order and types of `float3`, `float4`, `quaternion`, `RigidTransform`, `CollisionFilter`, `Material`, `LocalTransform` and the values of `CollisionResponsePolicy`, `CombinePolicy`, `MaterialFlags` with the stubs (passes for Mathematics 1.3.3, Physics 1.5.0, Entities 1.5.0). Without the variable the test returns at once.
+- `PY_UNITY_REF=<folder holding com.unity.mathematics, com.unity.physics, com.unity.entities>` makes `ReferenceTests` parse those sources and compare field order and types (auto-property backing fields included) of `float3`, `float4`, `quaternion`, `RigidTransform`, `CollisionFilter`, `Material`, `LocalTransform`, `Aabb`, `OverlapAabbInput`, `Ray`, `RaycastInput`, `ColliderCastInput`, `PointDistanceInput`, `ColliderDistanceInput`, `RaycastHit`, `ColliderCastHit`, `DistanceHit` and the values of `CollisionResponsePolicy`, `CombinePolicy`, `MaterialFlags` with the stubs (passes for Mathematics 1.3.3, Physics 1.5.0, Entities 1.5.0). Without the variable the test returns at once.
 
 ```sh
 dotnet test tests/Py.Unity.Tests -c Release
@@ -90,10 +90,15 @@ PY_UNITY_REF=~/ref dotnet test tests/Py.Unity.Tests -c Release -p:UnityMathemati
 | `CombinePolicy` | `Material.CombinePolicy` | 1 | same values 0..3 | cast |
 | `CollisionResponse` | `CollisionResponsePolicy` | 1 | py 0,1,2,3; Unity 0,1,3,254 | explicit mapping, never a cast |
 | `Body.Pose` | `LocalTransform` | 28 / 32 | Unity: Position 0, Scale 12, Rotation 16 | two field copies |
+| `Aabb` | `Unity.Physics.Aabb` | 24 | min/Min 0, max/Max 12 | reinterpret (`PyPhysics`) |
+| `Aabb` + `Filter` | `OverlapAabbInput` | 24 + 12 = 36 | Aabb 0, Filter 24 | two reinterprets |
+| `PointInput` (first 28 bytes) | `PointDistanceInput` (first 28 bytes) | 32 / 28 + `QueryContext` | Position 0, MaxDistance 12, Filter 16 | one 28-byte block copy (`PyPhysics.ToUnity(in PointInput)`) |
+| `RayInput` | `RaycastInput` | - | Unity: Filter 0, internal `Ray` (Origin, Displacement, ReciprocalDisplacement), internal `QueryContext` | through the public `Start` and `End` setters: Unity keeps a displacement and its reciprocal, py keeps the end point |
+| `RayHit`, `CastHit`, `DistanceHit` | `RaycastHit`, `ColliderCastHit`, `DistanceHit` | 40 / 56, 60, 60 | Unity: Fraction 0, RigidBodyIndex 4, ColliderKey 8, Material 12, Entity 24, Position 32, SurfaceNormal 44, QueryColliderKey 56 (casts and distances) | field by field (`PyPhysics.ToPy`): Unity's `Material` and `Entity` sit between the index and the position, so no prefix of the two layouts matches |
 
 `ToUnity` / `ToPy` copy by value through a pointer reinterpret (`*(float3*)&v`), `AsUnity` / `AsPy` return a `ref` or pointer to the same memory (`UnsafeUtility.As`), so `NativeArray<V3>.Reinterpret<float3>()` and friends are free. All of them are static, stateless and Burst-compatible.
 
-C# has no `static_assert` on struct sizes, so the check is `PyUnityLayout.Check()` (0 = every size and offset above matches). `Editor/PyLayoutCheck.cs` runs it on every domain reload and logs an error if py or Unity.Mathematics ever changes layout; the plain .NET `LayoutTests` assert the same facts in the gate.
+C# has no `static_assert` on struct sizes, so the checks are `PyUnityLayout.Check()` (V3, Q, Pose) and, when Unity Physics is installed, `PyPhysicsLayout.Check()` (Filter, Aabb, PointInput, OverlapAabbInput); 0 means every size and offset above matches. `Editor/PyLayoutCheck.cs` runs both on every domain reload and logs an error if py, Unity.Mathematics or Unity Physics ever changes layout; the plain .NET `LayoutTests` and `QuerySurfaceTests` assert the same facts in the gate.
 
 ## Entities glue (`PY_ENTITIES`)
 
@@ -105,16 +110,21 @@ C# has no `static_assert` on struct sizes, so the check is `PyUnityLayout.Check(
 
 ## Unity Physics backend (`PY_UNITY_PHYSICS`)
 
-`UnityPhysicsQueries` has the same entry points as py's `World` queries, generic over py's collectors: `CastRay<C>`, `CastShape<C>`, `Distance<C>`, `PointDistance<C>` plus the closest-hit overloads. Each wraps py's collector in a Unity `ICollector<T>` adapter, calls `CollisionWorld`, and maps hits:
+The query surface is a core interface, `Py.IQueries`: `CastRay<C>`, `CastShape<C>`, `Distance<C>` and `OverlapAabb<C>` over py's collectors (`ICollector<RayHit>`, `ICollector<CastHit>`, `ICollector<DistanceHit>`, `IBodyCollector`). `World` implements it with the methods it already had. `UnityPhysicsQueries` implements it on a `CollisionWorld`, so code written as `Foo<Q>(ref Q queries) where Q : struct, IQueries` runs on either backend; the generic is specialised per struct, so there is no interface call and no boxing. It also has `PointDistance<C>`, the closest-hit overloads, `IsDynamic(body)` (Unity keeps dynamic bodies first: `body < NumDynamicBodies`) and `BodyBounds(body)` (`RigidBody.CalculateAabb`, reinterpreted).
+
+Each query wraps py's collector in a Unity `ICollector<T>` adapter, calls `CollisionWorld`, and maps hits:
 
 - `Fraction`, `Position`, `SurfaceNormal` (reinterpret), `RigidBodyIndex` to `Body`, `ColliderKey.Value` to `SubKey`.
 - `Material`: the `ushort` from `BodyMaterials[rigidBodyIndex]` when that map is given, else 0.
 - `IgnoreBody` is applied in the adapter. Ray and point queries pass py's `Filter` to Unity as the query filter. Collider casts and collider distance have no query filter in Unity, so the adapter tests py's filter against the hit body's leaf filter (`Collider.GetCollisionFilter(ColliderKey)`); give the query collider blobs `CollisionFilter.Default` so they do not filter twice.
 - py shape ids used as casters map to Unity colliders through `Shapes`, a `NativeArray<BlobAssetReference<Collider>>` indexed by py shape id.
+- `OverlapAabb` calls `CollisionWorld.OverlapAabb(OverlapAabbInput, ref NativeList<int>)`, which visits the static tree, then the dynamic tree, and tests each leaf's filter, like py. It needs a `NativeList<int>` the caller owns (`new UnityPhysicsQueries(world, shapes, overlaps)`); the list is cleared and refilled on each call, so warm calls allocate nothing. Without the list `OverlapAabb` reports nothing.
+
+Every query input and hit type the adapters touch is checked against Unity Physics 1.5.0's sources field by field, auto-property backing fields included (`ReferenceTests` with `PY_UNITY_REF`, see above): `Ray`, `RaycastInput`, `ColliderCastInput`, `PointDistanceInput`, `ColliderDistanceInput`, `RaycastHit`, `ColliderCastHit`, `DistanceHit`, `Aabb`, `OverlapAabbInput`, `CollisionFilter`, `Material`.
 
 Vehicles run on it: `UnityWheelGround : IWheelGround` (the `WorldGround` logic on Unity Physics: closest solid hit, triggers and `None` responses skipped, ray distance measured from the tyre, `Surface` = the hit material's `CustomTags`, optional grip table, `BodyVelocity` from `PhysicsWorld.GetLinearVelocity`) and `UnityImpulseSink : IImpulseSink` (`PhysicsWorld.ApplyImpulse` on dynamic bodies), for `VehicleBatch.Step` and `VehicleBatch.ApplyReactions`.
 
-Characters do not yet: `CharacterQueries` reads `World*` directly (`s.World->CastShape`, candidate gathering from `World.Bounds`), so the controller needs a query-backend type parameter in `src/Py.Character` before it can run on `UnityPhysicsQueries`. That is a behaviour change in src and was left for the character thread.
+Characters: every environment query `CharacterQueries` makes is on `IQueries` now (`CastShape`, `Distance` and `CastRay` into `AllCollector`s over the context buffers, `OverlapAabb` into a `BodyListCollector` for the region gather), plus two body facts the Unity backend also answers (`IsDynamic`, `BodyBounds`; py reads them from `World.Bodies` and `World.Bounds`). `QuerySurfaceTests.CharacterStyleQueriesRunOnBothBackends` runs those exact call shapes on a py `World` and on `UnityPhysicsQueries`. The controller itself still calls `s.World->...`: switching it means `CharacterQueries` taking `Q : struct, IQueries` and reading body facts through the backend, which changes `src/Py.Character` and is left to the character thread. Body ids differ between the two worlds (a hit's `Body` is a Unity rigid body index), so a character that keeps its own body in a py `World` while querying Unity colliders must not use py `BodyMath` on Unity hit ids.
 
 ## Burst
 
@@ -131,15 +141,16 @@ What is known without the editor:
 - The `.asmdef` files: `versionDefines` + `defineConstraints` behaviour, references by name to optional assemblies, `noEngineReferences`, `csc.rsp`.
 - `.meta` files accepted by the importer.
 - The Entities system at runtime (scheduling, `GetComponentDataPtrRW` change versions, singleton lookup).
-- `UnityPhysicsQueries` against a real `CollisionWorld`: the .NET tests feed the adapters planted hits through stubs, which proves the mapping, filtering, ignore and closest logic, but not that py's and Unity's normal and position conventions agree (the play mode test below checks that).
+- `UnityPhysicsQueries` against a real `CollisionWorld`: the .NET tests feed the adapters planted hits and planted bodies through stubs, which proves the mapping, filtering, ignore, closest, overlap order and the layouts against Unity's sources, but not that py's and Unity's normal, position and fraction conventions agree or that `CollisionWorld.OverlapAabb` returns the same set as py (the two Unity Physics tests below check that).
 
 ## Checklist for the first Unity run
 
-1. New Unity 6000.0 project, add Entities 1.5 and Unity Physics 1.5, then add the package from the git URL (or `file:`). Console must show no errors from `com.iafahim.py` and no "has no meta file" messages. The one warning to expect is CS0436 if Unity's class library already ships `SkipLocalsInitAttribute` (py declares its own for netstandard2.1); note it if it appears.
+1. New Unity 6000.0 project, add Entities 1.5 and Unity Physics 1.5, then add the package from the git URL (or `file:`). Console must show no errors from `com.iafahim.py`, no "has no meta file" messages and no `py: layout of ...` error (that line comes from `PyLayoutCheck` and covers Unity Physics too). The one warning to expect is CS0436 if Unity's class library already ships `SkipLocalsInitAttribute` (py declares its own for netstandard2.1); note it if it appears.
 2. Check that `Py`, `Py.Character`, `Py.Vehicles`, `Py.Unity`, `Py.Unity.Entities`, `Py.Unity.Physics` appear in the Project window's Packages view and that no layout error was logged at domain reload.
-3. Remove Entities and Physics: the project must still compile (their assemblies drop out).
-4. Window > General > Test Runner: enable tests for the package (`"testables": ["com.iafahim.py"]` in `manifest.json`), run `Py.Unity.Tests` in Edit Mode and Play Mode: `LayoutMatchesUnityMathematics`, `ConversionsKeepBits`, `WorldStepsInUnity`, `TransformsCopyBothWays`, `UnityPhysicsBackendMatchesPyQueries`.
+3. Remove Entities and Physics: the project must still compile (their assemblies drop out; `Py.Unity.Editor` names `Py.Unity.Physics` and `Unity.Physics` in its references and must not error when they are missing).
+4. Window > General > Test Runner: enable tests for the package (`"testables": ["com.iafahim.py"]` in `manifest.json`), run `Py.Unity.Tests` in Edit Mode and Play Mode: `LayoutMatchesUnityMathematics`, `ConversionsKeepBits`, `WorldStepsInUnity`, `TransformsCopyBothWays`, `PhysicsLayoutMatchesUnityPhysics`, `UnityPhysicsBackendMatchesPyQueries`, `UnityPhysicsQuerySurfaceMatchesPy`. The last one builds one static box and one dynamic sphere in both worlds and checks `IsDynamic`, `BodyBounds`, `OverlapAabb` with and without a filter, and a sphere cast into the dynamic sphere (fraction, normal and position within 1e-3). If it fails on the cast, note which of fraction, normal or position differs and by how much: that is the convention check the stubs cannot make.
 5. Jobs > Burst > Open Inspector: `PyCopyInJob` and `PyCopyOutJob` compile; look at their assembly (two loads and two stores per entity, no calls).
 6. Define `PY_BURST_STEP` in Player settings and record whether `PyStepJob` compiles under Burst and which call it rejects.
 7. A scene with a `PyWorld` singleton, a static ground and a few `PyBody` cubes: play, cubes fall and rest, Profiler shows the three jobs on worker threads and 0 GC alloc per frame in the system.
 8. Build a player (Mono and IL2CPP) once.
+9. Burst: put a `UnityPhysicsQueries` with a caller-owned `NativeList<int>` into a Burst `IJob` that calls `OverlapAabb` with a small struct `IBodyCollector` and `CastRay` with `ClosestCollector<RayHit>`, and record whether it compiles. Collectors over `Buf<T>` (`AllCollector`, `BodyListCollector`) grow through `Marshal` and are expected to fail under Burst until the allocator hook (`PyMemory.SetAllocator`) is wired to `UnsafeUtility.Malloc`.
