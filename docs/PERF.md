@@ -548,6 +548,21 @@ Where one 4-worker character frame goes (timed on `dc65b1b` with stopwatches aro
 - `UpdateCharacter` range per worker: 35 to 40 ms. On 1 worker the same range is 148 to 152 ms, so the update itself scales about 3.9x.
 - The rest, 5 to 6 ms: the slowest worker each frame, plus barrier wake-ups. On this VM all 4 vCPUs are busy, so any other process preempts a worker.
 
+## On a 6-core Zen 4 desktop (18 Dec 2026)
+
+Same command with `1,2,4,6,8,12` workers on commit `78e43ce`: Ryzen 5 8500G (6 cores, 12 threads), Windows 11, .NET 10.0.15, three rounds. 0 B allocated and the same grounded count and mean speed in every row.
+
+| Workers | characters ms per frame (3 rounds) | median | speedup | broadphase rebuild ms | other ms | whole frame, median ms |
+|---|---|---|---|---|---|---|
+| 1 | 140.3, 142.2, 143.2 | 142.2 | 1.00 | 3.5 to 4.0 | 6.8 to 7.0 | 153.1 |
+| 2 | 83.2, 82.0, 80.0 | 82.0 | 1.73 | 3.4 to 4.3 | 5.3 to 5.4 | 91.6 |
+| 4 | 45.7, 45.7, 45.7 | 45.7 | 3.11 | 3.4 to 4.3 | 4.7 | 53.9 |
+| 6 | 31.3, 31.6, 31.1 | 31.3 | 4.54 | 3.5 to 4.4 | 4.4 to 4.5 | 39.1 |
+| 8 | 24.2, 24.2, 24.1 | 24.2 | 5.88 | 3.5 to 5.3 | 4.3 | 32.0 |
+| 12 | 17.7, 17.8, 17.4 | 17.7 | 8.03 | 3.4 to 3.5 | 4.1 to 4.2 | 25.3 |
+
+The characters alone miss 16.6 ms by about 1 ms with all 12 threads. The whole frame misses it by about 9 ms, and 7.6 ms of the frame is the broadphase rebuild and the other per-frame work, which barely scale.
+
 ## What more cores would give
 
 100,000 characters in a 16.6 ms frame on 4 cores is not reachable with bit-identical results on this hardware. One core updates a character in about 1.5 µs, so it fits about 11,000 characters in 16.6 ms with nothing else in the frame. At 4 workers the measured character time is 51.9 ms for 100,000, or about 32,000 characters per 16.6 ms frame. Reaching 100,000 is a question of cores and settings (for example the opt-in rest mode for idle crowds), not of further trims to the default path.
@@ -582,6 +597,17 @@ A character rests once it has spent `Rest.Frames` (default 4) frames grounded on
 | 20k, mixed bench, rest on (3.7% resting) | 30.23, 24.72, 32.08 | 8.67, 10.46, 9.34 |
 
 Default path against main `dc65b1b`, 20k, 200 frames, 5 interleaved runs: median 27.58 ms against 26.91 ms on 1 worker and 9.15 ms against 9.02 ms on 4 workers. That is parity on this noisy VM.
+
+On a Ryzen 5 8500G (6 cores, 12 threads, Windows 11, commit `3416ac4`), 100k characters, characters ms per frame, median of 3 rounds:
+
+| Case | 1 worker | 4 workers | 12 workers | whole frame, 4 workers |
+|---|---|---|---|---|
+| mixed bench, rest off | 137.6 | 46.6 | 19.1 | 54.7 |
+| mixed bench, rest on (4.3% resting) | 140.0 | 46.4 | 17.2 | 54.4 |
+| idle, rest off | 54.2 | 19.7 | 8.8 | 25.3 |
+| idle, rest on (100% resting) | 10.2 | 4.8 | 2.2 | 10.3 |
+
+Rest makes a standing crowd about 4 times cheaper and fits it in 16.6 ms on 4 workers. It does not help a moving crowd, and turning it on costs nothing measurable there.
 
 ## Findings
 
