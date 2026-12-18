@@ -31,6 +31,14 @@ namespace Py
         public float Dt;
         public float Tolerance;
         public float Touch;
+        public CachedManifold* Cache;
+        public CachedGap* Gaps;
+        public int CacheCount;
+        public int GapCount;
+        public float PersistDistanceSq;
+        public float PersistSinSq;
+        public int PersistFrames;
+        public bool Persist;
     }
 
     public unsafe struct PrepareJob
@@ -650,6 +658,137 @@ namespace Py
                 else if (deepest <= job.Touch) info.Touching = 1;
                 if (info.ConstraintCount > 0 || info.Report != 0) infos.Add(info);
             }
+        }
+
+        [SkipLocalsInit]
+        public static void NarrowCached(in NarrowJob job, int start, int end, ref Buf<Manifold> manifolds, ref Buf<PairInfo> infos, ref Buf<V3> scratch, ref Buf<CachedManifold> cache, ref Buf<CachedGap> gaps)
+        {
+            var bodies = job.Bodies;
+            var materials = job.Materials;
+            var shapes = job.Shapes.Shapes.Ptr;
+            var old = job.Cache;
+            var oldGaps = job.Gaps;
+            int oldCount = job.CacheCount, gapCount = job.GapCount;
+            int c = 0, g = 0;
+            if (start < end)
+            {
+                c = CacheLowerBound(old, oldCount, job.Keys[start]);
+                g = GapLowerBound(oldGaps, gapCount, job.Keys[start]);
+            }
+            for (int p = start; p < end; p++)
+            {
+                ulong key = job.Keys[p];
+                int a = (int)(key >> 32), b = (int)(uint)key;
+                ref var ba = ref bodies[a];
+                ref var bb = ref bodies[b];
+                var ra = materials[ba.Material].Response;
+                var rb = materials[bb.Material].Response;
+                bool trigger = ra == CollisionResponse.RaiseTriggerEvents || rb == CollisionResponse.RaiseTriggerEvents;
+                int first = manifolds.Length;
+                ref var shA = ref shapes[ba.Shape];
+                ref var shB = ref shapes[bb.Shape];
+                if (trigger || !shA.IsConvex || !shB.IsConvex)
+                {
+                    float margin = trigger ? 0f : Margin(job, a, b, ba.IsDynamic, bb.IsDynamic);
+                    Contacts.Collide(job.Shapes, ba.Shape, ba.Pose, bb.Shape, bb.Pose, margin, ref manifolds, ref scratch);
+                }
+                else
+                {
+                    while (c < oldCount && CacheKey(old[c]) < key) c++;
+                    if (!(c < oldCount && CacheKey(old[c]) == key && Contacts.Refresh(old + c, ba.Shape, ba.Pose, bb.Shape, bb.Pose, job.PersistDistanceSq, job.PersistSinSq, job.PersistFrames, ref manifolds, ref cache)))
+                    {
+                        float margin = Margin(job, a, b, ba.IsDynamic, bb.IsDynamic);
+                        while (g < gapCount && GapKey(oldGaps[g]) < key) g++;
+                        if (!(g < gapCount && GapKey(oldGaps[g]) == key && Contacts.KeepGap(oldGaps + g, ba.Shape, ba.Pose, bb.Shape, bb.Pose, margin, job.PersistFrames, ref gaps)))
+                            Contacts.Persist(job.Shapes, a, b, ba.Shape, ba.Pose, bb.Shape, bb.Pose, margin, ref manifolds, ref cache, ref gaps);
+                    }
+                }
+                Record(job, a, b, trigger, ((ba.Flags | bb.Flags) & (trigger ? BodyFlags.ReportTriggers : BodyFlags.ReportContacts)) != 0, first, ref manifolds, ref infos);
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static float Margin(in NarrowJob job, int a, int b, bool da, bool db)
+        {
+            ref var sa = ref job.States[job.Map[a]];
+            ref var sb = ref job.States[job.Map[b]];
+            float ea = da ? M.Length(sa.W) * job.Motions[a].AngularExpansion : 0f;
+            float eb = db ? M.Length(sb.W) * job.Motions[b].AngularExpansion : 0f;
+            return job.Tolerance + job.Dt * (M.Length(sa.V - sb.V) + ea + eb);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static ulong GapKey(in CachedGap e) => ((ulong)(uint)e.BodyA << 32) | (uint)e.BodyB;
+
+        static int GapLowerBound(CachedGap* gaps, int count, ulong key)
+        {
+            int lo = 0, hi = count;
+            while (lo < hi)
+            {
+                int mid = (lo + hi) >> 1;
+                if (GapKey(gaps[mid]) < key) lo = mid + 1;
+                else hi = mid;
+            }
+            return lo;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static ulong CacheKey(in CachedManifold e) => ((ulong)(uint)e.BodyA << 32) | (uint)e.BodyB;
+
+        static int CacheLowerBound(CachedManifold* cache, int count, ulong key)
+        {
+            int lo = 0, hi = count;
+            while (lo < hi)
+            {
+                int mid = (lo + hi) >> 1;
+                if (CacheKey(cache[mid]) < key) lo = mid + 1;
+                else hi = mid;
+            }
+            return lo;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static void Record(in NarrowJob job, int a, int b, bool trigger, bool report, int first, ref Buf<Manifold> manifolds, ref Buf<PairInfo> infos)
+        {
+            if (infos.Length == infos.Capacity) infos.Reserve(infos.Length + 1);
+            var info = infos.Ptr + infos.Length;
+            info->A = a;
+            info->B = b;
+            info->FirstConstraint = first;
+            info->ConstraintCount = manifolds.Length - first;
+            info->Trigger = (byte)(trigger ? 1 : 0);
+            info->Report = (byte)(report ? 1 : 0);
+            info->Touching = 0;
+            info->KeyA = 0;
+            info->Point = default;
+            info->Normal = default;
+            info->Impulse = 0f;
+            float deepest = float.MaxValue;
+            for (int k = first; k < manifolds.Length; k++)
+            {
+                var m = manifolds.Ptr + k;
+                m->BodyA = a;
+                m->BodyB = b;
+                var pts = &m->P0;
+                for (int q = 0; q < m->Count; q++)
+                {
+                    if (pts[q].Distance < deepest)
+                    {
+                        deepest = pts[q].Distance;
+                        info->Point = pts[q].Position;
+                        info->Normal = m->Normal;
+                        info->KeyA = (ushort)m->KeyA;
+                    }
+                }
+            }
+            if (trigger)
+            {
+                info->Touching = (byte)(deepest <= 0f ? 1 : 0);
+                manifolds.Length = first;
+                info->ConstraintCount = 0;
+            }
+            else if (deepest <= job.Touch) info->Touching = 1;
+            if (info->ConstraintCount > 0 || report) infos.Length++;
         }
 
         static int WarmStart(in PrepareJob job, int a, int b)

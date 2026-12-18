@@ -15,6 +15,36 @@ namespace Py
         public V3 Friction;
     }
 
+    [Serializable]
+    public struct CachedManifold
+    {
+        public int BodyA;
+        public int BodyB;
+        public int ShapeA;
+        public int ShapeB;
+        public Pose Rel;
+        public V3 Normal;
+        public ushort Count;
+        public ushort Age;
+        public ContactPoint P0;
+        public ContactPoint P1;
+        public ContactPoint P2;
+        public ContactPoint P3;
+    }
+
+    [Serializable]
+    public struct CachedGap
+    {
+        public int BodyA;
+        public int BodyB;
+        public int ShapeA;
+        public int ShapeB;
+        public Pose Rel;
+        public float Gap;
+        public float Reach;
+        public int Age;
+    }
+
     public struct SolverBody
     {
         public M3 InvI;

@@ -50,6 +50,8 @@ namespace Py
         public Buf<int> Candidates;
         public Buf<Manifold> Manifolds;
         public Buf<PairInfo> Infos;
+        public Buf<CachedManifold> Cache;
+        public Buf<CachedGap> Gaps;
         public Buf<V3> Scratch;
         public Buf<WarmContact> Kept;
         public Buf<PairTask> Stack;
@@ -58,6 +60,8 @@ namespace Py
         public int Count;
         public int ManifoldCount;
         public int InfoCount;
+        public int CacheCount;
+        public int GapCount;
         public int Sleeping;
         public bool Wake;
         public bool Bouncy;
@@ -70,6 +74,8 @@ namespace Py
             Candidates.Dispose();
             Manifolds.Dispose();
             Infos.Dispose();
+            Cache.Dispose();
+            Gaps.Dispose();
             Scratch.Dispose();
             Kept.Dispose();
             Stack.Dispose();
@@ -132,6 +138,8 @@ namespace Py
         public ulong* KeysOut;
         public Manifold* ManifoldsOut;
         public PairInfo* InfosOut;
+        public CachedManifold* CacheOut;
+        public CachedGap* GapsOut;
         public NarrowJob Narrow;
         public PrepareJob Prepare;
         public WarmJob Warm;
@@ -221,19 +229,34 @@ namespace Py
                 case StepPhase.NarrowCopy:
                     if (id > 0)
                     {
-                        int mAt = 0, iAt = 0;
+                        int mAt = 0, iAt = 0, cAt = 0, gAt = 0;
                         for (int k = 0; k < id; k++)
                         {
                             mAt += s->Scratch[k].ManifoldCount;
                             iAt += s->Scratch[k].InfoCount;
+                            cAt += s->Scratch[k].CacheCount;
+                            gAt += s->Scratch[k].GapCount;
                         }
                         StepKernels.CopyNarrow(ws.Manifolds.Ptr, ws.Manifolds.Length, ws.Infos.Ptr, ws.Infos.Length, s->ManifoldsOut + mAt, s->InfosOut + iAt, mAt);
+                        if (s->Narrow.Persist)
+                        {
+                            Buffer.MemoryCopy(ws.Cache.Ptr, s->CacheOut + cAt, (long)ws.CacheCount * sizeof(CachedManifold), (long)ws.CacheCount * sizeof(CachedManifold));
+                            Buffer.MemoryCopy(ws.Gaps.Ptr, s->GapsOut + gAt, (long)ws.GapCount * sizeof(CachedGap), (long)ws.GapCount * sizeof(CachedGap));
+                        }
                     }
                     break;
                 case StepPhase.Narrow:
                     ws.Manifolds.Clear();
                     ws.Infos.Clear();
-                    StepKernels.Narrow(s->Narrow, lo, hi, ref ws.Manifolds, ref ws.Infos, ref ws.Scratch);
+                    if (s->Narrow.Persist)
+                    {
+                        ws.Cache.Clear();
+                        ws.Gaps.Clear();
+                        StepKernels.NarrowCached(s->Narrow, lo, hi, ref ws.Manifolds, ref ws.Infos, ref ws.Scratch, ref ws.Cache, ref ws.Gaps);
+                        ws.CacheCount = ws.Cache.Length;
+                        ws.GapCount = ws.Gaps.Length;
+                    }
+                    else StepKernels.Narrow(s->Narrow, lo, hi, ref ws.Manifolds, ref ws.Infos, ref ws.Scratch);
                     ws.ManifoldCount = ws.Manifolds.Length;
                     ws.InfoCount = ws.Infos.Length;
                     break;

@@ -26,13 +26,34 @@ namespace Py
             public float CollisionTolerance;
             public int SolverIterations;
             public int Substeps;
-            public SolverSettings Solver;
+            public float ContactHertz;
+            public float ContactDampingRatio;
+            public float JointHertz;
+            public float JointDampingRatio;
+            public float MaxPushoutVelocity;
+            public float RestitutionThreshold;
+            public float TouchDistance;
+            public float SleepVelocity;
+            public float SleepTime;
+            public int Persistent;
+            public int Reserved;
+        }
+
+        internal struct PersistentState
+        {
+            public float Distance;
+            public float Angle;
+            public int Frames;
+            public int Enabled;
+            public int Manifolds;
+            public int Gaps;
         }
 
         public unsafe struct SnapshotLayout
         {
-            public const int Segments = 17;
+            public const int Segments = 20;
             internal SnapshotHeader Header;
+            internal PersistentState Persist;
             public fixed long Ptr[Segments];
             public fixed long Bytes[Segments];
             public fixed long Offset[Segments];
@@ -62,7 +83,16 @@ namespace Py
             h.CollisionTolerance = CollisionTolerance;
             h.SolverIterations = SolverIterations;
             h.Substeps = Substeps;
-            h.Solver = Solver;
+            h.ContactHertz = Solver.ContactHertz;
+            h.ContactDampingRatio = Solver.ContactDampingRatio;
+            h.JointHertz = Solver.JointHertz;
+            h.JointDampingRatio = Solver.JointDampingRatio;
+            h.MaxPushoutVelocity = Solver.MaxPushoutVelocity;
+            h.RestitutionThreshold = Solver.RestitutionThreshold;
+            h.TouchDistance = Solver.TouchDistance;
+            h.SleepVelocity = Solver.SleepVelocity;
+            h.SleepTime = Solver.SleepTime;
+            h.Persistent = Persistent ? 1 : 0;
             return h;
         }
 
@@ -72,6 +102,7 @@ namespace Py
             {
                 long n = Bodies.Length;
                 return (int)(Pad(sizeof(SnapshotHeader))
+                    + (Persistent ? Pad(sizeof(PersistentState)) : 0)
                     + Pad(n * sizeof(Body))
                     + Pad(n * sizeof(Motion))
                     + 6 * Pad(n * sizeof(float))
@@ -82,9 +113,13 @@ namespace Py
                     + Pad((long)WarmContacts.Length * sizeof(WarmContact))
                     + Pad((long)Touching.Length * sizeof(TouchPair))
                     + Pad((long)Materials.Length * sizeof(Material))
-                    + Pad((long)freeList.Length * sizeof(int)));
+                    + Pad((long)freeList.Length * sizeof(int))
+                    + Pad((long)ContactCache.Length * sizeof(CachedManifold))
+                    + Pad((long)GapCache.Length * sizeof(CachedGap)));
             }
         }
+
+        readonly bool Persistent => Solver.PersistentSet || ContactCache.Length > 0 || GapCache.Length > 0;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static void Segment(SnapshotLayout* l, ref int k, void* p, long bytes)
@@ -96,13 +131,23 @@ namespace Py
             k++;
         }
 
-        public readonly void Layout(SnapshotLayout* l)
+        public readonly void Layout(SnapshotLayout* l) => Layout(l, Persistent);
+
+        readonly void Layout(SnapshotLayout* l, bool persistent)
         {
             l->Header = Header();
+            l->Header.Persistent = persistent ? 1 : 0;
+            l->Persist.Distance = Solver.PersistentDistance;
+            l->Persist.Angle = Solver.PersistentAngle;
+            l->Persist.Frames = Solver.PersistentFrames;
+            l->Persist.Enabled = Solver.PersistentContacts ? 1 : 0;
+            l->Persist.Manifolds = ContactCache.Length;
+            l->Persist.Gaps = GapCache.Length;
             l->Total = 0;
             int k = 0;
             long n = Bodies.Length;
             Segment(l, ref k, &l->Header, sizeof(SnapshotHeader));
+            Segment(l, ref k, &l->Persist, persistent ? sizeof(PersistentState) : 0);
             Segment(l, ref k, Bodies.Ptr, n * sizeof(Body));
             Segment(l, ref k, Motions.Ptr, n * sizeof(Motion));
             Segment(l, ref k, ForceX.Ptr, n * sizeof(float));
@@ -119,6 +164,8 @@ namespace Py
             Segment(l, ref k, Touching.Ptr, (long)Touching.Length * sizeof(TouchPair));
             Segment(l, ref k, Materials.Ptr, (long)Materials.Length * sizeof(Material));
             Segment(l, ref k, freeList.Ptr, (long)freeList.Length * sizeof(int));
+            Segment(l, ref k, ContactCache.Ptr, (long)ContactCache.Length * sizeof(CachedManifold));
+            Segment(l, ref k, GapCache.Ptr, (long)GapCache.Length * sizeof(CachedGap));
         }
 
         public static void CaptureRange(SnapshotLayout* l, byte* dst, long lo, long hi)
@@ -255,7 +302,16 @@ namespace Py
             CollisionTolerance = h->CollisionTolerance;
             SolverIterations = h->SolverIterations;
             Substeps = h->Substeps;
-            Solver = h->Solver;
+            Solver.ContactHertz = h->ContactHertz;
+            Solver.ContactDampingRatio = h->ContactDampingRatio;
+            Solver.JointHertz = h->JointHertz;
+            Solver.JointDampingRatio = h->JointDampingRatio;
+            Solver.MaxPushoutVelocity = h->MaxPushoutVelocity;
+            Solver.RestitutionThreshold = h->RestitutionThreshold;
+            Solver.TouchDistance = h->TouchDistance;
+            Solver.SleepVelocity = h->SleepVelocity;
+            Solver.SleepTime = h->SleepTime;
+            bool persistent = h->Persistent != 0;
             Size(ref Bodies, n);
             Size(ref Motions, n);
             Size(ref Bounds, n);
@@ -279,9 +335,12 @@ namespace Py
             Size(ref Touching, h->TouchCount);
             Size(ref Materials, h->MaterialCount);
             Size(ref freeList, h->FreeCount);
+            var persist = persistent ? *(PersistentState*)(src + Pad(sizeof(SnapshotHeader))) : default;
+            Size(ref ContactCache, persist.Manifolds);
+            Size(ref GapCache, persist.Gaps);
             staticStamp = h->StaticStamp;
             SnapshotLayout l;
-            Layout(&l);
+            Layout(&l, persistent);
             Events.Clear();
             Transitions.Clear();
             spansClean = 0;
@@ -314,6 +373,10 @@ namespace Py
                 same = true;
                 for (int k = 0; k < workers; k++) same &= !s->Scratch[k].Moved;
             }
+            Solver.PersistentDistance = persist.Distance;
+            Solver.PersistentAngle = persist.Angle;
+            Solver.PersistentFrames = persist.Frames;
+            Solver.PersistentContacts = persist.Enabled != 0;
             if (same && (DynamicIds.Length == 0 || DynamicIds.Ptr[DynamicIds.Length - 1] < n)) builtDynamicVersion = dynamicVersion;
             else dynamicVersion++;
             FinishBroadphase();
