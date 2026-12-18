@@ -685,3 +685,31 @@ What remains at 4 workers, from a probe of each job: impulse apply and write-bac
 The rebuild hitch halves (about 40 to 45 ms down to about 20 ms) and the average broadphase drops by about 1 ms. Grounded counts, both digests and all goldens are unchanged. `TreeRebuildBench` at 20k boxes, one thread: staged 4.70 ms against serial 4.92 ms, no allocation.
 
 Stage times for one rebuild at 4 workers: id gather 0.8 ms (serial), load 0.5, the single root split 2 to 2.5, the two level-1 splits 1 to 1.5, deeper levels about 0.5 each, subtrees 5 to 6.5, finish 2 to 3 (layout and slide 0.6, cost 0.4, wide nodes 1.5). The root split is one task and the subtrees are about 22 ms of work, so the next cuts are a chunked root split and a faster `SplitVector`: perf shows it at 43% of a serial rebuild and `Partition` at 19%, both bound by stores into the bin accumulators and box swaps.
+
+# Character limits: what was measured and dropped (`character/grid-tests`)
+
+Kept here so nobody retries these without new evidence. All on the 4-core Xeon VM, one thread unless noted, main `88b4639` to `c4152b1`.
+
+## The update is compute-bound
+
+`phases N frames`, uninstrumented `UpdateCharacter`, ns per character, two runs:
+
+| Characters | Run 1 | Run 2 |
+|---|---|---|
+| 4,000 | 1512 | 1225 |
+| 20,000 | 1148 | 1264 |
+| 100,000 | 1340 | 1251 |
+
+Flat from about L2 size to well past it, so shrinking per-character data (`CharacterState` 156 B, `CharacterProperties` 32 B, `StoredCharacterData` 32 B, `CharacterRestState` 48 B, 8 x 68 B `StatefulHit`, `StaticRegion` 32 B, `Body` 80 B) would buy little in index order.
+
+Per-core budget at 100k: the main bench gives characters 147 / 152 ms at 1 worker, 92 / 96 at 2, 54 / 55 at 4 (2.7x), about 63 ms per frame in total at 4 workers against 16.6 ms. Per-worker busy time is within about 10% of the mean, so it is not load imbalance.
+
+## Dropped
+
+- **Grid snapshot of filters and query flags.** Gather's sample share fell by about 2 points, but the Body miss only moved into the sweep, which reads that Body anyway. Paired wall clock over 9 interleaved runs: ratio 0.996, faster in 5 of 9.
+- **Updating characters in grid-cell order.** Shuffling only the update order costs 25 to 75% (1233 vs 2140, 1197 vs 1553, 1413 vs 1762 ns), but that is lost prefetch on each character's own data. With swap-remove the arrays stay dense, so index order is already best. Five interleaved rounds at 20k, cell vs index order: row-major spawn 1436 / 1497 / 1285 / 1326 / 1360 vs 1287 / 1158 / 1615 / 1583 / 1184; scattered spawn 1625 / 1529 / 1330 / 1641 / 1666 vs 1246 / 1300 / 1343 / 1386 / 1452. Digests match in every mode, so results do not depend on update order.
+- **SIMD capsule-vs-box batch for the ground probe.** Per down sweep: 3.6 candidates, 1.5 pass the block test, 0.74 narrowphase calls (0.53 box, 0.21 capsule), 0.57 hits. Fewer than one call per sweep, so there is nothing to batch.
+- **SIMD fast path for isolated characters.** Over 7.2M region gathers, 16.1% have no dynamic body besides the character itself, 9.4% have only the floor, and the mean is 1.99 dynamic bodies per region. The case covers too few updates to pay.
+- **Inlining `BasicHit.From`.** About 0.5 point of samples.
+
+Profile notes: in `phases 20000 120` the first ~3 s run at tier 0 (setup and warmup), so sample shares should skip them. In steady state the region gather is about half of Grounding (Gather 8.6%, GatherStatic 2.5%, Pack 2.1%, OverlapPruned 1.2% of samples), and the rest of the character profile is flat.
