@@ -304,7 +304,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `Narrow.CastConvex(in Convex, V3, in Convex, float, out float, out V3, out V3)` | kernel | Py.Micro: QueryBench.CastConvexSphereBox | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | via M.Min |
+| `Narrow.CastConvex(in Convex, V3, in Convex, float, out float, out V3, out V3)` | kernel | Py.Micro: QueryBench.CastConvexSphereBox; Py.Micro: QueryBench.CastConvexCapsuleBox; +1 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | via M.Min |
 | `Narrow.RayConvex(V3, V3, in Convex, float, out float, out V3)` | kernel | Py.Micro: QueryBench.RayConvexBox; Py.Micro: QueryBench.RayConvexHull | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | via M.Min |
 | `Narrow.RaySphere(V3, V3, V3, float, float, out float, out V3)` | kernel | Py.Micro: QueryBench.RaySphere | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | via M.Max |
 | `Narrow.RayCapsule(V3, V3, V3, V3, float, float, out float, out V3)` | kernel | Py.Micro: QueryBench.RayCapsule | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | via M.Max |
@@ -453,10 +453,10 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `V3.operator Addition(V3, V3)` | kernel | Py.Micro: GeometryBench.AabbExpanded; Py.Micro: GeometryBench.AabbTransform; +53 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
+| `V3.operator Addition(V3, V3)` | kernel | Py.Micro: GeometryBench.AabbExpanded; Py.Micro: GeometryBench.AabbTransform; +55 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `V3.operator Subtraction(V3, V3)` | kernel | Py.Micro: GeometryBench.AabbUnion; Py.Micro: GeometryBench.AabbInclude; +21 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `V3.operator UnaryNegation(V3)` | kernel | Py.Micro: MathBench.Negate; Py.Character.Bench: Raycast.Run | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
-| `V3.operator Multiply(V3, float)` | kernel | Py.Micro: GeometryBench.AabbRayHit; Py.Micro: GeometryBench.AabbRayHitAboveBelow; +33 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
+| `V3.operator Multiply(V3, float)` | kernel | Py.Micro: GeometryBench.AabbRayHit; Py.Micro: GeometryBench.AabbRayHitAboveBelow; +35 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `V3.operator Multiply(float, V3)` | kernel | Py.Micro: MathBench.ScaleLeft | measured | no |
 | `V3.operator Multiply(V3, V3)` | kernel | Py.Vehicles.Bench: Program.MeasureWorld | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `V3.operator Division(V3, float)` | kernel | Py.Micro: MathBench.DivideScalar | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |

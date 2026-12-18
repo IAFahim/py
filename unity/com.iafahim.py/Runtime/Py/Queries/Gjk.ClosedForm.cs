@@ -244,15 +244,21 @@ namespace Py
 
         public static ConvexDistance SphereBox(V3 c, float rs, in Convex box)
         {
-            var p = box.InvRot * (c - box.P0);
-            var h = box.Half;
+            float core = SphereBoxLocal(box.InvRot * (c - box.P0), box.Half, out var ln, out var bp);
+            return Finish(c, box.P0 + box.Rot * bp, box.Rot * ln, core, rs, box.Radius);
+        }
+
+        internal static float SphereBoxLocal(V3 p, V3 h, out V3 ln, out V3 bp)
+        {
             var q = new V3(M.Clamp(p.x, -h.x, h.x), M.Clamp(p.y, -h.y, h.y), M.Clamp(p.z, -h.z, h.z));
             var d = p - q;
             float l2 = M.LengthSq(d);
             if (l2 > 1e-18f)
             {
                 float l = MathF.Sqrt(l2);
-                return Finish(c, box.P0 + box.Rot * q, box.Rot * (d * (1f / l)), l, rs, box.Radius);
+                ln = d * (1f / l);
+                bp = q;
+                return l;
             }
             int axis = 0;
             float depth = h.x - MathF.Abs(p.x);
@@ -269,11 +275,11 @@ namespace Py
                 axis = 2;
             }
             float sign = p[axis] >= 0f ? 1f : -1f;
-            var ln = default(V3);
+            ln = default;
             ln[axis] = sign;
-            var lb = p;
-            lb[axis] = sign * h[axis];
-            return Finish(c, box.P0 + box.Rot * lb, box.Rot * ln, -depth, rs, box.Radius);
+            bp = p;
+            bp[axis] = sign * h[axis];
+            return -depth;
         }
 
         public static ConvexDistance CapsuleBox(V3 w0, V3 w1, float rc, in Convex box)
@@ -316,6 +322,51 @@ namespace Py
                 coreA = DeepestOnSegment(c0, c1, bestAxis, sp);
             }
             return Finish(box.P0 + box.Rot * coreA, box.P0 + box.Rot * (coreA + bestAxis * best), box.Rot * bestAxis, -best, rc, box.Radius);
+        }
+
+        internal static float CapsuleBoxLocal(V3 p0, V3 p1, V3 h, out V3 sp, out V3 bp, out V3 ln)
+        {
+            var ds = p1 - p0;
+            bool inside = ClipSegmentBox(p0, ds, h, out float t0, out float t1);
+            if (!inside)
+            {
+                float l2 = SegmentBoxClosest(p0, p1, h, out sp, out bp);
+                if (l2 > TouchEpsilon * TouchEpsilon)
+                {
+                    float l = MathF.Sqrt(l2);
+                    ln = (sp - bp) * (1f / l);
+                    return l;
+                }
+            }
+            else
+            {
+                sp = p0 + ds * ((t0 + t1) * 0.5f);
+            }
+            return CapsuleBoxDeep(p0, p1, h, ds, inside, t0, t1, ref sp, out bp, out ln);
+        }
+
+        static float CapsuleBoxDeep(V3 p0, V3 p1, V3 h, V3 ds, bool inside, float t0, float t1, ref V3 sp, out V3 bp, out V3 ln)
+        {
+            var bestAxis = V3.Right;
+            float best = float.MaxValue;
+            BoxAxis(p0, p1, h, V3.Right, ref best, ref bestAxis);
+            BoxAxis(p0, p1, h, V3.Up, ref best, ref bestAxis);
+            BoxAxis(p0, p1, h, V3.Forward, ref best, ref bestAxis);
+            float dl2 = M.LengthSq(ds);
+            BoxEdgeAxis(p0, p1, h, new V3(0f, -ds.z, ds.y), dl2, ref best, ref bestAxis);
+            BoxEdgeAxis(p0, p1, h, new V3(ds.z, 0f, -ds.x), dl2, ref best, ref bestAxis);
+            BoxEdgeAxis(p0, p1, h, new V3(-ds.y, ds.x, 0f), dl2, ref best, ref bestAxis);
+            var coreA = DeepestOnSegment(p0, p1, bestAxis, sp);
+            if (inside)
+            {
+                var c0 = p0 + ds * t0;
+                var c1 = p0 + ds * t1;
+                coreA = DeepestOnSegment(c0, c1, bestAxis, sp);
+            }
+            sp = coreA;
+            bp = coreA + bestAxis * best;
+            ln = bestAxis;
+            return -best;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]

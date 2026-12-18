@@ -408,3 +408,60 @@ Phases builds, solve phase (warm start, solve, relax, restitution) in ms, settle
 # Ray slab fix (`core/solve-mem`)
 
 An axis-parallel ray whose origin lies exactly on a bounds face (for example a vertical ground ray starting on a box's side plane) computed `(face - origin) * inf = 0 * inf = NaN` in the slab test, and `Min`/`Max` let the NaN reject the box, so `World.CastRay` and `World.CastRays` missed bodies that `Narrow.RayShape` hits. The slab test now takes two origins: on an axis whose inverse direction is infinite the origin is moved one ulp (at least the smallest normal float) out of the min face and out of the max face, so `0 * inf` cannot happen and a ray on the face is accepted; on every other axis both are the exact origin, so every non-parallel result and every entry fraction is main's bit for bit. The scalar `Aabb.RayHit`, the SSE and AVX `Wide.RayMask` paths and the world visitors share it and agree bit for bit (`RaySlabTests`: every face, axis and spot of a box, then 20,000 random rays against 4-box nodes, at least a thousand of them axis-parallel and touching a box). It may accept a box one or two ulp outside the ray, which only costs a narrowphase test. `Aabb.RayHit(origin, invDir, ...)` keeps main's behaviour because Py.Character pins its `CandidateBlocks.RayLane` to it. No golden or digest changed; the 1M-agent digest is still `D1285CE0266B696C`. The agents bench (all its ground rays are parallel) is about 5 % slower on one thread (291 to 298 ns against 275 to 282); `rays` is unchanged within noise.
+
+# Cast pass (`core/cast`)
+
+## Method
+
+`Narrow.CastConvex` is conservative advancement: up to 40 closed-form or GJK distance calls per cast. The character controller spends most of its grounding and sweep time there, and the vehicle mesh wheels spend theirs in ray against triangle. Every change below keeps the output bits.
+
+- A corpus of 1,248,221 real casts was recorded from `Py.Character.Bench` (10,000 characters, 60 frames, every `CastConvex` call with its inputs and outputs), then replayed through the old and the new code in one process. Result: 0 differing casts (fraction, position and normal compared as raw bits, misses compared against the all-default outputs).
+- `tests/Py.Tests/CastProofTests.cs` keeps a verbatim copy of the old loop and the old sphere/capsule against box distances, and compares raw bits on 1.1M random casts per run: sphere and capsule against rotated, flat, huge and bevelled boxes, a separate set placed at the swept-separation boundary (gaps from 1e-8 to 0.3 m and slight penetration), round against round, and the distance functions alone, including penetrating cases. A one-off run with 22M cases passed before the counts were set back.
+- Goldens at `-w 1` and `-w 4` regenerate byte-identical; character `phases` digest F30F305295F0798E on main and branch; vehicle digests identical on `--world`, `--world --round`, `--world --solver`, `--world --solver --round`, `--verify`.
+- Shared 4-core VM with other agents running (load 1 to 2.7), main and branch run alternately from the same build flags; numbers below are the pairs, not best-of.
+
+## Results
+
+| measure | main | branch |
+|---|---|---|
+| corpus replay, all casts (ns per cast, median of 21) | 206.6 | 160.5 |
+| corpus replay, round against box | 222.8 | 190.3 |
+| corpus replay, round against round | 108.6 | 80.7 |
+| corpus distance calls (box / round / total) | 1,548,937 / 768,893 / 2,317,830 | 1,393,411 / 768,893 / 2,162,304 |
+| `Py.Character.Bench` 100k, 1 worker, characters ms per frame | 185.7, 192.8 | 177.3, 179.6 |
+| `Py.Character.Bench` 100k, 4 workers | 64.2, 73.1 | 62.9, 71.5 (noise) |
+| `phases` uninstrumented `UpdateCharacter` ns | 1785.7 | 1654.6 |
+| Py.Micro `CastConvexSphereBox` | 213.0 | 140.5 |
+| Py.Micro `CastConvexCapsuleBox` (new) | 482.5 | 362.1 |
+| Py.Micro `CastConvexCapsuleCapsule` (new) | 84.9 | 67.3 |
+| Py.Micro `Narrow.CastShape` sphere box | 281.6 | 118.4 |
+| Py.Micro `Gjk.SphereBox` | 13.3 | 8.5 |
+| Py.Micro `Gjk.CapsuleBox` | 139.9 | 125.3 (unchanged code) |
+| `World.CastRays` wheels mesh, ns per ray (6 alternating runs) | 625 to 918, median about 700 | 515 to 809, median about 548 |
+| `WorldGround.CastWheel` mesh, ns per ray | 748 to 1080 | 671 to 923 |
+| `VehicleWorld.Step` mesh, ns per car | 3819 to 5987 | 3479 to 5616 |
+
+The mesh rows are bimodal from run to run on this VM on both builds; the lowest runs are the fairest pairing (625 against 515 for the batched ray).
+
+## What changed
+
+- Sphere or capsule against box casts no longer go through `Gjk.ClosedForm` each iteration. `CastRoundBox` works in the box frame: `Gjk.SphereBoxLocal` and `Gjk.CapsuleBoxLocal` return the core distance, the box-local normal and the box point, the normal is rotated each iteration for the closing speed, and the box point only on the hit. Every arithmetic expression on the path is the same as before (the world point is still `box.P0 + box.Rot * p`), so the bits match; the gain is fewer rotations and no `ConvexDistance` copies per iteration. The penetrating branch is a separate method so the separated path stays small.
+- Before the loop, a separating-axis test on the box's three axes against the swept segment (both capsule ends, the start and end of the sweep) proves a miss without any distance call. The reach is `radii + CastTolerance + 1e-5 * (sum of |world inputs| + sum of |local inputs|)`, which covers the rounding of 40 accumulated world steps and of the local transform with a wide margin; NaN or infinite inputs make the reach NaN and skip the early exit. On the corpus it proves about 145,000 of the 222,804 box misses and removes 155,526 of 1,548,937 box distance calls; the remaining box misses are grazing or tangent sweeps that no bound with honest slack can prove.
+- Sphere and capsule against sphere and capsule (`CastRoundRound`) call `SphereSphere`, `SphereCapsule` or `CapsuleCapsule` directly instead of dispatching through `Gjk.Distance`, with the same argument order and the same sign flip as `ClosedFormOrdered`.
+- Both are `NoInlining`. With dynamic PGO the JIT inlined them into `CastConvex` next to the generic GJK loop and the sphere-box micro went from 213 ns to 605 ns; as separate methods it is 140 ns.
+- `Gjk.SphereBox` now calls `SphereBoxLocal` (same expressions, 13.3 to 8.5 ns). `Gjk.CapsuleBox` keeps its old body: routing it through `CapsuleBoxLocal` lost the PGO layout main gets for penetrating segments (126 to 205 ns in the micro), so the cast uses the local function and the public distance keeps the old one.
+- `Narrow.RayTriangle` is `AggressiveInlining`. A `perf annotate` of `World.CastRays` over the 449k-triangle mesh showed about a quarter of `RunDeferred`'s samples on store-forwarding stalls at the call: five `V3` arguments written as three 4-byte stores each and read back as 8-byte loads. Inlined, the vertices stay in registers.
+
+## Flat mesh finding
+
+The hypothesis was a degenerate BVH over a flat grid (zero-extent SAH, bad split axis or oversized leaves). It is not: the 449k-triangle grid builds 62,293 wide nodes and 118,416 leaves (105,984 of 4 triangles, 12,432 of 2), leaf areas sum to exactly the mesh area (no overlap), and a vertical 0.7 m ray visits 8.8 nodes, 1.0 leaf and 3.9 triangles. The single-ray path (`WorldGround.CastWheel`) is memory-latency bound: in `ShapeTraverse.SweepTree` the hottest instruction (13 % of its samples) is the first use of a freshly loaded node, and in `VisitItem` it is the load of the triangle's vertex indices. No tree change was made, so tree shape and query order are unchanged.
+
+## Tried and reverted
+
+- A slab reject of the segment before `ClipSegmentBox`, and unrolling `ClipSlab`: no measurable change.
+- Routing `Gjk.CapsuleBox` through `CapsuleBoxLocal` (see above).
+
+## Remaining
+
+- The batched ray path (`World.CastRays`) still spends most of its time in `RunDeferred` and the dynamic car tree (`Bvh.Sweep`, about 14 %). The single-ray mesh path would need fewer cache lines per query (16-bit quantised child bounds, or vertex data stored in the leaf) to go faster; both change memory layout and need their own pass.
+- Box misses the pretest cannot prove (about 78,000 of the 222,804 corpus box misses; about 60,000 stay unproven even with zero slack) still run the full loop.

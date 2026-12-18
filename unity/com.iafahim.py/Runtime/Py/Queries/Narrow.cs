@@ -8,9 +8,15 @@ namespace Py
     {
         const int MaxCastIterations = 40;
         const float CastTolerance = 1e-4f;
+        const float SweepSlack = 1e-5f;
 
         public static bool CastConvex(in Convex moving, V3 translation, in Convex target, float maxFraction, out float fraction, out V3 position, out V3 normal)
         {
+            if (moving.Type <= ShapeType.Capsule)
+            {
+                if (target.Type == ShapeType.Box) return CastRoundBox(moving, translation, target, maxFraction, out fraction, out position, out normal);
+                if (target.Type <= ShapeType.Capsule) return CastRoundRound(moving, translation, target, maxFraction, out fraction, out position, out normal);
+            }
             fraction = 0f;
             position = default;
             normal = default;
@@ -48,6 +54,117 @@ namespace Py
                 Shift(ref m, translation * dt);
             }
             return false;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static bool CastRoundBox(in Convex moving, V3 translation, in Convex box, float maxFraction, out float fraction, out V3 position, out V3 normal)
+        {
+            fraction = 0f;
+            position = default;
+            normal = default;
+            bool capsule = moving.Type == ShapeType.Capsule;
+            var w0 = moving.P0;
+            var w1 = moving.P1;
+            float ra = moving.Radius, rb = box.Radius;
+            var h = box.Half;
+            var p0 = box.InvRot * (w0 - box.P0);
+            var p1 = capsule ? box.InvRot * (w1 - box.P0) : p0;
+            if (SweptMissesBox(w0, capsule ? w1 : w0, p0, p1, box.InvRot * (translation * maxFraction), translation * maxFraction, h, ra + rb)) return false;
+            float t = 0f;
+            for (int it = 0; ; )
+            {
+                V3 ln, bp;
+                float core = capsule ? Gjk.CapsuleBoxLocal(p0, p1, h, out _, out bp, out ln) : Gjk.SphereBoxLocal(p0, h, out ln, out bp);
+                float dist = core - ra - rb;
+                var n = box.Rot * ln;
+                if (dist <= CastTolerance)
+                {
+                    if (it == 0 && dist < 0f && M.Dot(translation, n) > 0f && dist > -CastTolerance) return false;
+                    fraction = t;
+                    position = box.P0 + box.Rot * bp + n * rb;
+                    normal = n;
+                    return true;
+                }
+                float closing = -M.Dot(translation, n);
+                if (closing <= 1e-12f) return false;
+                float dt = (dist - CastTolerance * 0.5f) / closing;
+                t += dt;
+                if (t > maxFraction || ++it == MaxCastIterations) return false;
+                var step = translation * dt;
+                w0 += step;
+                p0 = box.InvRot * (w0 - box.P0);
+                if (capsule)
+                {
+                    w1 += step;
+                    p1 = box.InvRot * (w1 - box.P0);
+                }
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static bool CastRoundRound(in Convex moving, V3 translation, in Convex target, float maxFraction, out float fraction, out V3 position, out V3 normal)
+        {
+            fraction = 0f;
+            position = default;
+            normal = default;
+            int kind = (int)moving.Type * 2 + (int)target.Type;
+            var w0 = moving.P0;
+            var w1 = moving.P1;
+            float ra = moving.Radius, rb = target.Radius;
+            var b0 = target.P0;
+            var b1 = target.P1;
+            float t = 0f;
+            for (int it = 0; ; )
+            {
+                ConvexDistance d;
+                switch (kind)
+                {
+                    case 0:
+                        d = Gjk.SphereSphere(w0, ra, b0, rb);
+                        break;
+                    case 1:
+                        d = Gjk.SphereCapsule(w0, ra, b0, b1, rb);
+                        break;
+                    case 2:
+                        d = Gjk.SphereCapsule(b0, rb, w0, w1, ra);
+                        d.Normal = -d.Normal;
+                        d.PointB = d.PointA;
+                        break;
+                    default:
+                        d = Gjk.CapsuleCapsule(w0, w1, ra, b0, b1, rb);
+                        break;
+                }
+                if (d.Distance <= CastTolerance)
+                {
+                    if (it == 0 && d.Distance < 0f && M.Dot(translation, d.Normal) > 0f && d.Distance > -CastTolerance) return false;
+                    fraction = t;
+                    position = d.PointB;
+                    normal = d.Normal;
+                    return true;
+                }
+                float closing = -M.Dot(translation, d.Normal);
+                if (closing <= 1e-12f) return false;
+                float dt = (d.Distance - CastTolerance * 0.5f) / closing;
+                t += dt;
+                if (t > maxFraction || ++it == MaxCastIterations) return false;
+                var step = translation * dt;
+                w0 += step;
+                w1 += step;
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static bool SweptMissesBox(V3 w0, V3 w1, V3 p0, V3 p1, V3 l, V3 sweep, V3 h, float radii)
+        {
+            float world = MathF.Abs(w0.x) + MathF.Abs(w0.y) + MathF.Abs(w0.z) + MathF.Abs(w1.x) + MathF.Abs(w1.y) + MathF.Abs(w1.z)
+                + 3f * (MathF.Abs(sweep.x) + MathF.Abs(sweep.y) + MathF.Abs(sweep.z));
+            float local = MathF.Abs(p0.x) + MathF.Abs(p0.y) + MathF.Abs(p0.z) + MathF.Abs(p1.x) + MathF.Abs(p1.y) + MathF.Abs(p1.z)
+                + MathF.Abs(l.x) + MathF.Abs(l.y) + MathF.Abs(l.z) + MathF.Abs(h.x) + MathF.Abs(h.y) + MathF.Abs(h.z) + radii;
+            float reach = radii + CastTolerance + SweepSlack * (world + local);
+            var lo = M.Min(p0, p1) + M.Min(l, default);
+            var hi = M.Max(p0, p1) + M.Max(l, default);
+            var a = M.Abs(h);
+            return lo.x - reach > a.x || lo.y - reach > a.y || lo.z - reach > a.z || hi.x + reach < -a.x || hi.y + reach < -a.y || hi.z + reach < -a.z;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -150,6 +267,7 @@ namespace Py
             return true;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static bool RayTriangle(V3 o, V3 d, V3 a, V3 b, V3 c, float maxFraction, out float fraction, out V3 normal)
         {
             fraction = 0f;

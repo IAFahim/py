@@ -217,6 +217,37 @@ namespace Py.Micro
         }
 
         [Benchmark(OperationsPerInvoke = N)]
+        public float CastConvexCapsuleBox()
+        {
+            float s = 0f;
+            var moving = capsuleConvex;
+            for (int i = 0; i < N; i++)
+            {
+                moving.P0 = origins[i] + a0[i] * 0.2f;
+                moving.P1 = moving.P0 + new V3(0f, 0.9f, 0f);
+                if (Narrow.CastConvex(moving, deltas[i], boxConvex, 1f, out float f, out _, out var n)) s += f + n.y;
+            }
+            return s;
+        }
+
+        [Benchmark(OperationsPerInvoke = N)]
+        public float CastConvexCapsuleCapsule()
+        {
+            float s = 0f;
+            var moving = capsuleConvex;
+            var target = capsuleConvex;
+            for (int i = 0; i < N; i++)
+            {
+                moving.P0 = a0[i] + new V3(0f, 3f, 0f);
+                moving.P1 = a1[i] + new V3(0f, 3f, 0f);
+                target.P0 = b0[i];
+                target.P1 = b1[i];
+                if (Narrow.CastConvex(moving, deltas[i] * 0.5f, target, 1f, out float f, out _, out var n)) s += f + n.y;
+            }
+            return s;
+        }
+
+        [Benchmark(OperationsPerInvoke = N)]
         public float SphereSphere()
         {
             float s = 0f;
