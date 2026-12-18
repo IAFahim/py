@@ -685,3 +685,19 @@ What remains at 4 workers, from a probe of each job: impulse apply and write-bac
 The rebuild hitch halves (about 40 to 45 ms down to about 20 ms) and the average broadphase drops by about 1 ms. Grounded counts, both digests and all goldens are unchanged. `TreeRebuildBench` at 20k boxes, one thread: staged 4.70 ms against serial 4.92 ms, no allocation.
 
 Stage times for one rebuild at 4 workers: id gather 0.8 ms (serial), load 0.5, the single root split 2 to 2.5, the two level-1 splits 1 to 1.5, deeper levels about 0.5 each, subtrees 5 to 6.5, finish 2 to 3 (layout and slide 0.6, cost 0.4, wide nodes 1.5). The root split is one task and the subtrees are about 22 ms of work, so the next cuts are a chunked root split and a faster `SplitVector`: perf shows it at 43% of a serial rebuild and `Partition` at 19%, both bound by stores into the bin accumulators and box swaps.
+
+# Barrier backoff under CPU load (`core/barrier-backoff`)
+
+`SpinBarrier.Wait` used to spin 64 times and then call `Thread.Yield` 96 times before parking. On an idle box the yields cost about 0.17 µs each, but when every core is busy each yield can hand away a whole scheduler timeslice, and a phase with two barriers per step plus one per solver color pays that many times. The wait now spins up to 1024 times with `SpinWait(16)` (about 0.5 ms) and then parks on the monitor, so a waiter either catches the release quickly or frees its core for the threads it is waiting on. `StepPool.End` keeps its yield phase, because there the waiter is waiting for workers that were just woken and yielding lets them run.
+
+`Py.Bench solver 1000 2000 w=4`, median step ms (1000 bodies / 2000 bodies), 4 vCPU VM:
+
+| case | before | after |
+|---|---|---|
+| idle, run 1 | 1.89 / 2.81 | 1.96 / 3.21 |
+| idle, run 2 | 1.96 / 3.21 | 1.63 / 2.46 |
+| idle, run 3 | 1.91 / 3.23 | 2.03 / 4.11 |
+| 4 busy `yes` loops, run 1 | 56.88 / 54.43 | 5.70 / 9.85 |
+| 4 busy `yes` loops, run 2 | 56.00 / 75.98 | 5.79 / 8.04 |
+
+Idle runs move within the VM's noise (about ±20%). Spin budgets tried: 16 parks too early (10.7 / 9.7 ms idle), 64 and 256 still lose 10 to 25% idle, 512 is 7.7 / 11.3 ms busy, 2048 matches 1024. Digests and all goldens are unchanged, since the barrier only changes timing.
