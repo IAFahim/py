@@ -59,6 +59,7 @@ namespace Py
         public int InfoCount;
         public int Sleeping;
         public bool Wake;
+        public bool Bouncy;
 
         public void Dispose()
         {
@@ -190,7 +191,7 @@ namespace Py
                     ws.InfoCount = ws.Infos.Length;
                     break;
                 case StepPhase.Prepare:
-                    ws.Points = StepKernels.Prepare(s->Prepare, lo, hi);
+                    ws.Points = StepKernels.Prepare(s->Prepare, lo, hi, out ws.Bouncy);
                     break;
                 case StepPhase.StoreWarm:
                     {

@@ -62,14 +62,16 @@ namespace Py
             var slots = dyn.Slots.Ptr;
             var lanes = dyn.ColorLanes.Ptr;
             for (int c = 0; c <= MaxColors; c++) lanes[c] = 0;
-            var sb = dyn.SolverBodies.Ptr;
+            var st = dyn.States.Ptr;
             var map = dyn.SolverMap.Ptr;
             var ms = dyn.Manifolds.Ptr;
             int used = 0;
+            int* hist = stackalloc int[(MaxColors + 1) * 5];
+            for (int k = 0; k < (MaxColors + 1) * 5; k++) hist[k] = 0;
             for (int m = 0; m < mc; m++)
             {
                 int a = map[ms[m].BodyA], b = map[ms[m].BodyB];
-                bool ma = sb[a].InvMass > 0f, mb = sb[b].InvMass > 0f;
+                bool ma = st[a].InvMass > 0f, mb = st[b].InvMass > 0f;
                 ulong taken = (ma ? colors[a] : 0ul) | (mb ? colors[b] : 0ul);
                 int c = taken == ulong.MaxValue ? MaxColors : M.TrailingZeros(~taken);
                 if (c < MaxColors)
@@ -79,7 +81,11 @@ namespace Py
                     if (mb) colors[b] |= bit;
                     if (c >= used) used = c + 1;
                 }
-                slots[m] = (c << 24) | lanes[c]++;
+                int points = ms[m].Count;
+                points = points < 0 ? 0 : points > ContactBlock.Points ? ContactBlock.Points : points;
+                hist[c * 5 + ContactBlock.Points - points]++;
+                slots[m] = (c << 24) | points;
+                lanes[c]++;
             }
             int blocks = 0;
             var start = dyn.ColorStart.Ptr;
@@ -87,16 +93,24 @@ namespace Py
             {
                 start[c] = blocks;
                 blocks += (lanes[c] + ContactBlock.Mask) >> ContactBlock.Shift;
+                int at = start[c] * ContactBlock.Lanes;
+                for (int k = 0; k < 5; k++)
+                {
+                    int h = hist[c * 5 + k];
+                    hist[c * 5 + k] = at;
+                    at += h;
+                }
             }
             start[MaxColors + 1] = blocks;
             dyn.ColorCount = used;
             dyn.Blocks.Resize(blocks);
-            dyn.RelVel.Resize(blocks * ContactBlock.Slots);
+            dyn.RelVel.Resize(blocks * ContactBlock.Cold);
+            int overflow = start[MaxColors] * ContactBlock.Lanes;
             for (int m = 0; m < mc; m++)
             {
                 int s = slots[m];
                 int c = s >> 24;
-                slots[m] = start[c] * ContactBlock.Lanes + (s & 0xffffff);
+                slots[m] = c == MaxColors ? overflow++ : hist[c * 5 + ContactBlock.Points - (s & 0xffffff)]++;
             }
             var bp = dyn.Blocks.Ptr;
             for (int c = 0; c <= MaxColors; c++)
@@ -175,6 +189,9 @@ namespace Py
 
         void ApplyRestitution(float threshold)
         {
+            bool any = false;
+            for (int k = 0; k < dyn.Shared->Workers; k++) any |= dyn.Shared->Scratch[k].Bouncy;
+            if (!any) return;
             var blocks = dyn.Blocks.Ptr;
             var st = dyn.States.Ptr;
             var start = dyn.ColorStart.Ptr;
@@ -186,7 +203,7 @@ namespace Py
                 for (int li = 0; li < lanes[c]; li++)
                 {
                     int blk = start[c] + (li >> ContactBlock.Shift);
-                    ContactSolver.RestitutionLane(blocks + blk, li & ContactBlock.Mask, rv + blk * ContactBlock.Slots, st, threshold);
+                    ContactSolver.RestitutionLane(blocks + blk, li & ContactBlock.Mask, rv + blk * ContactBlock.Cold, st, threshold);
                 }
             }
         }

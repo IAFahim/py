@@ -114,6 +114,35 @@ namespace Py
             Tick++;
         }
 
+        internal void RepeatSolve()
+        {
+            var s = EnsureShared(1);
+            StepPool.Phase(s, StepPhase.WarmStart);
+            StepPool.Phase(s, StepPhase.Solve);
+            StepPool.Phase(s, StepPhase.Relax);
+        }
+
+        internal void RepeatNarrow()
+        {
+            var s = EnsureShared(1);
+            s->Count = dyn.PairKeys.Length;
+            StepPool.Phase(s, StepPhase.Narrow);
+        }
+
+        internal void RepeatPairs()
+        {
+            var s = EnsureShared(1);
+            s->Count = Bodies.Length;
+            StepPool.Phase(s, StepPhase.Pairs);
+        }
+
+        internal void RepeatPrepare()
+        {
+            var s = EnsureShared(1);
+            s->Count = dyn.PairInfos.Length;
+            StepPool.Phase(s, StepPhase.Prepare);
+        }
+
         internal const int Laps = 18;
 
         internal readonly long LapTicks(int lap) => dyn.LapTicks[lap];

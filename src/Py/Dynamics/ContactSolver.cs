@@ -30,6 +30,7 @@ namespace Py
         public const int Mask = 7;
         public const int Points = 4;
         public const int Slots = Lanes * Points;
+        public const int Cold = Slots + Lanes;
         public fixed int A[8];
         public fixed int B[8];
         public fixed float Nx[8];
@@ -43,7 +44,7 @@ namespace Py
         public fixed float IA[48];
         public fixed float IB[48];
         public fixed float Friction[8];
-        public fixed float Restitution[8];
+        public fixed int Count[8];
         public fixed float RAx[32];
         public fixed float RAy[32];
         public fixed float RAz[32];
@@ -94,7 +95,7 @@ namespace Py
                 c->IB[k * ContactBlock.Lanes + l] = 0f;
             }
             c->Friction[l] = 0f;
-            c->Restitution[l] = 0f;
+            c->Count[l] = 0;
             for (int q = 0; q < ContactBlock.Points; q++) ZeroPoint(c, q * ContactBlock.Lanes + l);
         }
 
@@ -120,8 +121,22 @@ namespace Py
             for (int li = firstLane; li < endLane; li++) SolveLane(blocks + (li >> ContactBlock.Shift), li & ContactBlock.Mask, st, sp, useBias);
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static int BlockPoints(ContactBlock* c)
+        {
+            int* k = c->Count;
+            int a = k[0] > k[1] ? k[0] : k[1];
+            int b = k[2] > k[3] ? k[2] : k[3];
+            int d = k[4] > k[5] ? k[4] : k[5];
+            int e = k[6] > k[7] ? k[6] : k[7];
+            a = a > b ? a : b;
+            d = d > e ? d : e;
+            return a > d ? a : d;
+        }
+
         public static void WarmStartLane(ContactBlock* c, int l, BodyState* st)
         {
+            int np = BlockPoints(c);
             ref var SA = ref st[c->A[l]];
             ref var SB = ref st[c->B[l]];
             var vA = SA.V;
@@ -132,7 +147,7 @@ namespace Py
             var n = new V3(c->Nx[l], c->Ny[l], c->Nz[l]);
             var t1 = new V3(c->T1x[l], c->T1y[l], c->T1z[l]);
             var t2 = M.Cross(n, t1);
-            for (int q = 0; q < ContactBlock.Points; q++)
+            for (int q = 0; q < np; q++)
             {
                 int s = q * ContactBlock.Lanes + l;
                 c->MaxN[s] = 0f;
@@ -158,6 +173,7 @@ namespace Py
 
         public static void SolveLane(ContactBlock* c, int l, BodyState* st, in SoftParams sp, bool useBias)
         {
+            int np = BlockPoints(c);
             ref var SA = ref st[c->A[l]];
             ref var SB = ref st[c->B[l]];
             var vA = SA.V;
@@ -176,7 +192,7 @@ namespace Py
             float dpn = M.Dot(n, SA.Dp - SB.Dp);
             var thA = SA.Th;
             var thB = SB.Th;
-            for (int q = 0; q < ContactBlock.Points; q++)
+            for (int q = 0; q < np; q++)
             {
                 int s = q * ContactBlock.Lanes + l;
                 var rA = new V3(c->RAx[s], c->RAy[s], c->RAz[s]);
@@ -204,7 +220,7 @@ namespace Py
                 vB -= P * mB;
                 wB -= Sym(c->IB, l, M.Cross(rB, P));
             }
-            for (int q = 0; q < ContactBlock.Points; q++)
+            for (int q = 0; q < np; q++)
             {
                 int s = q * ContactBlock.Lanes + l;
                 var rA = new V3(c->RAx[s], c->RAy[s], c->RAz[s]);
@@ -247,7 +263,7 @@ namespace Py
 
         public static void RestitutionLane(ContactBlock* c, int l, float* relVel, BodyState* st, float threshold)
         {
-            float e = c->Restitution[l];
+            float e = relVel[ContactBlock.Slots + l];
             if (e <= 0f) return;
             ref var SA = ref st[c->A[l]];
             ref var SB = ref st[c->B[l]];
@@ -432,7 +448,8 @@ namespace Py
             var t2 = Cross(n, t1);
             float* ia6 = c->IA + h;
             float* ib6 = c->IB + h;
-            for (int q = h; q < ContactBlock.Slots; q += ContactBlock.Lanes)
+            int qe = BlockPoints(c) * ContactBlock.Lanes;
+            for (int q = h; q < qe; q += ContactBlock.Lanes)
             {
                 Vector128<float>.Zero.Store(c->MaxN + q);
                 var rA = LoadW3(c->RAx + q, c->RAy + q, c->RAz + q);
@@ -482,7 +499,8 @@ namespace Py
             var dpn = Dot(n, dpA - dpB);
             float* ia6 = c->IA + h;
             float* ib6 = c->IB + h;
-            for (int q = h; q < ContactBlock.Slots; q += ContactBlock.Lanes)
+            int qe = BlockPoints(c) * ContactBlock.Lanes;
+            for (int q = h; q < qe; q += ContactBlock.Lanes)
             {
                 var rA = LoadW3(c->RAx + q, c->RAy + q, c->RAz + q);
                 var rB = LoadW3(c->RBx + q, c->RBy + q, c->RBz + q);
@@ -509,7 +527,7 @@ namespace Py
                 vB -= P * mB;
                 wB -= Sym(ib6, Cross(rB, P));
             }
-            for (int q = h; q < ContactBlock.Slots; q += ContactBlock.Lanes)
+            for (int q = h; q < qe; q += ContactBlock.Lanes)
             {
                 var rA = LoadW3(c->RAx + q, c->RAy + q, c->RAz + q);
                 var rB = LoadW3(c->RBx + q, c->RBy + q, c->RBz + q);
@@ -651,7 +669,8 @@ namespace Py
                 var n = LoadY3(c->Nx, c->Ny, c->Nz);
                 var t1 = LoadY3(c->T1x, c->T1y, c->T1z);
                 var t2 = Cross(n, t1);
-                for (int q = 0; q < ContactBlock.Slots; q += ContactBlock.Lanes)
+                int qe = BlockPoints(c) * ContactBlock.Lanes;
+                for (int q = 0; q < qe; q += ContactBlock.Lanes)
                 {
                     zero.Store(c->MaxN + q);
                     var rA = LoadY3(c->RAx + q, c->RAy + q, c->RAz + q);
@@ -708,7 +727,8 @@ namespace Py
                 var massScale = Vector256.ConditionalSelect(stiff, msStiff, msSoft);
                 var impulseScale = Vector256.ConditionalSelect(stiff, iscStiff, iscSoft);
                 var dpn = Dot(n, dpA - dpB);
-                for (int q = 0; q < ContactBlock.Slots; q += ContactBlock.Lanes)
+                int qe = BlockPoints(c) * ContactBlock.Lanes;
+                for (int q = 0; q < qe; q += ContactBlock.Lanes)
                 {
                     var rA = LoadY3(c->RAx + q, c->RAy + q, c->RAz + q);
                     var rB = LoadY3(c->RBx + q, c->RBy + q, c->RBz + q);
@@ -735,7 +755,7 @@ namespace Py
                     vB -= P * mB;
                     wB -= SymY(c->IB, Cross(rB, P));
                 }
-                for (int q = 0; q < ContactBlock.Slots; q += ContactBlock.Lanes)
+                for (int q = 0; q < qe; q += ContactBlock.Lanes)
                 {
                     var rA = LoadY3(c->RAx + q, c->RAy + q, c->RAz + q);
                     var rB = LoadY3(c->RBx + q, c->RBy + q, c->RBz + q);

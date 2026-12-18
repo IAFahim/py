@@ -488,8 +488,9 @@ namespace Py
         }
 
         [SkipLocalsInit]
-        public static int Prepare(in PrepareJob job, int start, int end)
+        public static int Prepare(in PrepareJob job, int start, int end, out bool bouncy)
         {
+            bouncy = false;
             var sb = job.SolverBodies;
             var st = job.States;
             var map = job.Map;
@@ -523,7 +524,7 @@ namespace Py
                     int slot = job.Slots[mi];
                     var c = job.Blocks + (slot >> ContactBlock.Shift);
                     int l = slot & ContactBlock.Mask;
-                    var rv = job.RelVel + (slot >> ContactBlock.Shift) * ContactBlock.Slots;
+                    var rv = job.RelVel + (slot >> ContactBlock.Shift) * ContactBlock.Cold;
                     var n = m.Normal;
                     M.OrthonormalBasis(n, out var t1, out var t2);
                     c->A[l] = ia;
@@ -539,7 +540,9 @@ namespace Py
                     StoreSym(c->IA, l, A.InvI);
                     StoreSym(c->IB, l, B.InvI);
                     c->Friction[l] = friction;
-                    c->Restitution[l] = restitution;
+                    c->Count[l] = m.Count;
+                    rv[ContactBlock.Slots + l] = restitution;
+                    if (restitution > 0f) bouncy = true;
                     points += m.Count;
                     for (int q = 0; q < ContactBlock.Points; q++)
                     {

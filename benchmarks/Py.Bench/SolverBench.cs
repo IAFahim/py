@@ -9,6 +9,35 @@ namespace Py.Bench
         static bool sleep = true;
         static int workers = 1;
 
+        public static int Stages(string[] args)
+        {
+            int count = args.Length > 1 ? int.Parse(args[1]) : 50000;
+            var w = Build(count);
+            for (int t = 0; t < 240; t++) w.Step(4);
+            for (int round = 0; round < 3; round++)
+            {
+                Console.WriteLine($"solve {Time(ref w, 0, 10):F2} ms  narrow {Time(ref w, 1, 5):F2} ms  pairs {Time(ref w, 2, 5):F2} ms  prepare {Time(ref w, 3, 10):F2} ms");
+            }
+            w.Dispose();
+            return 0;
+        }
+
+        static double Time(ref World w, int stage, int reps)
+        {
+            var samples = new double[reps];
+            for (int r = 0; r < reps; r++)
+            {
+                long t0 = Stopwatch.GetTimestamp();
+                if (stage == 0) w.RepeatSolve();
+                else if (stage == 1) w.RepeatNarrow();
+                else if (stage == 2) w.RepeatPairs();
+                else w.RepeatPrepare();
+                samples[r] = (Stopwatch.GetTimestamp() - t0) * 1e3 / Stopwatch.Frequency;
+            }
+            Array.Sort(samples);
+            return samples[reps / 2];
+        }
+
         public static int Run(string[] args)
         {
             int failures = 0;
@@ -42,6 +71,12 @@ namespace Py.Bench
 
         static int Scene(int count, int ticks)
         {
+            var w = Build(count);
+            return Scene(ref w, count, ticks);
+        }
+
+        static World Build(int count)
+        {
             int layers = 4;
             int side = (int)MathF.Ceiling(MathF.Sqrt(count / (float)layers));
             var w = World.Create(count + 16);
@@ -65,6 +100,11 @@ namespace Py.Bench
                 var rot = M.Normalize(M.EulerXyz(new V3(j0 * 0.5f, j1 * 3f, j1 * 0.5f)));
                 w.AddDynamic(box, new Pose(rot, pos), 1f, Filter.Default);
             }
+            return w;
+        }
+
+        static int Scene(ref World w, int count, int ticks)
+        {
             var times = new double[ticks];
             long alloc = 0;
             int maxPoints = 0;
