@@ -7,7 +7,7 @@ namespace Py
     {
         public const int MaxColors = 64;
 
-        const int TailBlocksPerWorker = 16;
+        const int TailBlocksPerWorker = 8;
 
         public readonly int ColorCount => dyn.ColorCount;
 
@@ -17,6 +17,12 @@ namespace Py
         {
             readonly get => dyn.Scalar;
             set => dyn.Scalar = value;
+        }
+
+        internal bool NarrowSolver
+        {
+            readonly get => dyn.Narrow;
+            set => dyn.Narrow = value;
         }
 
         internal readonly int ColoringConflicts()
@@ -29,12 +35,13 @@ namespace Py
             {
                 for (int i = 0; i < lanes[c]; i++)
                 {
-                    var bi = blocks + start[c] + (i >> 2);
+                    var bi = blocks + start[c] + (i >> ContactBlock.Shift);
                     for (int j = i + 1; j < lanes[c]; j++)
                     {
-                        var bj = blocks + start[c] + (j >> 2);
-                        int ai = bi->A[i & 3], bbi = bi->B[i & 3], aj = bj->A[j & 3], bbj = bj->B[j & 3];
-                        bool mai = bi->MA[i & 3] > 0f, mbi = bi->MB[i & 3] > 0f, maj = bj->MA[j & 3] > 0f, mbj = bj->MB[j & 3] > 0f;
+                        var bj = blocks + start[c] + (j >> ContactBlock.Shift);
+                        int li = i & ContactBlock.Mask, lj = j & ContactBlock.Mask;
+                        int ai = bi->A[li], bbi = bi->B[li], aj = bj->A[lj], bbj = bj->B[lj];
+                        bool mai = bi->MA[li] > 0f, mbi = bi->MB[li] > 0f, maj = bj->MA[lj] > 0f, mbj = bj->MB[lj] > 0f;
                         if ((mai && ((maj && ai == aj) || (mbj && ai == bbj))) || (mbi && ((maj && bbi == aj) || (mbj && bbi == bbj)))) conflicts++;
                     }
                 }
@@ -79,25 +86,25 @@ namespace Py
             for (int c = 0; c <= MaxColors; c++)
             {
                 start[c] = blocks;
-                blocks += (lanes[c] + 3) >> 2;
+                blocks += (lanes[c] + ContactBlock.Mask) >> ContactBlock.Shift;
             }
             start[MaxColors + 1] = blocks;
             dyn.ColorCount = used;
             dyn.Blocks.Resize(blocks);
-            dyn.RelVel.Resize(blocks * 16);
+            dyn.RelVel.Resize(blocks * ContactBlock.Slots);
             for (int m = 0; m < mc; m++)
             {
                 int s = slots[m];
                 int c = s >> 24;
-                slots[m] = start[c] * 4 + (s & 0xffffff);
+                slots[m] = start[c] * ContactBlock.Lanes + (s & 0xffffff);
             }
             var bp = dyn.Blocks.Ptr;
             for (int c = 0; c <= MaxColors; c++)
             {
                 int n = lanes[c];
-                if ((n & 3) == 0) continue;
-                var last = bp + start[c] + (n >> 2);
-                for (int l = n & 3; l < 4; l++) ContactSolver.ZeroLane(last, l);
+                if ((n & ContactBlock.Mask) == 0) continue;
+                var last = bp + start[c] + (n >> ContactBlock.Shift);
+                for (int l = n & ContactBlock.Mask; l < ContactBlock.Lanes; l++) ContactSolver.ZeroLane(last, l);
             }
         }
 
@@ -139,8 +146,10 @@ namespace Py
             s->Tail = tail;
 #if NET
             s->Simd = !dyn.Scalar && ContactSolver.SimdSupported;
+            s->Wide = s->Simd && !dyn.Narrow && ContactSolver.WideSupported;
 #else
             s->Simd = false;
+            s->Wide = false;
 #endif
         }
 
@@ -176,8 +185,8 @@ namespace Py
                 if (c == dyn.ColorCount) c = MaxColors;
                 for (int li = 0; li < lanes[c]; li++)
                 {
-                    int blk = start[c] + (li >> 2);
-                    ContactSolver.RestitutionLane(blocks + blk, li & 3, rv + blk * 16, st, threshold);
+                    int blk = start[c] + (li >> ContactBlock.Shift);
+                    ContactSolver.RestitutionLane(blocks + blk, li & ContactBlock.Mask, rv + blk * ContactBlock.Slots, st, threshold);
                 }
             }
         }
@@ -224,11 +233,11 @@ namespace Py
         readonly float ManifoldImpulse(int manifold)
         {
             int slot = dyn.Slots.Ptr[manifold];
-            var c = dyn.Blocks.Ptr + (slot >> 2);
-            int l = slot & 3;
+            var c = dyn.Blocks.Ptr + (slot >> ContactBlock.Shift);
+            int l = slot & ContactBlock.Mask;
             int count = dyn.Manifolds.Ptr[manifold].Count;
             float impulse = 0f;
-            for (int q = 0; q < count; q++) impulse += c->TotalN[q * 4 + l];
+            for (int q = 0; q < count; q++) impulse += c->TotalN[q * ContactBlock.Lanes + l];
             return impulse;
         }
     }

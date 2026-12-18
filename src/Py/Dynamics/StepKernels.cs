@@ -521,9 +521,9 @@ namespace Py
                     int mi = info.FirstConstraint + k;
                     ref var m = ref job.Manifolds[mi];
                     int slot = job.Slots[mi];
-                    var c = job.Blocks + (slot >> 2);
-                    int l = slot & 3;
-                    var rv = job.RelVel + (slot >> 2) * 16;
+                    var c = job.Blocks + (slot >> ContactBlock.Shift);
+                    int l = slot & ContactBlock.Mask;
+                    var rv = job.RelVel + (slot >> ContactBlock.Shift) * ContactBlock.Slots;
                     var n = m.Normal;
                     M.OrthonormalBasis(n, out var t1, out var t2);
                     c->A[l] = ia;
@@ -541,9 +541,9 @@ namespace Py
                     c->Friction[l] = friction;
                     c->Restitution[l] = restitution;
                     points += m.Count;
-                    for (int q = 0; q < 4; q++)
+                    for (int q = 0; q < ContactBlock.Points; q++)
                     {
-                        int s = q * 4 + l;
+                        int s = q * ContactBlock.Lanes + l;
                         if (q >= m.Count)
                         {
                             ContactSolver.ZeroPoint(c, s);
@@ -594,11 +594,11 @@ namespace Py
         static void StoreSym(float* i, int l, in M3 m)
         {
             i[l] = m.c0.x;
-            i[4 + l] = m.c1.x;
-            i[8 + l] = m.c2.x;
-            i[12 + l] = m.c1.y;
-            i[16 + l] = m.c2.y;
-            i[20 + l] = m.c2.z;
+            i[8 + l] = m.c1.x;
+            i[16 + l] = m.c2.x;
+            i[24 + l] = m.c1.y;
+            i[32 + l] = m.c2.y;
+            i[40 + l] = m.c2.z;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -621,14 +621,14 @@ namespace Py
                     int i = info.FirstConstraint + k;
                     ref var m = ref job.Manifolds[i];
                     int slot = slots[i];
-                    var c = blocks + (slot >> 2);
-                    int l = slot & 3;
+                    var c = blocks + (slot >> ContactBlock.Shift);
+                    int l = slot & ContactBlock.Mask;
                     var n = new V3(c->Nx[l], c->Ny[l], c->Nz[l]);
                     var t1 = new V3(c->T1x[l], c->T1y[l], c->T1z[l]);
                     var t2 = M.Cross(n, t1);
                     for (int q = 0; q < m.Count; q++)
                     {
-                        int s = q * 4 + l;
+                        int s = q * ContactBlock.Lanes + l;
                         *dst++ = new WarmContact
                         {
                             BodyA = m.BodyA,

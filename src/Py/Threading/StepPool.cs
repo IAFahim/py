@@ -128,6 +128,7 @@ namespace Py
         public int Tail;
         public SoftParams Soft;
         public bool Simd;
+        public bool Wide;
         public World.SnapshotLayout* Snapshot;
         public byte* SnapshotDst;
         public ulong* DigestParts;
@@ -261,8 +262,13 @@ namespace Py
             {
                 int b0 = start[c], nb = start[c + 1] - b0;
                 int bl = b0 + (int)((long)nb * id / w), bh = b0 + (int)((long)nb * (id + 1) / w);
-                if (phase == StepPhase.WarmStart) ContactSolver.WarmStartBlocks(blocks, bl, bh, st);
-                else ContactSolver.SolveBlocks(blocks, bl, bh, st, s->Soft, bias);
+                if (s->Wide)
+                {
+                    if (phase == StepPhase.WarmStart) ContactSolver.WarmStartWide(blocks, bl, bh, st);
+                    else ContactSolver.SolveWide(blocks, bl, bh, st, s->Soft, bias);
+                }
+                else if (phase == StepPhase.WarmStart) ContactSolver.WarmStartNarrow(blocks, bl, bh, st);
+                else ContactSolver.SolveNarrow(blocks, bl, bh, st, s->Soft, bias);
                 return;
             }
 #endif
