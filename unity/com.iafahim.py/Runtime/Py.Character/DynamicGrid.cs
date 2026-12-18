@@ -9,6 +9,7 @@ namespace Py.Character
         public Buf<int> Ids;
         public Buf<Aabb> Boxes;
         public Buf<int> Large;
+        public Buf<int> Cells;
         public float CellSize;
         public float InverseCell;
         public float Reach;
@@ -28,6 +29,7 @@ namespace Py.Character
             g.Ids = new Buf<int>(capacity);
             g.Boxes = new Buf<Aabb>(capacity);
             g.Large = new Buf<int>(16);
+            g.Cells = new Buf<int>(capacity);
             g.CellSize = 1f;
             g.InverseCell = 1f;
             return g;
@@ -100,6 +102,8 @@ namespace Py.Character
             Start.Resize(cells + 2);
             int* start = Start.Ptr;
             new Span<int>(start, cells + 2).Clear();
+            Cells.Resize(n);
+            int* cellOf = Cells.Ptr;
             int kept = 0;
             for (int i = 0; i < n; i++)
             {
@@ -108,9 +112,12 @@ namespace Py.Character
                 if (!Small(b, limit))
                 {
                     Large.Add(id);
+                    cellOf[i] = -1;
                     continue;
                 }
-                start[Cell(b.min) + 1]++;
+                int c = Cell(b.min);
+                cellOf[i] = c;
+                start[c + 1]++;
                 kept++;
             }
             for (int k = 0; k < cells; k++) start[k + 1] += start[k];
@@ -121,12 +128,12 @@ namespace Py.Character
             Aabb* boxes = Boxes.Ptr;
             for (int i = n - 1; i >= 0; i--)
             {
+                int c = cellOf[i];
+                if (c < 0) continue;
                 int id = ids[i];
-                ref var b = ref bounds[id];
-                if (!Small(b, limit)) continue;
-                int pos = --start[Cell(b.min) + 1];
+                int pos = --start[c + 1];
                 entries[pos] = id;
-                boxes[pos] = b;
+                boxes[pos] = bounds[id];
             }
             Stamp = world.BroadphaseStamp;
             Source = bounds;
@@ -209,6 +216,7 @@ namespace Py.Character
             Ids.Dispose();
             Boxes.Dispose();
             Large.Dispose();
+            Cells.Dispose();
         }
     }
 }
