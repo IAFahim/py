@@ -51,7 +51,10 @@ namespace Py.Character
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static int RayMask(float* q, V3 inflate, V3 origin, V3 inv, float maxFraction)
+        public static int RayMask(float* q, V3 inflate, V3 origin, V3 inv, float maxFraction) => RayMask(q, inflate, Aabb.RayAbove(origin, inv), Aabb.RayBelow(origin, inv), inv, maxFraction);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static int RayMask(float* q, V3 inflate, V3 above, V3 below, V3 inv, float maxFraction)
         {
 #if NET
             if (Vector128.IsHardwareAccelerated)
@@ -59,42 +62,48 @@ namespace Py.Character
                 var fx = Vector128.Create(inflate.x);
                 var fy = Vector128.Create(inflate.y);
                 var fz = Vector128.Create(inflate.z);
-                var ox = Vector128.Create(origin.x);
-                var oy = Vector128.Create(origin.y);
-                var oz = Vector128.Create(origin.z);
+                var ax = Vector128.Create(above.x);
+                var ay = Vector128.Create(above.y);
+                var az = Vector128.Create(above.z);
+                var bx = Vector128.Create(below.x);
+                var by = Vector128.Create(below.y);
+                var bz = Vector128.Create(below.z);
                 var ix = Vector128.Create(inv.x);
                 var iy = Vector128.Create(inv.y);
                 var iz = Vector128.Create(inv.z);
-                var t1 = (Vector128.Load(q) - fx - ox) * ix;
-                var t2 = (Vector128.Load(q + 12) + fx - ox) * ix;
+                var t1 = (Vector128.Load(q) - fx - ax) * ix;
+                var t2 = (Vector128.Load(q + 12) + fx - bx) * ix;
                 var lo = Min(t1, t2);
                 var hi = Max(t1, t2);
-                t1 = (Vector128.Load(q + 4) - fy - oy) * iy;
-                t2 = (Vector128.Load(q + 16) + fy - oy) * iy;
+                t1 = (Vector128.Load(q + 4) - fy - ay) * iy;
+                t2 = (Vector128.Load(q + 16) + fy - by) * iy;
                 lo = Max(lo, Min(t1, t2));
                 hi = Min(hi, Max(t1, t2));
-                t1 = (Vector128.Load(q + 8) - fz - oz) * iz;
-                t2 = (Vector128.Load(q + 20) + fz - oz) * iz;
+                t1 = (Vector128.Load(q + 8) - fz - az) * iz;
+                t2 = (Vector128.Load(q + 20) + fz - bz) * iz;
                 lo = Max(lo, Min(t1, t2));
                 hi = Min(hi, Max(t1, t2));
                 var hit = Vector128.GreaterThanOrEqual(hi, Max(lo, Vector128<float>.Zero)) & Vector128.LessThanOrEqual(lo, Vector128.Create(maxFraction));
                 return (int)hit.ExtractMostSignificantBits();
             }
 #endif
-            return RayMaskScalar(q, inflate, origin, inv, maxFraction);
+            return RayMaskScalar(q, inflate, above, below, inv, maxFraction);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static bool RayLane(float* q, V3 inflate, V3 origin, V3 inv, float maxFraction)
+        public static bool RayLane(float* q, V3 inflate, V3 origin, V3 inv, float maxFraction) => RayLane(q, inflate, Aabb.RayAbove(origin, inv), Aabb.RayBelow(origin, inv), inv, maxFraction);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static bool RayLane(float* q, V3 inflate, V3 above, V3 below, V3 inv, float maxFraction)
         {
-            float t1 = (q[0] - inflate.x - origin.x) * inv.x, t2 = (q[12] + inflate.x - origin.x) * inv.x;
+            float t1 = (q[0] - inflate.x - above.x) * inv.x, t2 = (q[12] + inflate.x - below.x) * inv.x;
             float lo = M.Min(t1, t2), hi = M.Max(t1, t2);
-            t1 = (q[4] - inflate.y - origin.y) * inv.y;
-            t2 = (q[16] + inflate.y - origin.y) * inv.y;
+            t1 = (q[4] - inflate.y - above.y) * inv.y;
+            t2 = (q[16] + inflate.y - below.y) * inv.y;
             lo = M.Max(lo, M.Min(t1, t2));
             hi = M.Min(hi, M.Max(t1, t2));
-            t1 = (q[8] - inflate.z - origin.z) * inv.z;
-            t2 = (q[20] + inflate.z - origin.z) * inv.z;
+            t1 = (q[8] - inflate.z - above.z) * inv.z;
+            t2 = (q[20] + inflate.z - below.z) * inv.z;
             lo = M.Max(lo, M.Min(t1, t2));
             hi = M.Min(hi, M.Max(t1, t2));
             return hi >= M.Max(lo, 0f) && lo <= maxFraction;
@@ -118,11 +127,13 @@ namespace Py.Character
             return OverlapMaskScalar(q, box);
         }
 
-        public static int RayMaskScalar(float* q, V3 inflate, V3 origin, V3 inv, float maxFraction)
+        public static int RayMaskScalar(float* q, V3 inflate, V3 origin, V3 inv, float maxFraction) => RayMaskScalar(q, inflate, Aabb.RayAbove(origin, inv), Aabb.RayBelow(origin, inv), inv, maxFraction);
+
+        public static int RayMaskScalar(float* q, V3 inflate, V3 above, V3 below, V3 inv, float maxFraction)
         {
             int mask = 0;
             for (int l = 0; l < Lanes; l++)
-                if (RayLane(q + l, inflate, origin, inv, maxFraction)) mask |= 1 << l;
+                if (RayLane(q + l, inflate, above, below, inv, maxFraction)) mask |= 1 << l;
             return mask;
         }
 

@@ -55,9 +55,12 @@ public unsafe class SimdTests
             var inv = new V3(1f / delta.x, 1f / delta.y, 1f / delta.z);
             var inflate = Next() < 0.3f ? default : new V3(Next(), Next(), Next());
             float max = Next() < 0.5f ? 1f : Next();
-            int simd = CandidateBlocks.RayMask(q, inflate, origin, inv, max);
-            int scalar = CandidateBlocks.RayMaskScalar(q, inflate, origin, inv, max);
+            var above = Aabb.RayAbove(origin, inv);
+            var below = Aabb.RayBelow(origin, inv);
+            int simd = CandidateBlocks.RayMask(q, inflate, above, below, inv, max);
+            int scalar = CandidateBlocks.RayMaskScalar(q, inflate, above, below, inv, max);
             Assert.Equal(scalar, simd);
+            Assert.Equal(scalar, CandidateBlocks.RayMask(q, inflate, origin, inv, max));
             hits += System.Numerics.BitOperations.PopCount((uint)scalar);
             misses += 4 - System.Numerics.BitOperations.PopCount((uint)scalar);
         }
@@ -91,12 +94,58 @@ public unsafe class SimdTests
             var origin = new V3(Pick(5f), Pick(5f), Pick(5f));
             var delta = new V3(Pick(6f), Pick(6f), Pick(6f));
             var inv = new V3(1f / delta.x, 1f / delta.y, 1f / delta.z);
+            var above = Aabb.RayAbove(origin, inv);
+            var below = Aabb.RayBelow(origin, inv);
             for (int l = 0; l < CandidateBlocks.Lanes; l++)
             {
                 var box = new Aabb(new V3(q[l], q[4 + l], q[8 + l]), new V3(q[12 + l], q[16 + l], q[20 + l]));
-                Assert.Equal(box.RayHit(origin, inv, 1f, out _), CandidateBlocks.RayLane(q + l, default, origin, inv, 1f));
+                bool expected = box.RayHit(above, below, inv, 1f, out _);
+                Assert.Equal(expected, CandidateBlocks.RayLane(q + l, default, above, below, inv, 1f));
+                Assert.Equal(expected, CandidateBlocks.RayLane(q + l, default, origin, inv, 1f));
             }
         }
+    }
+
+    [Fact]
+    public void AxisRaysStartingOnAFaceHit()
+    {
+        float* q = stackalloc float[CandidateBlocks.Stride];
+        for (int l = 0; l < CandidateBlocks.Lanes; l++)
+        {
+            q[l] = -1f - l;
+            q[4 + l] = 0f;
+            q[8 + l] = -2f;
+            q[12 + l] = 1f + l;
+            q[16 + l] = 3f;
+            q[20 + l] = 2f;
+        }
+        int hits = 0;
+        for (int face = 0; face < 6; face++)
+        {
+            var origin = face switch
+            {
+                0 => new V3(-1f, 1f, 0f),
+                1 => new V3(1f, 1f, 0f),
+                2 => new V3(0f, 0f, 0f),
+                3 => new V3(0f, 3f, 0f),
+                4 => new V3(0f, 1f, -2f),
+                _ => new V3(0f, 1f, 2f)
+            };
+            var delta = face < 2 ? new V3(0f, -2f, 0f) : face < 4 ? new V3(0f, 0f, 1.5f) : new V3(0.5f, 0f, 0f);
+            var inv = new V3(1f / delta.x, 1f / delta.y, 1f / delta.z);
+            var above = Aabb.RayAbove(origin, inv);
+            var below = Aabb.RayBelow(origin, inv);
+            int simd = CandidateBlocks.RayMask(q, default, above, below, inv, 1f);
+            Assert.Equal(CandidateBlocks.RayMaskScalar(q, default, above, below, inv, 1f), simd);
+            Assert.Equal(simd, CandidateBlocks.RayMask(q, default, origin, inv, 1f));
+            for (int l = 0; l < CandidateBlocks.Lanes; l++)
+            {
+                var box = new Aabb(new V3(q[l], q[4 + l], q[8 + l]), new V3(q[12 + l], q[16 + l], q[20 + l]));
+                Assert.Equal(box.RayHit(above, below, inv, 1f, out _), (simd >> l & 1) != 0);
+            }
+            hits += System.Numerics.BitOperations.PopCount((uint)simd);
+        }
+        Assert.True(hits >= 6);
     }
 
     [Fact]
