@@ -291,6 +291,8 @@ namespace Py
 
         public readonly int BroadphaseStamp => broadphaseStamp;
 
+        public readonly ulong StaticTreeStamp => builtStaticStamp;
+
         public void RebuildBroadphase()
         {
             staticDirty = 1;
