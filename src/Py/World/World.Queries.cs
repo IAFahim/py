@@ -15,29 +15,38 @@ namespace Py
         [SkipLocalsInit]
         public readonly bool CastRay<C>(in RayInput input, ref C collector) where C : struct, ICollector<RayHit>
         {
-            var v = new RayVisitor<C>();
-            v.Bodies = Bodies.Ptr;
-            v.Bounds = Bounds.Ptr;
-            v.Shapes = Shapes;
-            v.Input = input;
+            var v = default(RayVisitor<C>);
             v.Collector = collector;
-            var delta = input.End - input.Start;
-            v.InvDelta = new V3(1f / delta.x, 1f / delta.y, 1f / delta.z);
-            v.Above = Aabb.RayAbove(input.Start, v.InvDelta);
-            v.Below = Aabb.RayBelow(input.Start, v.InvDelta);
-            float max = collector.MaxFraction;
-            StaticTree.SweepPruned(input.Start, delta, default, max, ref v);
-            if (!v.Stop) DynamicTree.Sweep(input.Start, delta, default, max, ref v);
+            SweepRay(input, ref v);
             collector = v.Collector;
             return collector.Count > 0;
         }
 
+        [SkipLocalsInit]
         public readonly bool CastRay(in RayInput input, out RayHit hit)
         {
-            var c = new ClosestCollector<RayHit>(1f);
-            bool r = CastRay(input, ref c);
-            hit = c.Hit;
-            return r;
+            var v = default(RayVisitor<ClosestCollector<RayHit>>);
+            v.Collector.Limit(1f);
+            SweepRay(input, ref v);
+            hit = v.Collector.Hit;
+            return v.Collector.Count > 0;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        readonly void SweepRay<C>(in RayInput input, ref RayVisitor<C> v) where C : struct, ICollector<RayHit>
+        {
+            v.Stop = false;
+            v.Bodies = Bodies.Ptr;
+            v.Bounds = Bounds.Ptr;
+            v.Shapes = Shapes;
+            v.Input = input;
+            var delta = input.End - input.Start;
+            v.InvDelta = new V3(1f / delta.x, 1f / delta.y, 1f / delta.z);
+            v.Above = Aabb.RayAbove(input.Start, v.InvDelta);
+            v.Below = Aabb.RayBelow(input.Start, v.InvDelta);
+            float max = v.Collector.MaxFraction;
+            StaticTree.SweepPruned(input.Start, delta, default, max, ref v);
+            if (!v.Stop) DynamicTree.Sweep(input.Start, delta, default, max, ref v);
         }
 
         [SkipLocalsInit]
@@ -78,36 +87,44 @@ namespace Py
         [SkipLocalsInit]
         public readonly bool CastShape<C>(in CastInput input, ref C collector) where C : struct, ICollector<CastHit>
         {
+            var v = default(CastVisitor<C>);
+            v.Collector = collector;
+            SweepShape(input, ref v);
+            collector = v.Collector;
+            return collector.Count > 0;
+        }
+
+        [SkipLocalsInit]
+        public readonly bool CastShape(in CastInput input, out CastHit hit)
+        {
+            var v = default(CastVisitor<ClosestCollector<CastHit>>);
+            v.Collector.Limit(1f);
+            SweepShape(input, ref v);
+            hit = v.Collector.Hit;
+            return v.Collector.Count > 0;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        readonly void SweepShape<C>(in CastInput input, ref CastVisitor<C> v) where C : struct, ICollector<CastHit>
+        {
             fixed (CastInput* ip = &input)
             fixed (ShapeStore* shapes = &Shapes)
             {
-                CastVisitor<C> v;
                 v.Stop = false;
                 v.Bodies = Bodies.Ptr;
                 v.Bounds = Bounds.Ptr;
                 v.Shapes = shapes;
                 v.Input = ip;
-                v.Collector = collector;
                 var bb = Aabb.Transform(ip->Start, shapes->Shapes.Ptr[ip->Shape].LocalBounds);
                 v.Origin = bb.Center;
                 v.Inflate = bb.Extents * 0.5f;
                 v.InvDelta = new V3(1f / ip->Translation.x, 1f / ip->Translation.y, 1f / ip->Translation.z);
                 v.Above = Aabb.RayAbove(v.Origin, v.InvDelta);
                 v.Below = Aabb.RayBelow(v.Origin, v.InvDelta);
-                float max = collector.MaxFraction;
+                float max = v.Collector.MaxFraction;
                 StaticTree.SweepPruned(v.Origin, ip->Translation, v.Inflate, max, ref v);
                 if (!v.Stop) DynamicTree.Sweep(v.Origin, ip->Translation, v.Inflate, max, ref v);
-                collector = v.Collector;
-                return collector.Count > 0;
             }
-        }
-
-        public readonly bool CastShape(in CastInput input, out CastHit hit)
-        {
-            var c = new ClosestCollector<CastHit>(1f);
-            bool r = CastShape(input, ref c);
-            hit = c.Hit;
-            return r;
         }
 
         [SkipLocalsInit]

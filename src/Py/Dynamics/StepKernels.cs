@@ -442,16 +442,16 @@ namespace Py
                 bool kin = (b.Flags & BodyFlags.Kinematic) != 0;
                 bool frozen = (b.Mode & Modes.Frozen) != 0;
                 var inertia = b.Pose.rot * m.CenterOfMass.rot;
-                var sb = new SolverBody
-                {
-                    Com = b.Pose.Apply(m.CenterOfMass.pos),
-                    Rot = b.Pose.rot,
-                    Rot0 = b.Pose.rot,
-                    InertiaRot = m.CenterOfMass.rot,
-                    Body = i,
-                    Moves = (byte)(frozen || (kin && (b.Flags & BodyFlags.Character) != 0) ? 0 : 1)
-                };
-                var state = default(BodyState);
+                ref var sb = ref job.SolverBodies[at];
+                sb = default;
+                sb.Com = b.Pose.Apply(m.CenterOfMass.pos);
+                sb.Rot = b.Pose.rot;
+                sb.Rot0 = b.Pose.rot;
+                sb.InertiaRot = m.CenterOfMass.rot;
+                sb.Body = i;
+                sb.Moves = (byte)(frozen || (kin && (b.Flags & BodyFlags.Character) != 0) ? 0 : 1);
+                ref var state = ref job.States[at];
+                state = default;
                 if (!frozen)
                 {
                     state.V = m.Linear;
@@ -465,8 +465,6 @@ namespace Py
                     sb.InvI = Mat.WorldInverseInertia(inertia, m.InvInertia);
                 }
                 state.InvMass = sb.InvMass;
-                job.SolverBodies[at] = sb;
-                job.States[at] = state;
                 map[i] = at;
                 at++;
             }

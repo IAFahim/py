@@ -13,7 +13,8 @@ namespace Py
             ref var sb = ref store.Shapes.Ptr[shapeB];
             if (sa.IsConvex && sb.IsConvex)
             {
-                if (ConvexPair(store, sa, poseA, sb, poseB, margin, out var m)) output.Add(m);
+                if (output.Length == output.Capacity) output.Reserve(output.Length + 1);
+                if (ConvexPair(store, sa, poseA, sb, poseB, margin, out output.Ptr[output.Length])) output.Length++;
                 return;
             }
             if (sa.Type == ShapeType.Compound)

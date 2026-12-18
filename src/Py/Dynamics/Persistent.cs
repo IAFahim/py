@@ -65,9 +65,10 @@ namespace Py
             var cb = Convex.FromShape(store, sb, pb);
             var ib = M.Conjugate(pb.rot);
             var rel = new Pose(ib * pa.rot, ib * (pa.pos - pb.pos));
-            if (ConvexPair(store, sa, ca, sb, cb, margin, out var m))
+            if (manifolds.Length == manifolds.Capacity) manifolds.Reserve(manifolds.Length + 1);
+            if (ConvexPair(store, sa, ca, sb, cb, margin, out manifolds.Ptr[manifolds.Length]))
             {
-                manifolds.Add(m);
+                var m = manifolds.Ptr + manifolds.Length++;
                 if (cache.Length == cache.Capacity) cache.Reserve(cache.Length + 1);
                 var e = cache.Ptr + cache.Length++;
                 e->BodyA = bodyA;
@@ -75,18 +76,18 @@ namespace Py
                 e->ShapeA = shapeA;
                 e->ShapeB = shapeB;
                 e->Rel = rel;
-                e->Normal = ib * m.Normal;
-                e->Count = (ushort)m.Count;
+                e->Normal = ib * m->Normal;
+                e->Count = (ushort)m->Count;
                 e->Age = 0;
                 var dst = &e->P0;
-                var src = &m.P0;
-                for (int k = 0; k < m.Count; k++)
+                var src = &m->P0;
+                for (int k = 0; k < m->Count; k++)
                 {
                     dst[k].Position = ib * (src[k].Position - pb.pos);
                     dst[k].Distance = src[k].Distance;
                     dst[k].Feature = src[k].Feature;
                 }
-                for (int k = m.Count; k < 4; k++) dst[k] = default;
+                for (int k = m->Count; k < 4; k++) dst[k] = default;
                 return;
             }
             if (sa.Type != ShapeType.Box || sb.Type != ShapeType.Box) return;

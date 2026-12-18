@@ -99,10 +99,12 @@ namespace Py
                 for (int i = b0; i < b1; i++)
                 {
                     ref var input = ref inputs[i];
-                    var delta = input.Direction * input.MaxDistance;
+                    float len = input.MaxDistance;
+                    v.Delta.x = input.Direction.x * len;
+                    v.Delta.y = input.Direction.y * len;
+                    v.Delta.z = input.Direction.z * len;
                     v.Start = input.Origin;
-                    v.Delta = delta;
-                    v.InvDelta = new V3(1f / delta.x, 1f / delta.y, 1f / delta.z);
+                    v.InvDelta = new V3(1f / v.Delta.x, 1f / v.Delta.y, 1f / v.Delta.z);
                     v.Above = Aabb.RayAbove(v.Start, v.InvDelta);
                     v.Below = Aabb.RayBelow(v.Start, v.InvDelta);
                     v.Filter = input.Filter;
@@ -112,11 +114,11 @@ namespace Py
                     v.SubKey = 0;
                     v.Normal = default;
                     v.Slot = i - b0;
-                    StaticTree.SweepPruned(input.Origin, delta, default, 1f, ref v);
-                    DynamicTree.Sweep(input.Origin, delta, default, v.Best, ref v);
+                    StaticTree.SweepPruned(input.Origin, v.Delta, default, 1f, ref v);
+                    DynamicTree.Sweep(input.Origin, v.Delta, default, v.Best, ref v);
                     ref var slot = ref slots[i - b0];
                     slot.Start = input.Origin;
-                    slot.Delta = delta;
+                    slot.Delta = v.Delta;
                     slot.Best = v.Best;
                     slot.Normal = v.Normal;
                     slot.Body = v.Body;
@@ -366,7 +368,7 @@ namespace Py
                 if (!Narrow.RayShape(Shapes, b.Shape, b.Pose, Start, Delta, max, out float f, out var n, out int sk)) return true;
                 if (f > Best || (f == Best && Body >= 0 && body >= Body)) return true;
                 Best = f;
-                Normal = n;
+                Normal = new V3(n.x, n.y, n.z);
                 Body = body;
                 SubKey = sk;
                 maxFraction = f;

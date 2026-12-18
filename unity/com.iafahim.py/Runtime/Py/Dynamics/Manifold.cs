@@ -56,7 +56,7 @@ namespace Py
         {
             if (sa.Type == ShapeType.Box && sb.Type == ShapeType.Box) return BoxPair(ca, cb, margin, out m);
             m = default;
-            var d = Gjk.Distance(ca, cb);
+            Gjk.Distance(ca, cb, out var d);
             if (!(d.Distance <= margin)) return false;
             if (d.Distance < 1e-3f && Polyhedral(sa.Type) && Polyhedral(sb.Type)) SatRefine(store, sa, ca, sb, cb, ref d);
             var n = d.Normal;
@@ -222,7 +222,7 @@ namespace Py
             }
         }
 
-        static bool SegmentPair(V3* a, V3* b, V3 n, float ra, float rb, float margin, ref Manifold m)
+        static bool SegmentPair(V3* a, V3* b, in V3 n, float ra, float rb, float margin, ref Manifold m)
         {
             var da = a[1] - a[0];
             var db = b[1] - b[0];
@@ -249,7 +249,7 @@ namespace Py
             return c > 0;
         }
 
-        static void Clip(V3* refV, int nr, V3 refN, int refId, V3* inc, int ni, int incId, float ra, float rb, float margin, bool refIsA, ref Manifold m)
+        static void Clip(V3* refV, int nr, in V3 refN, int refId, V3* inc, int ni, int incId, float ra, float rb, float margin, bool refIsA, ref Manifold m)
         {
             int cap = nr + ni + 2;
             var buf0 = stackalloc V3[cap];
@@ -370,7 +370,7 @@ namespace Py
             Reduce(keepPos, keepDist, keepTag, kept, n, ref m);
         }
 
-        static void Reduce(V3* pos, float* dist, int* tag, int count, V3 n, ref Manifold m)
+        static void Reduce(V3* pos, float* dist, int* tag, int count, in V3 n, ref Manifold m)
         {
             if (count <= 4)
             {
@@ -438,7 +438,7 @@ namespace Py
             m.Count = c;
         }
 
-        public static int Face(in ShapeStore store, in Shape s, in Convex c, V3 dir, V3* verts, out V3 normal, out int id)
+        public static int Face(in ShapeStore store, in Shape s, in Convex c, in V3 dir, V3* verts, out V3 normal, out int id)
         {
             id = 0;
             switch (s.Type)
@@ -493,7 +493,7 @@ namespace Py
             return 1;
         }
 
-        static int BoxFace(in Convex c, V3 dir, V3* verts, out V3 normal, out int id)
+        static int BoxFace(in Convex c, in V3 dir, V3* verts, out V3 normal, out int id)
         {
             var l = c.InvRot * dir;
             var al = M.Abs(l);
@@ -521,7 +521,7 @@ namespace Py
             return 4;
         }
 
-        static int CylinderFace(in Shape s, in Convex c, V3 dir, V3* verts, out V3 normal, out int id)
+        static int CylinderFace(in Shape s, in Convex c, in V3 dir, V3* verts, out V3 normal, out int id)
         {
             var l = c.InvRot * dir;
             float rl = MathF.Sqrt(l.x * l.x + l.z * l.z);
@@ -551,7 +551,7 @@ namespace Py
             return 2;
         }
 
-        static int HullFace(in ShapeStore store, in Shape s, in Convex c, V3 dir, V3* verts, out V3 normal, out int id)
+        static int HullFace(in ShapeStore store, in Shape s, in Convex c, in V3 dir, V3* verts, out V3 normal, out int id)
         {
             id = 0;
             if (s.Count2 <= 0)

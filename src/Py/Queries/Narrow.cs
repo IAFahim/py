@@ -10,7 +10,7 @@ namespace Py
         const float CastTolerance = 1e-4f;
         const float SweepSlack = 1e-5f;
 
-        public static bool CastConvex(in Convex moving, V3 translation, in Convex target, float maxFraction, out float fraction, out V3 position, out V3 normal)
+        public static bool CastConvex(in Convex moving, in V3 translation, in Convex target, float maxFraction, out float fraction, out V3 position, out V3 normal)
         {
             if (moving.Type <= ShapeType.Capsule)
             {
@@ -25,7 +25,7 @@ namespace Py
             bool exact = Gjk.HasClosedForm(moving.Type, target.Type);
             for (int it = 0; it < MaxCastIterations; it++)
             {
-                var d = Gjk.Distance(m, target);
+                Gjk.Distance(m, target, out var d);
                 float safe = d.Distance;
                 var axis = d.Normal;
                 if (!exact && safe > CastTolerance)
@@ -57,8 +57,9 @@ namespace Py
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static bool CastRoundBox(in Convex moving, V3 translation, in Convex box, float maxFraction, out float fraction, out V3 position, out V3 normal)
+        static bool CastRoundBox(in Convex moving, in V3 sweep, in Convex box, float maxFraction, out float fraction, out V3 position, out V3 normal)
         {
+            var translation = new V3(sweep.x, sweep.y, sweep.z);
             fraction = 0f;
             position = default;
             normal = default;
@@ -74,7 +75,15 @@ namespace Py
             for (int it = 0; ; )
             {
                 V3 ln, bp;
-                float core = capsule ? Gjk.CapsuleBoxLocal(p0, p1, h, out _, out bp, out ln) : Gjk.SphereBoxLocal(p0, h, out ln, out bp);
+                float core;
+                if (capsule)
+                {
+                    var c0 = p0;
+                    var c1 = p1;
+                    var ch = h;
+                    core = Gjk.CapsuleBoxLocal(c0, c1, ch, out _, out bp, out ln);
+                }
+                else core = Gjk.SphereBoxLocal(p0, h, out ln, out bp);
                 float dist = core - ra - rb;
                 var n = box.Rot * ln;
                 if (dist <= CastTolerance)
@@ -102,8 +111,9 @@ namespace Py
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static bool CastRoundRound(in Convex moving, V3 translation, in Convex target, float maxFraction, out float fraction, out V3 position, out V3 normal)
+        static bool CastRoundRound(in Convex moving, in V3 sweep, in Convex target, float maxFraction, out float fraction, out V3 position, out V3 normal)
         {
+            var translation = new V3(sweep.x, sweep.y, sweep.z);
             fraction = 0f;
             position = default;
             normal = default;
@@ -176,7 +186,7 @@ namespace Py
             c.P3 += d;
         }
 
-        public static bool RayConvex(V3 start, V3 delta, in Convex target, float maxFraction, out float fraction, out V3 normal)
+        public static bool RayConvex(in V3 start, in V3 delta, in Convex target, float maxFraction, out float fraction, out V3 normal)
         {
             switch (target.Type)
             {
@@ -288,7 +298,7 @@ namespace Py
             return true;
         }
 
-        static bool RayBox(V3 o, V3 d, in Convex box, float maxFraction, out float fraction, out V3 normal)
+        static bool RayBox(in V3 o, in V3 d, in Convex box, float maxFraction, out float fraction, out V3 normal)
         {
             fraction = 0f;
             normal = default;
@@ -391,7 +401,7 @@ namespace Py
             if (M.Dot(hn, normal) > 0f) normal = hn;
         }
 
-        public static bool RayShape(in ShapeStore store, int shapeId, in Pose pose, V3 start, V3 delta, float maxFraction, out float fraction, out V3 normal, out int subKey)
+        public static bool RayShape(in ShapeStore store, int shapeId, in Pose pose, in V3 start, in V3 delta, float maxFraction, out float fraction, out V3 normal, out int subKey)
         {
             ref var s = ref store.Shapes.Ptr[shapeId];
             subKey = 0;
@@ -484,7 +494,7 @@ namespace Py
             }
         }
 
-        public static bool CastSphereTriangle(V3 center, float radius, V3 translation, V3 a, V3 b, V3 c, float triangleRadius, float maxFraction, out float fraction, out V3 position, out V3 normal)
+        public static bool CastSphereTriangle(in V3 center, float radius, in V3 translation, in V3 a, in V3 b, in V3 c, float triangleRadius, float maxFraction, out float fraction, out V3 position, out V3 normal)
         {
             fraction = 0f;
             position = default;
@@ -560,7 +570,7 @@ namespace Py
             }
         }
 
-        public static bool CastShape(in ShapeStore store, int castShape, in Pose start, V3 translation, int targetShape, in Pose targetPose, float maxFraction, out float fraction, out V3 position, out V3 normal, out int subKey)
+        public static bool CastShape(in ShapeStore store, int castShape, in Pose start, in V3 translation, int targetShape, in Pose targetPose, float maxFraction, out float fraction, out V3 position, out V3 normal, out int subKey)
         {
             ref var cs = ref store.Shapes.Ptr[castShape];
             ref var ts = ref store.Shapes.Ptr[targetShape];
@@ -583,7 +593,7 @@ namespace Py
             return CastShapeTraverse(store, cs, start, translation, ts, targetPose, maxFraction, out fraction, out position, out normal, out subKey);
         }
 
-        internal static bool CastShapeTraverse(in ShapeStore store, in Shape cs, in Pose start, V3 translation, in Shape ts, in Pose targetPose, float maxFraction, out float fraction, out V3 position, out V3 normal, out int subKey)
+        internal static bool CastShapeTraverse(in ShapeStore store, in Shape cs, in Pose start, in V3 translation, in Shape ts, in Pose targetPose, float maxFraction, out float fraction, out V3 position, out V3 normal, out int subKey)
         {
             subKey = 0;
             var rel = targetPose.Inverse() * start;
@@ -680,7 +690,7 @@ namespace Py
             {
                 var a = Convex.FromShape(store, qs, pose);
                 var b = Convex.FromShape(store, ts, targetPose);
-                var d = Gjk.Distance(a, b);
+                Gjk.Distance(a, b, out var d);
                 distance = d.Distance;
                 position = d.PointB;
                 normal = d.Normal;
@@ -725,7 +735,7 @@ namespace Py
                     float lim = M.Max(Best, 0f);
                     if (gx * gx + gy * gy + gz * gz > lim * lim) return true;
                 }
-                var d = Gjk.Distance(Query, leaf);
+                Gjk.Distance(Query, leaf, out var d);
                 if (d.Distance <= Best && (!Hit || d.Distance < Best || subKey < SubKey))
                 {
                     Best = d.Distance;
@@ -743,7 +753,7 @@ namespace Py
                 ref var s = ref Store.Shapes.Ptr[childShape];
                 if (!s.IsConvex) return true;
                 var c = Convex.FromShape(Store, s, childPose);
-                var d = Gjk.Distance(Query, c);
+                Gjk.Distance(Query, c, out var d);
                 if (d.Distance <= Best && (!Hit || d.Distance < Best || subKey < SubKey))
                 {
                     var n = d.Normal;

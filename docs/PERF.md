@@ -465,3 +465,63 @@ The hypothesis was a degenerate BVH over a flat grid (zero-extent SAH, bad split
 
 - The batched ray path (`World.CastRays`) still spends most of its time in `RunDeferred` and the dynamic car tree (`Bvh.Sweep`, about 14 %). The single-ray mesh path would need fewer cache lines per query (16-bit quantised child bounds, or vertex data stored in the leaf) to go faster; both change memory layout and need their own pass.
 - Box misses the pretest cannot prove (about 78,000 of the 222,804 corpus box misses; about 60,000 stay unproven even with zero slack) still run the full loop.
+
+# Stall pass (`core/stalls`)
+
+## Method
+
+A hunt for store-forwarding stalls and false sharing, read from `perf` (software `cpu-clock`, `DOTNET_PerfMapEnabled=1`, `perf inject -j`, `perf annotate`) and `DOTNET_JitDisasm`. On SysV x64 a `V3` passed by value travels in two registers (x, y in xmm0, z in xmm1); a callee that spills them writes 4-byte fields and reads them back as an 8-byte `vmovsd`, and a struct built with scalar stores and then copied with `ymm`/`zmm` moves cannot forward either. Both show in `perf annotate` as a hot load right after the stores. ARM64 passes `V3` as an HFA in three registers and has neither problem.
+
+- Every change keeps the bits: goldens at `-w 1` and `-w 4` byte-identical, character `phases` digest `F30F305295F0798E`, vehicle digests on `--world`, `--world --round`, `--world --solver`, `--world --solver --round` and `--verify` identical to main, 1M-agent digest `D1285CE0266B696C`, falling pile 50k digest `388B16830CF9FF58`.
+- Micro benchmarks were timed with the Py.Micro classes loaded by a small runner (global setup, then each `[Benchmark]` method in a timed loop, minimum of 15 batches per process, main and branch processes alternating, 2 to 6 rounds); BenchmarkDotNet short jobs on this VM had errors of 30 % and more. Shared 4-core Xeon, load 1 to 2.8 from other tenants.
+- Each `in` change was measured on its own benchmark and reverted where it lost (below).
+
+## Results
+
+| measure (ns unless noted) | main | branch |
+|---|---|---|
+| `CastConvexCapsuleBox` | 327.1 | 265.1 |
+| `CastConvexCapsuleCapsule` | 64.6 | 59.5 |
+| `CastConvexSphereBox` | 135.7 | 136.0 |
+| `Gjk.CapsuleTriangle` | 151.2 | 85.8 |
+| `Gjk.CapsuleBox` | 175.6 | 119.7 |
+| `ClosedFormCapsuleBox` | 98.7 | 84.1 |
+| NarrowBench `DistanceSphereBox` | 185.9 | 130.5 |
+| NarrowBench `CastSphereBox` | 119.9 | 113.3 |
+| `Contacts.Face` box / hull | 41.6 / 75.2 | 37.4 / 64.3 |
+| `CollideBoxBox` | 500.7 | 460.2 |
+| `World.CastRays` per ray / `CastRay` closest | 179.6 / 177.5 | 158.3 / 154.9 |
+| `World.CastRay` all / `World.Distance` closest | 179.5 / 575.1 | 158.4 / 517.5 |
+| `World.CastShape` closest | 408 to 418 | 415 to 419 |
+| `StepKernels.Narrow`, 4,096 boxes (ms) | 6.66 | 6.41 |
+| `StepKernels.GatherFill`, 4,096 boxes (µs) | 601 | 566 |
+| `Py.Character.Bench` 100k, 1 worker, ms (3 alternating rounds) | 193.5, 200.7, 201.5 | 213.6, 199.2, 186.4 |
+| `Py.Character.Bench` 100k, 4 workers, ms | 67.5, 67.7, 67.2 | 65.3, 68.1, 67.9 |
+| falling pile 50k, 4 workers, median ms | 106.3, 102.9, 101.9 | 107.8, 102.7, 103.8 |
+| agents 1M, 1 thread, ns per agent (8 alternating rounds) | 290 to 438, mean 363 | 290 to 438, mean 343 |
+| agents 1M, 4 threads | 113.6 to 125.0 | 106.5 to 122.4 |
+
+The kernels gain 4 % to 43 %; the whole-frame benchmarks do not move outside this VM's noise. In a 50,000-character profile `CastRoundBox` plus `SegmentBoxClosest` fell from 3,657 to 3,390 samples. In the agents profile `CastVisitor.Visit` went from 10.7 % to 8.5 % and `World.CastRays` from 5.7 % to 4.6 %, and the 28 % of `World.CastShape` that sat on one `vmovdqu` is gone.
+
+## What changed
+
+- `Narrow.CastConvex` no longer copies `ConvexDistance` results: `Gjk.Distance`, `GjkDistance`, `CoreDistance` and `Epa` have internal `out` forms that write the caller's local, the reversed `ClosedForm` swaps and negates in place, and the public value-returning methods wrap them. `DOTNET_JitDisasm` of `CastConvex` shows no `vmovdqu` copies after the distance calls.
+- `in V3` on the non-inlined query and contact kernels whose callers build their arguments field by field: `CastConvex`, `CastRoundBox`, `CastRoundRound`, `RayConvex`, `RayBox`, `RayShape`, `CastShape`, `CastShapeTraverse`, `CastSphereTriangle`, `ShapeTraverse.HeightfieldClear`, `Gjk.CapsuleTriangle`, `SegmentSegment`, `SphereBox`, `SphereBoxLocal`, `CapsuleBox`, `CapsuleBoxLocal` and its helpers, `Contacts.Face` and the manifold helpers. Callers are source compatible. Where a kernel keeps working on the values, it copies them into locals first (`SegmentBoxClosest`, `SegmentTriangleClosest`, the sweep in `CastRoundBox` and `CastRoundRound`), so the JIT keeps them in registers and does not reload them after every `out` write. `SegmentBoxClosest` is `NoInlining`: inlined into `CastRoundBox` it grew it from 837 to 1,393 instructions.
+- `CastRoundBox` passes copies of the box-local segment to `CapsuleBoxLocal`, so the sphere path's locals are not address-exposed.
+- Manifolds are written straight into the output buffer (`Contacts.Collide`, persistent `Persist`) instead of being built on the stack and copied with `zmm` moves, and `GatherFill` writes `SolverBody` and `BodyState` in place.
+- `World.CastRays` computes the ray delta straight into the visitor, and `SolidRayVisitor` copies the normal field by field.
+- `World.CastRay` and `World.CastShape` build their visitor and collector in place (`ClosestCollector.Limit`, internal); main built the collector on the stack and copied it with `ymm` moves, which stalled.
+- False sharing: `WorkerScratch` had `Size = 192` but a natural size of 208, so the attribute was ignored and workers shared lines; it is now `Size = 256` in a 64-byte aligned `AlignedBuf`. `StepShared.TaskNext`, the counter every worker increments, sat in the line holding the tree-pair job that every worker reads; it now has its own line. `Py.Golden` and the character `Town` test allocate their `CharacterContext` arrays 64-byte aligned. The vehicle step keeps no per-worker structs in arrays (its scratch is `stackalloc`), the vehicle digest parts are already 64-byte aligned, and `SpinBarrier` already splits its fields.
+
+## Tried and reverted
+
+- `in` on `Narrow.RaySphere` and `RayCapsule`: `RayCapsule` 18.9 to 35 ns, because the inliner then left `RaySphere` as a call.
+- `in` on `Gjk.SphereCapsule`, `CapsuleCapsule`, `SphereTriangle` and `ClosestOnTriangle`: `CastRoundRound` passes its sweep locals to them, which made them address-exposed for the whole loop; the capsule against capsule cast went from 64.6 to 86.6 ns.
+- `in` on the point of `Narrow.SnapFaceNormal`: `SnapFaceNormalBox` 34.8 to 43.6 ns.
+- `SphereBoxLocal` back to values: `DistanceSphereBox` 185 to 200 ns instead of 130.
+
+## Remaining
+
+- Py.Vehicles has the same patterns outside this core pass: `V3` arguments of the lane solver, the 52 % of `VehicleBody.Load` spent on a returned-struct copy, and a `zmm` copy in `StepRange`.
+- The joint solver's non-inlined `SolveDistance`, `WarmStartPrismatic`, `SolvePrismatic`, `PrismaticAxis` and `PrismaticPerp` and `Mat.WorldInverseInertia` still take `V3` by value; they were not profiled hot here.
+- The mesh and compound manifold visitors still build a manifold and `Add` it.

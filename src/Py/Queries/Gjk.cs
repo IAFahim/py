@@ -30,32 +30,49 @@ namespace Py
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static ConvexDistance Distance(in Convex a, in Convex b)
         {
-            if (a.Type == ShapeType.Sphere && b.Type == ShapeType.Sphere) return SphereSphere(a.P0, a.Radius, b.P0, b.Radius);
-            if (ClosedForm(a, b, out var c)) return c;
-            return GjkDistance(a, b);
+            Distance(a, b, out var d);
+            return d;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static void Distance(in Convex a, in Convex b, out ConvexDistance d)
+        {
+            if (a.Type == ShapeType.Sphere && b.Type == ShapeType.Sphere) d = SphereSphere(a.P0, a.Radius, b.P0, b.Radius);
+            else if (!ClosedForm(a, b, out d)) GjkDistance(a, b, out d);
         }
 
         public static ConvexDistance GjkDistance(in Convex a, in Convex b)
         {
-            var r = CoreDistance(a, b);
+            GjkDistance(a, b, out var r);
+            return r;
+        }
+
+        internal static void GjkDistance(in Convex a, in Convex b, out ConvexDistance r)
+        {
+            CoreDistance(a, b, out r);
             float rr = a.Radius + b.Radius;
             r.Distance -= rr;
             r.Lower -= rr;
             r.PointA -= r.Normal * a.Radius;
             r.PointB += r.Normal * b.Radius;
-            return r;
         }
 
         public static ConvexDistance CoreDistance(in Convex a, in Convex b)
         {
-            if (a.Type == ShapeType.Box && b.Type != ShapeType.Box) return CoreDistanceRaw(ClipBox(a, b), b);
-            if (b.Type == ShapeType.Box && a.Type != ShapeType.Box) return CoreDistanceRaw(a, ClipBox(b, a));
-            if (a.Type == ShapeType.Box && b.Type == ShapeType.Box)
+            CoreDistance(a, b, out var r);
+            return r;
+        }
+
+        internal static void CoreDistance(in Convex a, in Convex b, out ConvexDistance r)
+        {
+            if (a.Type == ShapeType.Box && b.Type != ShapeType.Box) CoreDistanceRaw(ClipBox(a, b), b, out r);
+            else if (b.Type == ShapeType.Box && a.Type != ShapeType.Box) CoreDistanceRaw(a, ClipBox(b, a), out r);
+            else if (a.Type == ShapeType.Box && b.Type == ShapeType.Box)
             {
                 var ca = ClipBox(a, b);
-                return CoreDistanceRaw(ca, ClipBox(b, ca));
+                CoreDistanceRaw(ca, ClipBox(b, ca), out r);
             }
-            return CoreDistanceRaw(a, b);
+            else CoreDistanceRaw(a, b, out r);
         }
 
         static Convex ClipBox(in Convex box, in Convex other)
@@ -82,7 +99,7 @@ namespace Py
             return r;
         }
 
-        static ConvexDistance CoreDistanceRaw(in Convex a, in Convex b)
+        static void CoreDistanceRaw(in Convex a, in Convex b, out ConvexDistance res)
         {
             var s = stackalloc Vert[4];
             var lambda = stackalloc float[4];
@@ -147,9 +164,13 @@ namespace Py
                 vv = nvv;
                 v = nv;
             }
-            var res = default(ConvexDistance);
+            if (overlap)
+            {
+                Epa(a, b, s, n, it, out res);
+                return;
+            }
+            res = default;
             res.Iterations = it;
-            if (overlap) return Epa(a, b, s, n, it);
             var ca = default(V3);
             var cb = default(V3);
             for (int i = 0; i < n; i++)
@@ -170,7 +191,6 @@ namespace Py
             }
             res.Lower = lower;
             res.Axis = axis;
-            return res;
         }
 
         static int Closest(Vert* s, float* l, int n, out V3 v)
@@ -355,7 +375,7 @@ namespace Py
             public int Live;
         }
 
-        static ConvexDistance Epa(in Convex a, in Convex b, Vert* simplex, int n, int gjkIterations)
+        static void Epa(in Convex a, in Convex b, Vert* simplex, int n, int gjkIterations, out ConvexDistance res)
         {
             var verts = stackalloc Vert[MaxEpaIterations + 8];
             var faces = stackalloc Face[MaxFaces];
@@ -363,7 +383,7 @@ namespace Py
             int vn = 0;
             for (int i = 0; i < n; i++) verts[vn++] = simplex[i];
             if (vn < 4) vn = BlowUp(a, b, verts, vn);
-            var res = default(ConvexDistance);
+            res = default;
             res.Iterations = gjkIterations;
             if (vn < 4)
             {
@@ -373,7 +393,7 @@ namespace Py
                 res.PointB = verts[0].B;
                 res.Lower = 0f;
                 res.Axis = res.Normal;
-                return res;
+                return;
             }
             if (M.Dot(M.Cross(verts[1].W - verts[0].W, verts[2].W - verts[0].W), verts[3].W - verts[0].W) > 0f)
                 (verts[1], verts[2]) = (verts[2], verts[1]);
@@ -443,7 +463,6 @@ namespace Py
             res.Normal = -fc.N;
             res.Lower = res.Distance;
             res.Axis = res.Normal;
-            return res;
         }
 
         static void AddFace(Face* faces, ref int fn, Vert* v, int i0, int i1, int i2)

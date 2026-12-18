@@ -253,7 +253,8 @@ namespace Py.Golden
             const int count = 196;
             var w = (World*)NativeMemory.AllocZeroed((nuint)sizeof(World));
             var sys = (CharacterSystem*)NativeMemory.AllocZeroed((nuint)sizeof(CharacterSystem));
-            var ctx = (CharacterContext*)NativeMemory.AllocZeroed((nuint)(sizeof(CharacterContext) * workers));
+            var ctx = (CharacterContext*)NativeMemory.AlignedAlloc((nuint)(sizeof(CharacterContext) * workers), 64);
+            NativeMemory.Clear(ctx, (nuint)(sizeof(CharacterContext) * workers));
             var outp = new ulong[ticks * 2];
             var inputs = new Buf<BasicInput>(count);
             try
@@ -378,7 +379,7 @@ namespace Py.Golden
                 inputs.Dispose();
                 sys->Dispose();
                 w->Dispose();
-                NativeMemory.Free(ctx);
+                NativeMemory.AlignedFree(ctx);
                 NativeMemory.Free(sys);
                 NativeMemory.Free(w);
             }

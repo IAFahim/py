@@ -10,12 +10,21 @@ namespace Py
         public static bool ClosedForm(in Convex a, in Convex b, out ConvexDistance result)
         {
             if (a.Type <= b.Type) return ClosedFormOrdered(a, b, out result);
-            if (!ClosedFormOrdered(b, a, out var r))
-            {
-                result = default;
-                return false;
-            }
-            result = new ConvexDistance { Distance = r.Distance, Normal = -r.Normal, PointA = r.PointB, PointB = r.PointA, Lower = r.Lower, Axis = -r.Axis };
+            if (!ClosedFormOrdered(b, a, out result)) return false;
+            float ax = result.PointA.x, ay = result.PointA.y, az = result.PointA.z;
+            result.PointA.x = result.PointB.x;
+            result.PointA.y = result.PointB.y;
+            result.PointA.z = result.PointB.z;
+            result.PointB.x = ax;
+            result.PointB.y = ay;
+            result.PointB.z = az;
+            result.Normal.x = -result.Normal.x;
+            result.Normal.y = -result.Normal.y;
+            result.Normal.z = -result.Normal.z;
+            result.Axis.x = -result.Axis.x;
+            result.Axis.y = -result.Axis.y;
+            result.Axis.z = -result.Axis.z;
+            result.Iterations = 0;
             return true;
         }
 
@@ -168,7 +177,7 @@ namespace Py
             return true;
         }
 
-        public static bool CapsuleTriangle(V3 p0, V3 p1, float rc, V3 a, V3 b, V3 c, float rt, out ConvexDistance result)
+        public static bool CapsuleTriangle(in V3 p0, in V3 p1, float rc, in V3 a, in V3 b, in V3 c, float rt, out ConvexDistance result)
         {
             var fn = M.Cross(b - a, c - a);
             float fl2 = M.LengthSq(fn);
@@ -212,7 +221,7 @@ namespace Py
             return t - s;
         }
 
-        static void TriangleEdgeAxis(V3 p0, V3 p1, V3 a, V3 b, V3 c, V3 ds, V3 edge, ref float best, ref V3 bestAxis)
+        static void TriangleEdgeAxis(in V3 p0, in V3 p1, in V3 a, in V3 b, in V3 c, in V3 ds, in V3 edge, ref float best, ref V3 bestAxis)
         {
             var axis = M.Cross(ds, edge);
             float l2 = M.LengthSq(axis);
@@ -242,13 +251,13 @@ namespace Py
             return tie;
         }
 
-        public static ConvexDistance SphereBox(V3 c, float rs, in Convex box)
+        public static ConvexDistance SphereBox(in V3 c, float rs, in Convex box)
         {
             float core = SphereBoxLocal(box.InvRot * (c - box.P0), box.Half, out var ln, out var bp);
             return Finish(c, box.P0 + box.Rot * bp, box.Rot * ln, core, rs, box.Radius);
         }
 
-        internal static float SphereBoxLocal(V3 p, V3 h, out V3 ln, out V3 bp)
+        internal static float SphereBoxLocal(in V3 p, in V3 h, out V3 ln, out V3 bp)
         {
             var q = new V3(M.Clamp(p.x, -h.x, h.x), M.Clamp(p.y, -h.y, h.y), M.Clamp(p.z, -h.z, h.z));
             var d = p - q;
@@ -282,7 +291,7 @@ namespace Py
             return -depth;
         }
 
-        public static ConvexDistance CapsuleBox(V3 w0, V3 w1, float rc, in Convex box)
+        public static ConvexDistance CapsuleBox(in V3 w0, in V3 w1, float rc, in Convex box)
         {
             var p0 = box.InvRot * (w0 - box.P0);
             var p1 = box.InvRot * (w1 - box.P0);
@@ -324,7 +333,7 @@ namespace Py
             return Finish(box.P0 + box.Rot * coreA, box.P0 + box.Rot * (coreA + bestAxis * best), box.Rot * bestAxis, -best, rc, box.Radius);
         }
 
-        internal static float CapsuleBoxLocal(V3 p0, V3 p1, V3 h, out V3 sp, out V3 bp, out V3 ln)
+        internal static float CapsuleBoxLocal(in V3 p0, in V3 p1, in V3 h, out V3 sp, out V3 bp, out V3 ln)
         {
             var ds = p1 - p0;
             bool inside = ClipSegmentBox(p0, ds, h, out float t0, out float t1);
@@ -345,7 +354,7 @@ namespace Py
             return CapsuleBoxDeep(p0, p1, h, ds, inside, t0, t1, ref sp, out bp, out ln);
         }
 
-        static float CapsuleBoxDeep(V3 p0, V3 p1, V3 h, V3 ds, bool inside, float t0, float t1, ref V3 sp, out V3 bp, out V3 ln)
+        static float CapsuleBoxDeep(in V3 p0, in V3 p1, in V3 h, in V3 ds, bool inside, float t0, float t1, ref V3 sp, out V3 bp, out V3 ln)
         {
             var bestAxis = V3.Right;
             float best = float.MaxValue;
@@ -388,14 +397,14 @@ namespace Py
             }
         }
 
-        static void BoxEdgeAxis(V3 p0, V3 p1, V3 h, V3 axis, float dl2, ref float best, ref V3 bestAxis)
+        static void BoxEdgeAxis(in V3 p0, in V3 p1, in V3 h, in V3 axis, float dl2, ref float best, ref V3 bestAxis)
         {
             float l2 = M.LengthSq(axis);
             if (l2 <= 1e-12f * dl2 || l2 <= 1e-30f) return;
             BoxAxis(p0, p1, h, axis * (1f / MathF.Sqrt(l2)), ref best, ref bestAxis);
         }
 
-        static bool ClipSegmentBox(V3 p, V3 d, V3 h, out float t0, out float t1)
+        static bool ClipSegmentBox(in V3 p, in V3 d, in V3 h, out float t0, out float t1)
         {
             t0 = 0f;
             t1 = 1f;
@@ -417,18 +426,22 @@ namespace Py
             return true;
         }
 
-        internal static float SegmentBoxClosest(V3 p0, V3 p1, V3 h, out V3 sp, out V3 bp)
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static float SegmentBoxClosest(in V3 a0, in V3 a1, in V3 he, out V3 sp, out V3 bp)
         {
-            sp = p0;
-            bp = ClampBox(p0, h);
-            float best = M.LengthSq(sp - bp);
+            var p0 = new V3(a0.x, a0.y, a0.z);
+            var p1 = new V3(a1.x, a1.y, a1.z);
+            var h = new V3(he.x, he.y, he.z);
+            var s0 = p0;
+            var b0 = ClampBox(p0, h);
+            float best = M.LengthSq(s0 - b0);
             var q1 = ClampBox(p1, h);
             float d1 = M.LengthSq(p1 - q1);
             if (d1 < best)
             {
                 best = d1;
-                sp = p1;
-                bp = q1;
+                s0 = p1;
+                b0 = q1;
             }
             var lo = M.Min(p0, p1);
             var hi = M.Max(p0, p1);
@@ -442,9 +455,11 @@ namespace Py
             above *= above;
             along *= along;
             var near = M.Min(below, above);
-            if (along.x + near.y + near.z <= reach2) BoxEdges(0, p0, p1, h, along.x, below.y, above.y, below.z, above.z, reach2, ref best, ref sp, ref bp);
-            if (along.y + near.x + near.z <= reach2) BoxEdges(1, p0, p1, h, along.y, below.x, above.x, below.z, above.z, reach2, ref best, ref sp, ref bp);
-            if (along.z + near.x + near.y <= reach2) BoxEdges(2, p0, p1, h, along.z, below.x, above.x, below.y, above.y, reach2, ref best, ref sp, ref bp);
+            if (along.x + near.y + near.z <= reach2) BoxEdges(0, p0, p1, h, along.x, below.y, above.y, below.z, above.z, reach2, ref best, ref s0, ref b0);
+            if (along.y + near.x + near.z <= reach2) BoxEdges(1, p0, p1, h, along.y, below.x, above.x, below.z, above.z, reach2, ref best, ref s0, ref b0);
+            if (along.z + near.x + near.y <= reach2) BoxEdges(2, p0, p1, h, along.z, below.x, above.x, below.y, above.y, reach2, ref best, ref s0, ref b0);
+            sp = s0;
+            bp = b0;
             return best;
         }
 
@@ -485,7 +500,7 @@ namespace Py
             return a + ab * t;
         }
 
-        public static float SegmentSegment(V3 p1, V3 q1, V3 p2, V3 q2, out float s, out float t, out V3 c1, out V3 c2)
+        public static float SegmentSegment(in V3 p1, in V3 q1, in V3 p2, in V3 q2, out float s, out float t, out V3 c1, out V3 c2)
         {
             var d1 = q1 - p1;
             var d2 = q2 - p2;
@@ -556,8 +571,14 @@ namespace Py
             return a + ab * (vb * den) + ac * (vc * den);
         }
 
-        static bool SegmentTriangleClosest(V3 p0, V3 p1, V3 a, V3 b, V3 c, V3 n, out V3 sp, out V3 tp)
+        static bool SegmentTriangleClosest(in V3 s0, in V3 s1, in V3 ta, in V3 tb, in V3 tc, in V3 tn, out V3 sp, out V3 tp)
         {
+            var p0 = new V3(s0.x, s0.y, s0.z);
+            var p1 = new V3(s1.x, s1.y, s1.z);
+            var a = new V3(ta.x, ta.y, ta.z);
+            var b = new V3(tb.x, tb.y, tb.z);
+            var c = new V3(tc.x, tc.y, tc.z);
+            var n = new V3(tn.x, tn.y, tn.z);
             float h0 = M.Dot(n, p0 - a), h1 = M.Dot(n, p1 - a);
             if ((h0 <= 0f && h1 >= 0f) || (h0 >= 0f && h1 <= 0f))
             {
@@ -571,20 +592,22 @@ namespace Py
                     return true;
                 }
             }
-            sp = p0;
-            tp = ClosestOnTriangle(p0, a, b, c);
-            float best = M.LengthSq(sp - tp);
+            var bs = p0;
+            var bt = ClosestOnTriangle(p0, a, b, c);
+            float best = M.LengthSq(bs - bt);
             var q1 = ClosestOnTriangle(p1, a, b, c);
             float d1 = M.LengthSq(p1 - q1);
             if (d1 < best)
             {
                 best = d1;
-                sp = p1;
-                tp = q1;
+                bs = p1;
+                bt = q1;
             }
-            EdgeCandidate(p0, p1, a, b, ref best, ref sp, ref tp);
-            EdgeCandidate(p0, p1, b, c, ref best, ref sp, ref tp);
-            EdgeCandidate(p0, p1, c, a, ref best, ref sp, ref tp);
+            EdgeCandidate(p0, p1, a, b, ref best, ref bs, ref bt);
+            EdgeCandidate(p0, p1, b, c, ref best, ref bs, ref bt);
+            EdgeCandidate(p0, p1, c, a, ref best, ref bs, ref bt);
+            sp = bs;
+            tp = bt;
             return false;
         }
 

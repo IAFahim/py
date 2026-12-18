@@ -22,7 +22,8 @@ public unsafe sealed class Town : IDisposable
     public Town(int characters, int contexts)
     {
         ContextCount = contexts;
-        Contexts = (CharacterContext*)NativeMemory.AllocZeroed((nuint)(sizeof(CharacterContext) * contexts));
+        Contexts = (CharacterContext*)NativeMemory.AlignedAlloc((nuint)(sizeof(CharacterContext) * contexts), 64);
+        NativeMemory.Clear(Contexts, (nuint)(sizeof(CharacterContext) * contexts));
         for (int i = 0; i < contexts; i++) Contexts[i] = CharacterContext.Create(32, i);
         Inputs = new Buf<BasicInput>(characters);
         var p = StepParams.Default;
@@ -180,7 +181,7 @@ public unsafe sealed class Town : IDisposable
     public void Dispose()
     {
         for (int i = 0; i < ContextCount; i++) Contexts[i].Dispose();
-        NativeMemory.Free(Contexts);
+        NativeMemory.AlignedFree(Contexts);
         Inputs.Dispose();
         characterOfBody.Dispose();
         R.Dispose();
