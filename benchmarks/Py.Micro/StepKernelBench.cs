@@ -266,8 +266,8 @@ namespace Py.Micro
         public void SolveBlocks()
         {
             int blocks = w.BlockCount;
-            ContactSolver.WarmStartBlocks(s->Blocks, 0, blocks, s->States, s->Track);
-            ContactSolver.SolveBlocks(s->Blocks, 0, blocks, s->States, s->Soft, true, s->Track);
+            ContactSolver.WarmStartBlocks(s->Blocks, s->Impulses, 0, blocks, s->States, s->Track);
+            ContactSolver.SolveBlocks(s->Blocks, s->Impulses, 0, blocks, s->States, s->Soft, true, s->Track);
         }
     }
 
@@ -304,8 +304,8 @@ namespace Py.Micro
         public void ScalarLanes()
         {
             int lanes = blocks * ContactBlock.Lanes;
-            ContactSolver.WarmStartLanes(s->Blocks, 0, lanes, s->States, s->Track);
-            ContactSolver.SolveLanes(s->Blocks, 0, lanes, s->States, s->Soft, true, s->Track);
+            ContactSolver.WarmStartLanes(s->Blocks, s->Impulses, 0, lanes, s->States, s->Track);
+            ContactSolver.SolveLanes(s->Blocks, s->Impulses, 0, lanes, s->States, s->Soft, true, s->Track);
         }
 
         [Benchmark]
@@ -314,8 +314,8 @@ namespace Py.Micro
             for (int b = 0; b < blocks; b++)
                 for (int l = 0; l < ContactBlock.Lanes; l++)
                 {
-                    ContactSolver.WarmStartLane(s->Blocks + b, l, s->States, s->Track);
-                    ContactSolver.SolveLane(s->Blocks + b, l, s->States, s->Soft, false, s->Track);
+                    ContactSolver.WarmStartLane(s->Blocks + b, s->Impulses + b, l, s->States, s->Track);
+                    ContactSolver.SolveLane(s->Blocks + b, s->Impulses + b, l, s->States, s->Soft, false, s->Track);
                 }
         }
 
@@ -323,7 +323,7 @@ namespace Py.Micro
         public void Restitution()
         {
             for (int b = 0; b < blocks; b++)
-                for (int l = 0; l < ContactBlock.Lanes; l++) ContactSolver.RestitutionLane(s->Blocks + b, l, relVel + b * ContactBlock.Cold, s->States, 1f);
+                for (int l = 0; l < ContactBlock.Lanes; l++) ContactSolver.RestitutionLane(s->Blocks + b, s->Impulses + b, l, relVel + b * ContactBlock.Cold, s->States, 1f);
         }
 
         [Benchmark]

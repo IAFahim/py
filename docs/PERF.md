@@ -903,3 +903,30 @@ Three more ways to leave the unions stale were found in review and closed in `co
 - A body removed and another one added in the same slot before the next update. `CastRays` uses the unions only while the tree was built for the current set of bodies.
 
 The cost is one integer compare per `CastRays` call and one branch per applied span set.
+
+# Contact impulse tallies out of the contact block (`core/contact-cold`)
+
+## What changed
+
+`ContactBlock` carried `MaxN` and `TotalN` (32 floats each, 256 of its 2,624 bytes). They are read only for restitution and contact reports, yet `Prepare` zeroed them for every point of every lane, so a 50k pile wrote about 4.4 MB a frame that nothing read back.
+
+- They now live in their own 64-byte aligned buffer, `ContactImpulses` (256 B per block, `DynamicsScratch.Impulses`, one entry per `ContactBlock`). The block is 2,368 B (37 cache lines instead of 41).
+- `Prepare` zeroes a lane's tallies only when that lane is bouncy (restitution above 0) or is a contact that reports (`Report` set, not a trigger). Those are the only lanes `RestitutionLane` and `ManifoldImpulse` read. `ColorContacts` zeroes the padding lanes, as `ZeroLane` did before, so `RestitutionLane` still skips them whatever stale restitution sits in the cold array.
+- The solver kernels (`WarmStartLanes`, `SolveLanes`, `WarmStartLane`, `SolveLane`, `RestitutionLane`, `WarmStartBlocks`, `SolveBlocks` and the narrow and wide paths) take a `ContactImpulses*` beside the blocks, indexed by the same block number. They touch it only when `track` asks for it, exactly as before.
+
+Lanes that neither bounce nor report may hold stale tallies while another pair in the step tracks; nothing reads them, and the blocks are not part of a snapshot or the digest.
+
+## Results
+
+All six goldens are byte-identical at `-w 1` and `-w 4`; `solver 1000 10000 50000 nosleep` gives 63865E0DA8E586B4, 65CA2907805109A8 and DD31396B3A3B3BBE at 1 and 4 workers with 0 bytes allocated; `phases 20000 120` gives 8ABCB6071AC32EF8 and `phases 100000 30` gives E4D584C664162D69.
+
+`Py.Bench stages N nosleep <stage>`, one worker, main and branch run as separate processes in turn, two processes each, every number a median of 21 (4 vCPU VM; the same binary moved by up to 50% between processes, so read only the large gaps):
+
+| bodies | prepare main ms | prepare branch ms | solve main ms | solve branch ms |
+|---|---|---|---|---|
+| 10k | 3.08 to 3.82 | 3.17 to 3.60 | 1.81 to 2.82 | 2.07 to 2.64 |
+| 50k | 21.4 to 23.8 | 18.6 to 22.7 | 10.7 to 27.2 | 10.6 to 20.9 |
+| 200k | 95.9 to 114.1 | 91.8 to 106.0 | 78.1 to 104.4 | 81.8 to 114.4 |
+
+Prepare is about 10 to 15% faster at 50k and 200k (typical 23 to 19.5 ms at 50k), as expected from writing about 10% fewer bytes. Solve and whole frames are inside this VM's noise: in the common case solve never touched the two arrays, so it streams the same bytes minus four lines per block the prefetcher may have pulled in. The cold split leaves 200k solve well above 10k per manifold, so the next step is still the Morton order plus cache-blocked wavefront from #52.
+

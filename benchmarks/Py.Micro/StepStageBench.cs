@@ -81,46 +81,46 @@ namespace Py.Micro
         public void WarmStartBlocks()
         {
             var start = s->ColorStart;
-            for (int c = 0; c < s->ColorCount; c++) ContactSolver.WarmStartBlocks(s->Blocks, start[c], start[c + 1], s->States, s->Track);
+            for (int c = 0; c < s->ColorCount; c++) ContactSolver.WarmStartBlocks(s->Blocks, s->Impulses, start[c], start[c + 1], s->States, s->Track);
         }
 
         [Benchmark]
         public void SolveBlocks()
         {
             var start = s->ColorStart;
-            for (int c = 0; c < s->ColorCount; c++) ContactSolver.SolveBlocks(s->Blocks, start[c], start[c + 1], s->States, s->Soft, true, s->Track);
+            for (int c = 0; c < s->ColorCount; c++) ContactSolver.SolveBlocks(s->Blocks, s->Impulses, start[c], start[c + 1], s->States, s->Soft, true, s->Track);
         }
 
         [Benchmark]
         public void WarmStartLanes()
         {
             var start = s->ColorStart;
-            for (int c = 0; c < s->ColorCount; c++) ContactSolver.WarmStartLanes(s->Blocks + start[c], 0, s->ColorLanes[c], s->States, s->Track);
+            for (int c = 0; c < s->ColorCount; c++) ContactSolver.WarmStartLanes(s->Blocks + start[c], s->Impulses + start[c], 0, s->ColorLanes[c], s->States, s->Track);
         }
 
         [Benchmark]
         public void SolveLanes()
         {
             var start = s->ColorStart;
-            for (int c = 0; c < s->ColorCount; c++) ContactSolver.SolveLanes(s->Blocks + start[c], 0, s->ColorLanes[c], s->States, s->Soft, true, s->Track);
+            for (int c = 0; c < s->ColorCount; c++) ContactSolver.SolveLanes(s->Blocks + start[c], s->Impulses + start[c], 0, s->ColorLanes[c], s->States, s->Soft, true, s->Track);
         }
 
         [Benchmark(OperationsPerInvoke = 64)]
         public void WarmStartLane()
         {
-            for (int l = 0; l < 64; l++) ContactSolver.WarmStartLane(s->Blocks + (l >> 2), l & 3, s->States, s->Track);
+            for (int l = 0; l < 64; l++) ContactSolver.WarmStartLane(s->Blocks + (l >> 2), s->Impulses + (l >> 2), l & 3, s->States, s->Track);
         }
 
         [Benchmark(OperationsPerInvoke = 64)]
         public void SolveLane()
         {
-            for (int l = 0; l < 64; l++) ContactSolver.SolveLane(s->Blocks + (l >> 2), l & 3, s->States, s->Soft, true, s->Track);
+            for (int l = 0; l < 64; l++) ContactSolver.SolveLane(s->Blocks + (l >> 2), s->Impulses + (l >> 2), l & 3, s->States, s->Soft, true, s->Track);
         }
 
         [Benchmark(OperationsPerInvoke = 64)]
         public void RestitutionLane()
         {
-            for (int l = 0; l < 64; l++) ContactSolver.RestitutionLane(s->Blocks + (l >> 2), l & 3, dyn.RelVel.Ptr + (l >> 2) * 16, s->States, 1f);
+            for (int l = 0; l < 64; l++) ContactSolver.RestitutionLane(s->Blocks + (l >> 2), s->Impulses + (l >> 2), l & 3, dyn.RelVel.Ptr + (l >> 2) * 16, s->States, 1f);
         }
 
         [Benchmark]
