@@ -107,7 +107,6 @@ namespace Py
         public const int GatherCount = 18;
         public const int GatherFill = 19;
         public const int NarrowCopy = 20;
-        public const int MovedBounds = 21;
         public const int SleepTicks = 22;
         public const int SleepUnion = 23;
         public const int SleepMin = 24;
@@ -200,9 +199,6 @@ namespace Py
                     break;
                 case StepPhase.SleepApply:
                     StepKernels.SleepApply(s->Sleep, lo, hi);
-                    break;
-                case StepPhase.MovedBounds:
-                    ws.Moved = StepKernels.MovedBounds(s->Bodies, s->Shapes, s->Bounds, lo, hi);
                     break;
                 case StepPhase.DampMovedBounds:
                     ws.Moved = StepKernels.DampMovedBounds(s->Bodies, s->Motions, s->Shapes, s->Bounds, s->H, lo, hi);

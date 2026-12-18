@@ -85,7 +85,7 @@ namespace Py.Vehicles
             hit.Body = body;
             hit.Distance = distance;
             hit.BodyVelocity = VehicleWorld.PointVelocity(in World, body, point);
-            hit.Surface = World.BodyRef(body).Material;
+            hit.Surface = World.Bodies[body].Material;
             hit.GripLoss = GripLoss(hit.Surface);
             return true;
         }
@@ -215,7 +215,7 @@ namespace Py.Vehicles
         public static V3 PointVelocity(in World world, int body, V3 point)
         {
             if ((uint)body >= (uint)world.BodyCount) return V3.Zero;
-            ref Body b = ref world.BodyRef(body);
+            ref Body b = ref world.Bodies[body];
             if (!b.IsAlive || !b.IsDynamic) return V3.Zero;
             ref Motion m = ref world.MotionRef(body);
             Q inertia = b.Pose.rot * m.CenterOfMass.rot;
@@ -228,7 +228,7 @@ namespace Py.Vehicles
             for (int v = start; v < end; v++)
             {
                 int id = bodies[v];
-                chassis[v].LoadFrom(world.BodyRef(id).Pose, world.MotionRef(id));
+                chassis[v].LoadFrom(world.Bodies[id].Pose, world.MotionRef(id));
             }
         }
 
@@ -477,7 +477,7 @@ namespace Py.Vehicles
         static bool Reacts(in World world, in WheelContact contact)
         {
             if (contact.Grounded == 0 || (uint)contact.Body >= (uint)world.BodyCount) return false;
-            ref readonly Body b = ref world.BodyRef(contact.Body);
+            ref readonly Body b = ref world.Bodies[contact.Body];
             return b.IsAlive && b.IsDynamic && (b.Flags & BodyFlags.Kinematic) == 0 && !(world.MotionRef(contact.Body).InvMass <= 0f);
         }
 
@@ -487,7 +487,7 @@ namespace Py.Vehicles
             {
                 ref readonly WheelContact contact = ref contacts[i];
                 if (!Reacts(in world, in contact)) continue;
-                ref Body b = ref world.BodyRef(contact.Body);
+                ref Body b = ref world.Bodies[contact.Body];
                 ref Motion m = ref world.MotionRef(contact.Body);
                 V3 impulse = -(contact.SuspensionImpulse + contact.FrictionImpulse);
                 if (impulse.x == 0f && impulse.y == 0f && impulse.z == 0f) continue;

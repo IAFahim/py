@@ -90,7 +90,7 @@ namespace Py
 #else
             v.Fields = null;
 #endif
-            bool layered = DynamicTree.LayersReady;
+            bool layered = LayeredRaysReady;
             int end = start + count;
             for (int b0 = start; b0 < end; b0 += RayBlock)
             {
