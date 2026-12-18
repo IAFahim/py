@@ -75,7 +75,7 @@ namespace Py.Micro
         }
 
         [Benchmark]
-        public int Prepare() => StepKernels.Prepare(s->Prepare, 0, infoCount);
+        public int Prepare() => StepKernels.Prepare(s->Prepare, 0, infoCount, out _);
 
         [Benchmark]
         public void WarmStartBlocks()
