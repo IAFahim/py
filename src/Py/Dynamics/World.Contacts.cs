@@ -104,6 +104,7 @@ namespace Py
         void PrepareContacts()
         {
             ColorContacts();
+            Lap(8);
             var s = dyn.Shared;
             s->Prepare = new PrepareJob
             {
@@ -183,66 +184,42 @@ namespace Py
 
         void StoreWarm()
         {
-            dyn.WarmNext.Clear();
-            var blocks = dyn.Blocks.Ptr;
-            var slots = dyn.Slots.Ptr;
-            int mc = dyn.Manifolds.Length;
-            dyn.WarmNext.Reserve(dyn.PointCount);
-            for (int i = 0; i < mc; i++)
+            var s = dyn.Shared;
+            dyn.WarmNext.Resize(dyn.PointCount);
+            s->Warm = new WarmJob
             {
-                ref var m = ref dyn.Manifolds.Ptr[i];
-                int slot = slots[i];
-                var c = blocks + (slot >> 2);
-                int l = slot & 3;
-                var n = new V3(c->Nx[l], c->Ny[l], c->Nz[l]);
-                var t1 = new V3(c->T1x[l], c->T1y[l], c->T1z[l]);
-                var t2 = M.Cross(n, t1);
-                for (int q = 0; q < m.Count; q++)
-                {
-                    int s = q * 4 + l;
-                    dyn.WarmNext.Add(new WarmContact
-                    {
-                        BodyA = m.BodyA,
-                        BodyB = m.BodyB,
-                        KeyA = m.KeyA,
-                        KeyB = m.KeyB,
-                        Feature = Contacts.Get(m, q).Feature,
-                        Normal = c->Nimp[s],
-                        Friction = t1 * c->T1imp[s] + t2 * c->T2imp[s]
-                    });
-                }
-            }
+                Infos = dyn.PairInfos.Ptr,
+                Manifolds = dyn.Manifolds.Ptr,
+                Slots = dyn.Slots.Ptr,
+                Blocks = dyn.Blocks.Ptr,
+                Next = dyn.WarmNext.Ptr,
+                Old = WarmContacts.Ptr,
+                Bodies = Bodies.Ptr,
+                BodyCount = Bodies.Length,
+                NextCount = dyn.PointCount
+            };
+            s->Count = dyn.PairInfos.Length;
+            StepPool.Phase(s, StepPhase.StoreWarm);
             if (dyn.Sleeping > 0) KeepSleepingWarm();
             (WarmContacts, dyn.WarmNext) = (dyn.WarmNext, WarmContacts);
         }
 
         void KeepSleepingWarm()
         {
-            var bodies = Bodies.Ptr;
-            var old = WarmContacts.Ptr;
-            int oc = WarmContacts.Length;
-            var cur = dyn.WarmNext.Ptr;
-            int cc = dyn.WarmNext.Length;
-            dyn.WarmMerge.Clear();
-            dyn.WarmMerge.Reserve(oc + cc);
-            int o = 0, c = 0;
-            while (o < oc || c < cc)
-            {
-                if (c < cc && (o >= oc || PairLess(cur[c].BodyA, cur[c].BodyB, old[o].BodyA, old[o].BodyB) || (cur[c].BodyA == old[o].BodyA && cur[c].BodyB == old[o].BodyB)))
-                {
-                    int a = cur[c].BodyA, b = cur[c].BodyB;
-                    while (c < cc && cur[c].BodyA == a && cur[c].BodyB == b) dyn.WarmMerge.Add(cur[c++]);
-                    while (o < oc && old[o].BodyA == a && old[o].BodyB == b) o++;
-                    continue;
-                }
-                bool keep = (uint)old[o].BodyA < (uint)Bodies.Length && (uint)old[o].BodyB < (uint)Bodies.Length && ((bodies[old[o].BodyA].Flags | bodies[old[o].BodyB].Flags) & BodyFlags.Sleeping) != 0;
-                if (keep) dyn.WarmMerge.Add(old[o]);
-                o++;
-            }
+            var s = dyn.Shared;
+            s->Count = WarmContacts.Length;
+            StepPool.Phase(s, StepPhase.KeepWarm);
+            dyn.WarmKept.Clear();
+            for (int k = 0; k < s->Workers; k++) dyn.WarmKept.AddRange(s->Scratch[k].Kept.Ptr, s->Scratch[k].Kept.Length);
+            if (dyn.WarmKept.Length == 0) return;
+            dyn.WarmMerge.Resize(dyn.WarmNext.Length + dyn.WarmKept.Length);
+            s->Warm.Kept = dyn.WarmKept.Ptr;
+            s->Warm.KeptCount = dyn.WarmKept.Length;
+            s->Warm.Merged = dyn.WarmMerge.Ptr;
+            s->Count = dyn.WarmNext.Length;
+            StepPool.Phase(s, StepPhase.MergeWarm);
             (dyn.WarmNext, dyn.WarmMerge) = (dyn.WarmMerge, dyn.WarmNext);
         }
-
-        static bool PairLess(int a0, int b0, int a1, int b1) => a0 < a1 || (a0 == a1 && b0 < b1);
 
         readonly float ManifoldImpulse(int manifold)
         {

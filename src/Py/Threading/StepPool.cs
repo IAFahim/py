@@ -42,24 +42,33 @@ namespace Py
         }
     }
 
-    [StructLayout(LayoutKind.Sequential, Size = 128)]
+    [StructLayout(LayoutKind.Sequential, Size = 192)]
     public struct WorkerScratch : IDisposable
     {
         public Buf<ulong> Keys;
+        public Buf<ulong> KeyScratch;
         public Buf<int> Candidates;
         public Buf<Manifold> Manifolds;
         public Buf<PairInfo> Infos;
         public Buf<V3> Scratch;
+        public Buf<WarmContact> Kept;
+        public V3 Grow;
         public int Points;
+        public int Count;
+        public int ManifoldCount;
+        public int InfoCount;
+        public int Sleeping;
         public bool Wake;
 
         public void Dispose()
         {
             Keys.Dispose();
+            KeyScratch.Dispose();
             Candidates.Dispose();
             Manifolds.Dispose();
             Infos.Dispose();
             Scratch.Dispose();
+            Kept.Dispose();
         }
     }
 
@@ -78,6 +87,14 @@ namespace Py
         public const int WriteBack = 10;
         public const int Capture = 11;
         public const int Digest = 12;
+        public const int StoreWarm = 13;
+        public const int KeepWarm = 14;
+        public const int MergeWarm = 15;
+        public const int Sweep = 16;
+        public const int MergeKeys = 17;
+        public const int GatherCount = 18;
+        public const int GatherFill = 19;
+        public const int NarrowCopy = 20;
     }
 
     public unsafe struct StepShared
@@ -92,8 +109,14 @@ namespace Py
         public Aabb* Bounds;
         public Motion* Motions;
         public PairJob Pairs;
+        public SweepJob Sweep;
+        public GatherJob Gather;
+        public ulong* KeysOut;
+        public Manifold* ManifoldsOut;
+        public PairInfo* InfosOut;
         public NarrowJob Narrow;
         public PrepareJob Prepare;
+        public WarmJob Warm;
         public SolverBody* SolverBodies;
         public BodyState* States;
         public V3 Gravity;
@@ -119,16 +142,68 @@ namespace Py
                 case StepPhase.Bounds:
                     Broadphase.DynamicBounds(s->Bodies, s->Shapes, s->Bounds, lo, hi);
                     break;
+                case StepPhase.Sweep:
+                    ws.Grow = s->Sweep.Grow;
+                    ws.Sleeping = StepKernels.Sweep(s->Sweep, lo, hi, ref ws.Grow);
+                    break;
                 case StepPhase.Pairs:
+                    ws.Keys.Clear();
                     ws.Wake = StepKernels.Pairs(s->Pairs, lo, hi, ref ws.Keys, ref ws.Candidates);
+                    StepKernels.SortKeys(ref ws.Keys, ref ws.KeyScratch);
+                    break;
+                case StepPhase.MergeKeys:
+                    {
+                        ulong klo = (ulong)lo << 32, khi = id == w - 1 ? ulong.MaxValue : (ulong)hi << 32;
+                        long at = 0;
+                        for (int k = 0; k < w; k++) at += StepKernels.LowerBound(s->Scratch[k].Keys.Ptr, s->Scratch[k].Keys.Length, klo);
+                        StepKernels.MergeKeys(s->Scratch, w, klo, khi, id == w - 1, s->KeysOut + at);
+                    }
+                    break;
+                case StepPhase.GatherCount:
+                    ws.Count = StepKernels.GatherCount(s->Gather, lo, hi);
+                    break;
+                case StepPhase.GatherFill:
+                    {
+                        int at = 1;
+                        for (int k = 0; k < id; k++) at += s->Scratch[k].Count;
+                        StepKernels.GatherFill(s->Gather, lo, hi, at);
+                    }
+                    break;
+                case StepPhase.NarrowCopy:
+                    if (id > 0)
+                    {
+                        int mAt = 0, iAt = 0;
+                        for (int k = 0; k < id; k++)
+                        {
+                            mAt += s->Scratch[k].ManifoldCount;
+                            iAt += s->Scratch[k].InfoCount;
+                        }
+                        StepKernels.CopyNarrow(ws.Manifolds.Ptr, ws.Manifolds.Length, ws.Infos.Ptr, ws.Infos.Length, s->ManifoldsOut + mAt, s->InfosOut + iAt, mAt);
+                    }
                     break;
                 case StepPhase.Narrow:
                     ws.Manifolds.Clear();
                     ws.Infos.Clear();
                     StepKernels.Narrow(s->Narrow, lo, hi, ref ws.Manifolds, ref ws.Infos, ref ws.Scratch);
+                    ws.ManifoldCount = ws.Manifolds.Length;
+                    ws.InfoCount = ws.Infos.Length;
                     break;
                 case StepPhase.Prepare:
                     ws.Points = StepKernels.Prepare(s->Prepare, lo, hi);
+                    break;
+                case StepPhase.StoreWarm:
+                    {
+                        int at = 0;
+                        for (int k = 0; k < id; k++) at += s->Scratch[k].Points;
+                        StepKernels.StoreWarm(s->Warm, lo, hi, s->Warm.Next + at);
+                    }
+                    break;
+                case StepPhase.KeepWarm:
+                    ws.Kept.Clear();
+                    StepKernels.KeepSleepingWarm(s->Warm, lo, hi, ref ws.Kept);
+                    break;
+                case StepPhase.MergeWarm:
+                    StepKernels.MergeWarm(s->Warm, lo, hi, id == 0, id == w - 1);
                     break;
                 case StepPhase.Gravity:
                     StepKernels.Gravity(s->SolverBodies, s->States, s->Gravity, s->H, 1 + lo, 1 + hi);

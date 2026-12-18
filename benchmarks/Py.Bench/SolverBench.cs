@@ -21,7 +21,7 @@ namespace Py.Bench
                 else sizes++;
             }
             Console.WriteLine($"solver: boxes falling onto a ground box and settling, 60 Hz, {ticks} ticks, {workers} worker(s), sleeping {(sleep ? "on" : "off")}");
-            Console.WriteLine($"{"bodies",8} {"falling ms",11} {"settled ms",11} {"median ms",10} {"max ms",8} {"pairs",8} {"points",8} {"alloc B",8} {"max speed",10} {"awake",7}");
+            Console.WriteLine($"{"bodies",8} {"falling ms",11} {"settled ms",11} {"median ms",10} {"max ms",8} {"pairs",8} {"points",8} {"alloc B",8} {"max speed",10} {"awake",7} {"digest",18}");
             for (int a = 1; a < args.Length || a == 1; a++)
             {
                 if (a < args.Length && (args[a] == "nosleep" || args[a].StartsWith("w=", StringComparison.Ordinal))) continue;
@@ -70,6 +70,7 @@ namespace Py.Bench
             int maxPoints = 0;
             for (int t = 0; t < ticks; t++)
             {
+                if (t == ticks - 60) w.ClearLaps();
                 long a0 = GC.GetAllocatedBytesForCurrentThread();
                 long t0 = Stopwatch.GetTimestamp();
                 w.Step(workers);
@@ -105,9 +106,24 @@ namespace Py.Bench
             double settled = Mean(times, ticks - 60, ticks);
             var sorted = (double[])times.Clone();
             Array.Sort(sorted);
-            Console.WriteLine($"{count,8} {falling,11:F2} {settled,11:F2} {sorted[ticks / 2],10:F2} {sorted[ticks - 1],8:F2} {w.ManifoldCount,8} {w.ContactPointCount,8} {alloc,8} {maxSpeed,10:F3} {w.AwakeCount,7}");
+            Console.WriteLine($"{count,8} {falling,11:F2} {settled,11:F2} {sorted[ticks / 2],10:F2} {sorted[ticks - 1],8:F2} {w.ManifoldCount,8} {w.ContactPointCount,8} {alloc,8} {maxSpeed,10:F3} {w.AwakeCount,7} {w.Digest(),18:X16}");
+            Laps(ref w, 60);
             w.Dispose();
             return failures;
+        }
+
+        static readonly string[] LapNames = { "external", "bounds+refit", "sweep", "pairs", "pairs merge+sort", "gather", "narrow", "narrow concat", "colour", "prepare", "solve", "integrate", "restitution", "store warm", "writeback", "events", "refit", "islands" };
+
+        static void Laps(ref World w, int steps)
+        {
+            long total = 0;
+            for (int i = 0; i < World.Laps; i++) total += w.LapTicks(i);
+            if (total == 0) return;
+            for (int i = 0; i < World.Laps; i++)
+            {
+                double ms = w.LapTicks(i) * 1e3 / Stopwatch.Frequency / steps;
+                Console.WriteLine($"    {LapNames[i],-22} {ms,8:F2} ms {100.0 * w.LapTicks(i) / total,6:F1} %");
+            }
         }
 
         static double Mean(double[] v, int from, int to)

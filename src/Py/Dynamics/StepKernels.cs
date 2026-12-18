@@ -48,6 +48,43 @@ namespace Py
         public int WarmCount;
     }
 
+    public unsafe struct SweepJob
+    {
+        public Body* Bodies;
+        public Motion* Motions;
+        public Aabb* Bounds;
+        public Aabb* Swept;
+        public V3 Gravity;
+        public V3 Grow;
+        public float Dt;
+        public float Half;
+    }
+
+    public unsafe struct GatherJob
+    {
+        public Body* Bodies;
+        public Motion* Motions;
+        public SolverBody* SolverBodies;
+        public BodyState* States;
+        public int* Map;
+    }
+
+    public unsafe struct WarmJob
+    {
+        public PairInfo* Infos;
+        public Manifold* Manifolds;
+        public int* Slots;
+        public ContactBlock* Blocks;
+        public WarmContact* Next;
+        public WarmContact* Old;
+        public WarmContact* Kept;
+        public WarmContact* Merged;
+        public Body* Bodies;
+        public int BodyCount;
+        public int NextCount;
+        public int KeptCount;
+    }
+
     public static unsafe class StepKernels
     {
         struct Candidates : IBodyCollector
@@ -58,6 +95,213 @@ namespace Py
             {
                 Ids.Add(body);
                 return true;
+            }
+        }
+
+        public static int Sweep(in SweepJob job, int start, int end, ref V3 grow)
+        {
+            var bodies = job.Bodies;
+            int sleeping = 0;
+            for (int i = start; i < end; i++)
+            {
+                ref var b = ref bodies[i];
+                if (!b.IsAlive) continue;
+                if (!b.IsDynamic || (b.Flags & BodyFlags.Sleeping) != 0)
+                {
+                    if (b.IsDynamic) sleeping++;
+                    job.Swept[i] = job.Bounds[i];
+                    continue;
+                }
+                SweepBody(job, i, ref grow);
+            }
+            return sleeping;
+        }
+
+        public static void SweepBody(in SweepJob job, int i, ref V3 grow)
+        {
+            ref var b = ref job.Bodies[i];
+            ref var m = ref job.Motions[i];
+            float dt = job.Dt;
+            var bb = job.Bounds[i];
+            var lin = (b.Mode & Modes.Frozen) != 0 || (b.Flags & BodyFlags.Kinematic) != 0 ? m.Linear * dt : (m.Linear + ((b.Mode & Modes.NoGravity) == 0 ? job.Gravity * (m.GravityFactor * dt) : default)) * dt;
+            float ang = (b.Mode & Modes.Frozen) != 0 ? 0f : M.Length(m.Angular) * dt * m.AngularExpansion;
+            var e = new Aabb(M.Min(bb.min, bb.min + lin), M.Max(bb.max, bb.max + lin)).Expanded(ang + job.Half);
+            job.Swept[i] = e;
+            grow = M.Max(grow, M.Max(bb.min - e.min, e.max - bb.max));
+        }
+
+        internal static int LowerBound(ulong* keys, int count, ulong key)
+        {
+            int lo = 0, hi = count;
+            while (lo < hi)
+            {
+                int mid = (lo + hi) >> 1;
+                if (keys[mid] < key) lo = mid + 1;
+                else hi = mid;
+            }
+            return lo;
+        }
+
+        [SkipLocalsInit]
+        internal static void MergeKeys(WorkerScratch* lists, int count, ulong lo, ulong hi, bool last, ulong* dst)
+        {
+            int* at = stackalloc int[count];
+            int* end = stackalloc int[count];
+            for (int k = 0; k < count; k++)
+            {
+                at[k] = LowerBound(lists[k].Keys.Ptr, lists[k].Keys.Length, lo);
+                end[k] = last ? lists[k].Keys.Length : LowerBound(lists[k].Keys.Ptr, lists[k].Keys.Length, hi);
+            }
+            while (true)
+            {
+                int best = -1;
+                ulong v = 0;
+                for (int k = 0; k < count; k++)
+                {
+                    if (at[k] >= end[k]) continue;
+                    ulong x = lists[k].Keys.Ptr[at[k]];
+                    if (best < 0 || x < v)
+                    {
+                        best = k;
+                        v = x;
+                    }
+                }
+                if (best < 0) return;
+                *dst++ = v;
+                at[best]++;
+            }
+        }
+
+        internal static int MergeUnique(ulong* a, int na, ulong* b, int nb, ulong* dst)
+        {
+            int i = 0, j = 0, n = 0;
+            while (i < na || j < nb)
+            {
+                ulong v = j >= nb || (i < na && a[i] <= b[j]) ? a[i++] : b[j++];
+                if (n == 0 || dst[n - 1] != v) dst[n++] = v;
+            }
+            return n;
+        }
+
+        internal static void SortKeys(ref Buf<ulong> keys, ref Buf<ulong> scratch)
+        {
+            int n = keys.Length;
+            if (n < 2) return;
+            if (n <= 32)
+            {
+                var k = keys.Ptr;
+                for (int i = 1; i < n; i++)
+                {
+                    ulong v = k[i];
+                    int j = i - 1;
+                    while (j >= 0 && k[j] > v)
+                    {
+                        k[j + 1] = k[j];
+                        j--;
+                    }
+                    k[j + 1] = v;
+                }
+                return;
+            }
+            scratch.Reserve(n);
+            scratch.Length = n;
+            var src = keys.Ptr;
+            var dst = scratch.Ptr;
+            int* count = stackalloc int[2048];
+            ulong all = 0, any = ~0ul;
+            for (int i = 0; i < n; i++)
+            {
+                all |= src[i];
+                any &= src[i];
+            }
+            ulong varying = all ^ any;
+            bool swapped = false;
+            for (int shift = 0; shift < 64; shift += 11)
+            {
+                if (((varying >> shift) & 2047ul) == 0) continue;
+                for (int d = 0; d < 2048; d++) count[d] = 0;
+                for (int i = 0; i < n; i++) count[(int)((src[i] >> shift) & 2047ul)]++;
+                int sum = 0;
+                for (int d = 0; d < 2048; d++)
+                {
+                    int c = count[d];
+                    count[d] = sum;
+                    sum += c;
+                }
+                for (int i = 0; i < n; i++)
+                {
+                    ulong v = src[i];
+                    dst[count[(int)((v >> shift) & 2047ul)]++] = v;
+                }
+                var t = src;
+                src = dst;
+                dst = t;
+                swapped = !swapped;
+            }
+            if (swapped) (keys, scratch) = (scratch, keys);
+        }
+
+        public static int GatherCount(in GatherJob job, int start, int end)
+        {
+            var bodies = job.Bodies;
+            int c = 0;
+            for (int i = start; i < end; i++)
+                if ((bodies[i].Flags & (BodyFlags.Alive | BodyFlags.Dynamic | BodyFlags.Sleeping)) == (BodyFlags.Alive | BodyFlags.Dynamic)) c++;
+            return c;
+        }
+
+        public static void GatherFill(in GatherJob job, int start, int end, int at)
+        {
+            var bodies = job.Bodies;
+            var motions = job.Motions;
+            var map = job.Map;
+            for (int i = start; i < end; i++)
+            {
+                ref var b = ref bodies[i];
+                map[i] = 0;
+                if ((b.Flags & (BodyFlags.Alive | BodyFlags.Dynamic | BodyFlags.Sleeping)) != (BodyFlags.Alive | BodyFlags.Dynamic)) continue;
+                ref var m = ref motions[i];
+                bool kin = (b.Flags & BodyFlags.Kinematic) != 0;
+                bool frozen = (b.Mode & Modes.Frozen) != 0;
+                var inertia = b.Pose.rot * m.CenterOfMass.rot;
+                var sb = new SolverBody
+                {
+                    Com = b.Pose.Apply(m.CenterOfMass.pos),
+                    Rot = b.Pose.rot,
+                    Rot0 = b.Pose.rot,
+                    InertiaRot = m.CenterOfMass.rot,
+                    Body = i,
+                    Moves = (byte)(frozen || (kin && (b.Flags & BodyFlags.Character) != 0) ? 0 : 1)
+                };
+                var state = default(BodyState);
+                if (!frozen)
+                {
+                    state.V = m.Linear;
+                    state.W = inertia * m.Angular;
+                }
+                if (!kin && !frozen)
+                {
+                    if ((b.Mode & Modes.NoGravity) == 0) sb.Gravity = m.GravityFactor;
+                    sb.InvMass = m.InvMass;
+                    sb.InvLocal = m.InvInertia;
+                    sb.InvI = Mat.WorldInverseInertia(inertia, m.InvInertia);
+                }
+                state.InvMass = sb.InvMass;
+                job.SolverBodies[at] = sb;
+                job.States[at] = state;
+                map[i] = at;
+                at++;
+            }
+        }
+
+        public static void CopyNarrow(Manifold* manifolds, int manifoldCount, PairInfo* infos, int infoCount, Manifold* manifoldsOut, PairInfo* infosOut, int offset)
+        {
+            Buffer.MemoryCopy(manifolds, manifoldsOut, (long)manifoldCount * sizeof(Manifold), (long)manifoldCount * sizeof(Manifold));
+            for (int i = 0; i < infoCount; i++)
+            {
+                var info = infos[i];
+                info.FirstConstraint += offset;
+                infosOut[i] = info;
             }
         }
 
@@ -362,6 +606,95 @@ namespace Py
         {
             float k = A.InvMass + B.InvMass + M.Dot(angA, A.InvI * angA) + M.Dot(angB, B.InvI * angB);
             return k > 0f ? 1f / k : 0f;
+        }
+
+        [SkipLocalsInit]
+        public static void StoreWarm(in WarmJob job, int start, int end, WarmContact* dst)
+        {
+            var blocks = job.Blocks;
+            var slots = job.Slots;
+            for (int p = start; p < end; p++)
+            {
+                ref var info = ref job.Infos[p];
+                for (int k = 0; k < info.ConstraintCount; k++)
+                {
+                    int i = info.FirstConstraint + k;
+                    ref var m = ref job.Manifolds[i];
+                    int slot = slots[i];
+                    var c = blocks + (slot >> 2);
+                    int l = slot & 3;
+                    var n = new V3(c->Nx[l], c->Ny[l], c->Nz[l]);
+                    var t1 = new V3(c->T1x[l], c->T1y[l], c->T1z[l]);
+                    var t2 = M.Cross(n, t1);
+                    for (int q = 0; q < m.Count; q++)
+                    {
+                        int s = q * 4 + l;
+                        *dst++ = new WarmContact
+                        {
+                            BodyA = m.BodyA,
+                            BodyB = m.BodyB,
+                            KeyA = m.KeyA,
+                            KeyB = m.KeyB,
+                            Feature = Contacts.Get(m, q).Feature,
+                            Normal = c->Nimp[s],
+                            Friction = t1 * c->T1imp[s] + t2 * c->T2imp[s]
+                        };
+                    }
+                }
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static bool PairBefore(in WarmContact x, int a, int b) => x.BodyA < a || (x.BodyA == a && x.BodyB < b);
+
+        static int LowerBound(WarmContact* w, int count, int a, int b)
+        {
+            int lo = 0, hi = count;
+            while (lo < hi)
+            {
+                int mid = (lo + hi) >> 1;
+                if (PairBefore(w[mid], a, b)) lo = mid + 1;
+                else hi = mid;
+            }
+            return lo;
+        }
+
+        public static void KeepSleepingWarm(in WarmJob job, int start, int end, ref Buf<WarmContact> kept)
+        {
+            var old = job.Old;
+            var bodies = job.Bodies;
+            int n = job.BodyCount;
+            int lastA = -1, lastB = -1;
+            bool lastIn = false;
+            for (int o = start; o < end; o++)
+            {
+                ref var e = ref old[o];
+                if ((uint)e.BodyA >= (uint)n || (uint)e.BodyB >= (uint)n) continue;
+                if (((bodies[e.BodyA].Flags | bodies[e.BodyB].Flags) & BodyFlags.Sleeping) == 0) continue;
+                if (e.BodyA != lastA || e.BodyB != lastB)
+                {
+                    lastA = e.BodyA;
+                    lastB = e.BodyB;
+                    int at = LowerBound(job.Next, job.NextCount, lastA, lastB);
+                    lastIn = at < job.NextCount && job.Next[at].BodyA == lastA && job.Next[at].BodyB == lastB;
+                }
+                if (!lastIn) kept.Add(e);
+            }
+        }
+
+        public static void MergeWarm(in WarmJob job, int start, int end, bool first, bool last)
+        {
+            var cur = job.Next;
+            var kept = job.Kept;
+            int k0 = first ? 0 : start < job.NextCount ? LowerBound(kept, job.KeptCount, cur[start].BodyA, cur[start].BodyB) : job.KeptCount;
+            int k1 = last ? job.KeptCount : end < job.NextCount ? LowerBound(kept, job.KeptCount, cur[end].BodyA, cur[end].BodyB) : job.KeptCount;
+            var dst = job.Merged + start + k0;
+            int c = start, k = k0;
+            while (c < end || k < k1)
+            {
+                if (k >= k1 || (c < end && PairBefore(cur[c], kept[k].BodyA, kept[k].BodyB))) *dst++ = cur[c++];
+                else *dst++ = kept[k++];
+            }
         }
 
         public static void Gravity(SolverBody* sb, BodyState* st, V3 gravity, float h, int start, int end)

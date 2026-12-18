@@ -23,27 +23,34 @@ namespace Py
             dyn.Swept.Resize(n);
             var sw = dyn.Swept.Ptr;
             var grow = default(V3);
-            float half = CollisionTolerance * 0.5f;
             bool sleep = Solver.SleepEnabled;
-            if (sleep) grow = new V3(half) + M.Abs(Gravity) * (dt * dt);
-            int sleeping = 0;
-            for (int i = 0; i < n; i++)
+            if (sleep) grow = new V3(CollisionTolerance * 0.5f) + M.Abs(Gravity) * (dt * dt);
+            var s = dyn.Shared;
+            var ws = s->Scratch;
+            s->Sweep = new SweepJob
             {
-                ref var b = ref bodies[i];
-                if (!b.IsAlive) continue;
-                if (!b.IsDynamic || (b.Flags & BodyFlags.Sleeping) != 0)
-                {
-                    if (b.IsDynamic) sleeping++;
-                    sw[i] = Bounds.Ptr[i];
-                    continue;
-                }
-                Sweep(i, dt, half, sw, ref grow);
+                Bodies = bodies,
+                Motions = motions,
+                Bounds = Bounds.Ptr,
+                Swept = sw,
+                Gravity = Gravity,
+                Grow = grow,
+                Dt = dt,
+                Half = CollisionTolerance * 0.5f
+            };
+            s->Count = n;
+            StepPool.Phase(s, StepPhase.Sweep);
+            int sleeping = 0;
+            for (int k = 0; k < s->Workers; k++)
+            {
+                grow = M.Max(grow, ws[k].Grow);
+                sleeping += ws[k].Sleeping;
             }
             dyn.Sleeping = sleeping;
+            Lap(2);
             dyn.Woken.Clear();
             dyn.WakeMarks.Resize(n);
             dyn.AnyWake = false;
-            var s = dyn.Shared;
             s->Pairs = new PairJob
             {
                 Bodies = bodies,
@@ -58,44 +65,37 @@ namespace Py
                 Count = n,
                 Sleep = sleep
             };
-            s->Count = n;
-            var ws = s->Scratch;
-            (dyn.PairKeys, ws[0].Keys) = (ws[0].Keys, dyn.PairKeys);
-            for (int k = 0; k < s->Workers; k++) ws[k].Keys.Clear();
             StepPool.Phase(s, StepPhase.Pairs);
-            (dyn.PairKeys, ws[0].Keys) = (ws[0].Keys, dyn.PairKeys);
+            Lap(3);
+            int total = 0;
             for (int k = 0; k < s->Workers; k++)
             {
                 if (ws[k].Wake) dyn.AnyWake = true;
-                if (k > 0) dyn.PairKeys.AddRange(ws[k].Keys.Ptr, ws[k].Keys.Length);
+                total += ws[k].Keys.Length;
             }
+            dyn.PairKeys.Reserve(total);
+            dyn.PairKeys.Length = total;
+            s->KeysOut = dyn.PairKeys.Ptr;
+            StepPool.Phase(s, StepPhase.MergeKeys);
             if (sleep) WakeJointPartners();
             if (dyn.AnyWake)
             {
                 WakeMarked();
-                for (int k = 0; k < dyn.Woken.Length; k++) Sweep(dyn.Woken.Ptr[k], dt, half, sw, ref grow);
+                for (int k = 0; k < dyn.Woken.Length; k++) StepKernels.SweepBody(s->Sweep, dyn.Woken.Ptr[k], ref grow);
                 s->Pairs.Grow = grow;
+                dyn.WokenKeys.Clear();
                 for (int k = 0; k < dyn.Woken.Length; k++)
                 {
                     int i = dyn.Woken.Ptr[k];
                     if ((bodies[i].Mode & Modes.NoCollide) != 0) continue;
-                    StepKernels.PairsFor(s->Pairs, i, false, false, ref dyn.PairKeys, ref dyn.Candidates);
+                    StepKernels.PairsFor(s->Pairs, i, false, false, ref dyn.WokenKeys, ref dyn.Candidates);
                 }
+                StepKernels.SortKeys(ref dyn.WokenKeys, ref dyn.PairScratch);
+                dyn.PairScratch.Reserve(dyn.PairKeys.Length + dyn.WokenKeys.Length);
+                dyn.PairScratch.Length = StepKernels.MergeUnique(dyn.PairKeys.Ptr, dyn.PairKeys.Length, dyn.WokenKeys.Ptr, dyn.WokenKeys.Length, dyn.PairScratch.Ptr);
+                (dyn.PairKeys, dyn.PairScratch) = (dyn.PairScratch, dyn.PairKeys);
             }
-            SortKeys(ref dyn.PairKeys, ref dyn.PairScratch);
-            if (dyn.Woken.Length > 0) Unique(ref dyn.PairKeys);
-        }
-
-        void Sweep(int i, float dt, float half, Aabb* sw, ref V3 grow)
-        {
-            ref var b = ref Bodies.Ptr[i];
-            ref var m = ref Motions.Ptr[i];
-            var bb = Bounds.Ptr[i];
-            var lin = (b.Mode & Modes.Frozen) != 0 || (b.Flags & BodyFlags.Kinematic) != 0 ? m.Linear * dt : (m.Linear + ((b.Mode & Modes.NoGravity) == 0 ? Gravity * (m.GravityFactor * dt) : default)) * dt;
-            float ang = (b.Mode & Modes.Frozen) != 0 ? 0f : M.Length(m.Angular) * dt * m.AngularExpansion;
-            var e = new Aabb(M.Min(bb.min, bb.min + lin), M.Max(bb.max, bb.max + lin)).Expanded(ang + half);
-            sw[i] = e;
-            grow = M.Max(grow, M.Max(bb.min - e.min, e.max - bb.max));
+            Lap(4);
         }
 
         void WakeJointPartners()
@@ -112,75 +112,6 @@ namespace Py
                 int awake = sa ? j.BodyB : j.BodyA;
                 if (!bodies[awake].IsAlive || !bodies[awake].IsDynamic) continue;
                 MarkWake(sa ? j.BodyA : j.BodyB);
-            }
-        }
-
-        static void Unique(ref Buf<ulong> keys)
-        {
-            int w = 0;
-            var k = keys.Ptr;
-            for (int i = 0; i < keys.Length; i++)
-                if (w == 0 || k[w - 1] != k[i]) k[w++] = k[i];
-            keys.Length = w;
-        }
-
-        static void SortKeys(ref Buf<ulong> keys, ref Buf<ulong> scratch)
-        {
-            int n = keys.Length;
-            if (n < 2) return;
-            if (n <= 32)
-            {
-                var k = keys.Ptr;
-                for (int i = 1; i < n; i++)
-                {
-                    ulong v = k[i];
-                    int j = i - 1;
-                    while (j >= 0 && k[j] > v)
-                    {
-                        k[j + 1] = k[j];
-                        j--;
-                    }
-                    k[j + 1] = v;
-                }
-                return;
-            }
-            scratch.Resize(n);
-            var src = keys.Ptr;
-            var dst = scratch.Ptr;
-            int* count = stackalloc int[2048];
-            ulong all = 0, any = ~0ul;
-            for (int i = 0; i < n; i++)
-            {
-                all |= src[i];
-                any &= src[i];
-            }
-            ulong varying = all ^ any;
-            bool swapped = false;
-            for (int shift = 0; shift < 64; shift += 11)
-            {
-                if (((varying >> shift) & 2047ul) == 0) continue;
-                for (int d = 0; d < 2048; d++) count[d] = 0;
-                for (int i = 0; i < n; i++) count[(int)((src[i] >> shift) & 2047ul)]++;
-                int sum = 0;
-                for (int d = 0; d < 2048; d++)
-                {
-                    int c = count[d];
-                    count[d] = sum;
-                    sum += c;
-                }
-                for (int i = 0; i < n; i++)
-                {
-                    ulong v = src[i];
-                    dst[count[(int)((v >> shift) & 2047ul)]++] = v;
-                }
-                var t = src;
-                src = dst;
-                dst = t;
-                swapped = !swapped;
-            }
-            if (swapped)
-            {
-                for (int i = 0; i < n; i++) keys.Ptr[i] = scratch.Ptr[i];
             }
         }
 
@@ -205,17 +136,26 @@ namespace Py
             (dyn.Manifolds, ws[0].Manifolds) = (ws[0].Manifolds, dyn.Manifolds);
             (dyn.PairInfos, ws[0].Infos) = (ws[0].Infos, dyn.PairInfos);
             StepPool.Phase(s, StepPhase.Narrow);
+            Lap(6);
             (dyn.Manifolds, ws[0].Manifolds) = (ws[0].Manifolds, dyn.Manifolds);
             (dyn.PairInfos, ws[0].Infos) = (ws[0].Infos, dyn.PairInfos);
-            for (int k = 1; k < s->Workers; k++)
+            if (s->Workers > 1)
             {
-                int bas = dyn.Manifolds.Length;
-                int first = dyn.PairInfos.Length;
-                dyn.Manifolds.AddRange(ws[k].Manifolds.Ptr, ws[k].Manifolds.Length);
-                dyn.PairInfos.AddRange(ws[k].Infos.Ptr, ws[k].Infos.Length);
-                if (bas == 0) continue;
-                for (int i = first; i < dyn.PairInfos.Length; i++) dyn.PairInfos.Ptr[i].FirstConstraint += bas;
+                int mc = 0, ic = 0;
+                for (int k = 0; k < s->Workers; k++)
+                {
+                    mc += ws[k].ManifoldCount;
+                    ic += ws[k].InfoCount;
+                }
+                dyn.Manifolds.Reserve(mc);
+                dyn.PairInfos.Reserve(ic);
+                dyn.Manifolds.Length = mc;
+                dyn.PairInfos.Length = ic;
+                s->ManifoldsOut = dyn.Manifolds.Ptr;
+                s->InfosOut = dyn.PairInfos.Ptr;
+                StepPool.Phase(s, StepPhase.NarrowCopy);
             }
+            Lap(7);
         }
     }
 }
