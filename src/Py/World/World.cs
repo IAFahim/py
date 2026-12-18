@@ -240,6 +240,7 @@ namespace Py
         public void ApplySpans(long tick)
         {
             if (spansClean != 0 && (tick >= spanTick ? tick < spanNext : tick >= spanPrev)) return;
+            if (DynamicTree.Layered) stamps.Ptr[0]++;
             WorldKernels.ApplySpans(Bodies.Ptr, Bodies.Length, Spans.Ptr, Spans.Length, tick, out spanPrev, out spanNext);
             spanTick = tick;
             spansClean = 1;
@@ -309,7 +310,7 @@ namespace Py
             stamps.Ptr[1] = stamps.Ptr[0];
         }
 
-        internal readonly bool LayeredRaysReady => DynamicTree.LayersReady && stamps.Ptr[0] == stamps.Ptr[1];
+        internal readonly bool LayeredRaysReady => DynamicTree.LayersReady && stamps.Ptr[0] == stamps.Ptr[1] && builtDynamicVersion == dynamicVersion;
 
         public int PlanRebuild(int target)
         {
