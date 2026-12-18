@@ -188,6 +188,53 @@ public unsafe class SnapshotTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RestoreUndoesAnEditedStaticBodyAfterARebuild(bool move)
+    {
+        var w = World.Create(8);
+        byte* snap = null;
+        try
+        {
+            int wide = w.Shapes.AddBox(new V3(0f, -0.5f, 0f), new V3(10f, 0.5f, 10f), Q.Identity);
+            int narrow = w.Shapes.AddBox(new V3(0f, -0.5f, 0f), new V3(1f, 0.5f, 1f), Q.Identity);
+            int ball = w.Shapes.AddSphere(V3.Zero, 0.5f);
+            int ground = w.AddStatic(wide, Pose.Identity, Filter.Default);
+            int body = w.AddDynamic(ball, new Pose(Q.Identity, new V3(5f, 0.6f, 0f)), 1f, Filter.Default);
+            for (int i = 0; i < 30; i++) w.Step();
+            snap = (byte*)NativeMemory.Alloc((nuint)w.SnapshotSize);
+            w.Capture(snap);
+            var digests = new ulong[60];
+            for (int i = 0; i < digests.Length; i++)
+            {
+                w.Step();
+                digests[i] = w.Digest();
+            }
+            ulong before = w.StaticTreeStamp;
+            if (move) w.BodyRef(ground).Pose.pos = new V3(-50f, 0f, 0f);
+            else w.BodyRef(ground).Shape = narrow;
+            w.Wake(body);
+            w.RebuildBroadphase();
+            ulong edited = w.StaticTreeStamp;
+            for (int i = 0; i < 60; i++) w.Step();
+            Assert.True(w.BodyRef(body).Pose.pos.y < -1f, "nothing holds the ball after the edit");
+            w.Restore(snap);
+            for (int i = 0; i < digests.Length; i++)
+            {
+                w.Step();
+                Assert.Equal(digests[i], w.Digest());
+            }
+            Assert.Equal(before, w.StaticTreeStamp);
+            Assert.NotEqual(before, edited);
+        }
+        finally
+        {
+            NativeMemory.Free(snap);
+            w.Dispose();
+        }
+    }
+
     [Fact]
     public void RestoringASleepingPileIntoAnotherWorldResimulatesBitForBit()
     {
