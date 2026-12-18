@@ -23,6 +23,8 @@ namespace Py
         public Buf<ulong> WokenKeys;
         public Buf<int> Candidates;
         public Buf<Manifold> Manifolds;
+        public Buf<CachedManifold> CacheNext;
+        public Buf<CachedGap> GapNext;
         public Buf<V3> ManifoldScratch;
         public Buf<PairInfo> PairInfos;
         public AlignedBuf<BodyState> States;
@@ -69,6 +71,8 @@ namespace Py
             WokenKeys.Dispose();
             Candidates.Dispose();
             Manifolds.Dispose();
+            CacheNext.Dispose();
+            GapNext.Dispose();
             ManifoldScratch.Dispose();
             PairInfos.Dispose();
             States.Dispose();
