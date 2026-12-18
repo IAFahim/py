@@ -4,14 +4,15 @@ py gives the same bits on ARM64 as on x86. This page is the run that proves it, 
 
 ## Result, 18 Dec 2026
 
-Commit `3fa06a2` (main `84f6c90` plus LF line endings), on a phone: OnePlus/OPPO CPH2819, Snapdragon 680 (4 Cortex-A73 at 2.8 GHz and 4 Cortex-A53 at 1.9 GHz), Android 17, .NET 10.0.16 `linux-musl-arm64` run as in [On an Android phone](#on-an-android-phone). The IL was built on Windows x64 and compiled by the phone's JIT.
+Commit `3416ac4` (main `0bdf16a`, with the opt-in character rest mode) for the goldens and tests, `3fa06a2` for step 5, on a phone: OnePlus/OPPO CPH2819, Snapdragon 680 (4 Cortex-A73 at 2.8 GHz and 4 Cortex-A53 at 1.9 GHz), Android 17, .NET 10.0.16 `linux-musl-arm64` run as in [On an Android phone](#on-an-android-phone). The IL was built on Windows x64 and compiled by the phone's JIT.
 
 | Check | Result |
 |---|---|
 | Goldens at 1, 4 and 8 workers | `GOLDEN-MATCH` |
 | Goldens with `DOTNET_EnableHWIntrinsic=0`, 4 workers | `SCALAR-MATCH` |
-| Py.Tests, Py.Character.Tests, Py.Vehicles.Tests, Py.Unity.Tests | 185, 105, 91 and 31 passed, 0 failed, 0 skipped |
-| Py.Tests on the netstandard2.1 build | 183 passed, 0 failed, 0 skipped |
+| Py.Tests, Py.Character.Tests, Py.Vehicles.Tests, Py.Unity.Tests | 187, 115, 91 and 31 passed, 0 failed, 0 skipped (the same counts as x86) |
+| Py.Tests on the netstandard2.1 build | 185 passed, 0 failed, 0 skipped |
+| Unity 7 IL2CPP app (`78e43ce`), goldens at 1 and 4 workers | match, see [UNITY.md](UNITY.md) |
 
 Step 5 on the four A73 cores (BenchmarkDotNet short job, in process):
 

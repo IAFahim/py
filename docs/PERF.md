@@ -598,6 +598,17 @@ A character rests once it has spent `Rest.Frames` (default 4) frames grounded on
 
 Default path against main `dc65b1b`, 20k, 200 frames, 5 interleaved runs: median 27.58 ms against 26.91 ms on 1 worker and 9.15 ms against 9.02 ms on 4 workers. That is parity on this noisy VM.
 
+On a Ryzen 5 8500G (6 cores, 12 threads, Windows 11, commit `3416ac4`), 100k characters, characters ms per frame, median of 3 rounds:
+
+| Case | 1 worker | 4 workers | 12 workers | whole frame, 4 workers |
+|---|---|---|---|---|
+| mixed bench, rest off | 137.6 | 46.6 | 19.1 | 54.7 |
+| mixed bench, rest on (4.3% resting) | 140.0 | 46.4 | 17.2 | 54.4 |
+| idle, rest off | 54.2 | 19.7 | 8.8 | 25.3 |
+| idle, rest on (100% resting) | 10.2 | 4.8 | 2.2 | 10.3 |
+
+Rest makes a standing crowd about 4 times cheaper and fits it in 16.6 ms on 4 workers. It does not help a moving crowd, and turning it on costs nothing measurable there.
+
 ## Findings
 
 - JIT inlining cliff. Main's `UpdateCharacter` is 172 bytes of IL; the JIT compiles it to 377 bytes and inlines no phase. A rest check at its top pushed it to 203 bytes of IL, and the JIT then inlined every phase: 10.4 KB of code and a 760-byte frame, 3 to 6 % slower on the default path. The phases now sit in a `NoInlining` `UpdateAwake`, and `UpdateCharacter` is the rest check plus one call.
