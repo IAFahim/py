@@ -27,7 +27,7 @@ namespace Py
         Buf<byte> bins;
         Buf<int> wideSource;
         public bool Indexed;
-        public bool Layered;
+        bool layered;
         Buf<Filter> layers;
         int layerBuilds;
         AlignedBuf<WideNode> cells;

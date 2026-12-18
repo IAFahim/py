@@ -896,3 +896,10 @@ A filter written through `World.BodyRef` between steps used to leave the dynamic
 
 The fuzz test now also rewrites half the filters through `BodyRef` after a step and compares every hit bit for bit without a refresh, then again after the next step. It fails without the counters. A second test checks that one hand-edited body is hit at once and still after the next step.
 
+Three more ways to leave the unions stale were found in review and closed in `core/layer-holes`, each with a test that failed before:
+
+- Filters changed while `Layered` was off and then switched on again. `Layered` is now a property; switching it off drops the unions, so rays take the plain walk until the next broadphase update.
+- `World.ApplySpans` called by hand. Applying spans now counts as an edit.
+- A body removed and another one added in the same slot before the next update. `CastRays` uses the unions only while the tree was built for the current set of bodies.
+
+The cost is one integer compare per `CastRays` call and one branch per applied span set.
