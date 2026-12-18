@@ -13,6 +13,7 @@ namespace Py
         public Buf<Aabb> Swept;
         public Buf<ulong> PairKeys;
         public Buf<ulong> PairScratch;
+        public Buf<ulong> WokenKeys;
         public Buf<int> Candidates;
         public Buf<Manifold> Manifolds;
         public Buf<V3> ManifoldScratch;
@@ -27,6 +28,9 @@ namespace Py
         public int ColorCount;
         public int PointCount;
         public bool Scalar;
+        public bool Fresh;
+        public long FreshTick;
+        public bool Narrow;
         public Buf<byte> WakeMarks;
         public Buf<int> Woken;
         public Buf<int> Parent;
@@ -36,8 +40,11 @@ namespace Py
         public bool AnyWake;
         public int Sleeping;
         public Buf<WarmContact> WarmNext;
+        public Buf<WarmContact> WarmKept;
         public Buf<TouchPair> TouchingNext;
         public Buf<JointPrep> JointPreps;
+        public long LapStart;
+        public fixed long LapTicks[18];
 
         public void Dispose()
         {
@@ -46,6 +53,7 @@ namespace Py
             Swept.Dispose();
             PairKeys.Dispose();
             PairScratch.Dispose();
+            WokenKeys.Dispose();
             Candidates.Dispose();
             Manifolds.Dispose();
             ManifoldScratch.Dispose();
@@ -64,11 +72,12 @@ namespace Py
             WarmMerge.Dispose();
             TouchingMerge.Dispose();
             WarmNext.Dispose();
+            WarmKept.Dispose();
             TouchingNext.Dispose();
             JointPreps.Dispose();
             for (int i = 0; i < Workers.Length; i++) Workers.Ptr[i].Dispose();
             Workers.Dispose();
-            if (SharedRaw != IntPtr.Zero) Marshal.FreeHGlobal(SharedRaw);
+            if (SharedRaw != IntPtr.Zero) PyMemory.Free((void*)SharedRaw);
             SharedRaw = IntPtr.Zero;
             Shared = null;
         }

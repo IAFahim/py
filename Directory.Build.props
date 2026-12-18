@@ -11,4 +11,7 @@
     <NuGetAudit>false</NuGetAudit>
     <RepositoryType>git</RepositoryType>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(PyPhases)' == 'true'">
+    <DefineConstants>$(DefineConstants);PY_PHASES</DefineConstants>
+  </PropertyGroup>
 </Project>

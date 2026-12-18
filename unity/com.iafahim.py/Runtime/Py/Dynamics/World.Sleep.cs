@@ -143,99 +143,53 @@ namespace Py
             if (DynamicTree.Nodes.Length > 0) WakeOverlapping(Bounds.Ptr[body]);
         }
 
-        int Find(int* parent, int i)
-        {
-            while (parent[i] != i)
-            {
-                parent[i] = parent[parent[i]];
-                i = parent[i];
-            }
-            return i;
-        }
-
-        void Union(int* parent, int a, int b)
-        {
-            a = Find(parent, a);
-            b = Find(parent, b);
-            if (a == b) return;
-            if (a < b) parent[b] = a;
-            else parent[a] = b;
-        }
-
         void UpdateSleep(float dt)
         {
             if (!Solver.SleepEnabled) return;
             int nsb = dyn.SolverBodies.Length;
             var sb = dyn.SolverBodies.Ptr;
-            var motions = Motions.Ptr;
-            var bodies = Bodies.Ptr;
-            var map = dyn.SolverMap.Ptr;
-            float speed = Solver.SleepVelocityOr;
-            int ticks = (int)MathF.Ceiling(Solver.SleepTimeOr / dt);
-            dyn.Parent.Resize(nsb);
-            dyn.IslandTicks.Resize(nsb);
+            dyn.Parent.Reserve(nsb);
+            dyn.Parent.Length = nsb;
+            dyn.IslandTicks.Reserve(nsb);
+            dyn.IslandTicks.Length = nsb;
             var parent = dyn.Parent.Ptr;
             var islandTicks = dyn.IslandTicks.Ptr;
-            for (int i = 0; i < nsb; i++) parent[i] = i;
-            for (int i = 1; i < nsb; i++)
+            var s = dyn.Shared;
+            s->Sleep = new SleepJob
             {
-                ref var m = ref motions[sb[i].Body];
-                if (sb[i].InvMass > 0f)
-                {
-                    if (StepKernels.SleepSpeed(m) < speed) m.SleepTicks = m.SleepTicks < ticks ? m.SleepTicks + 1 : ticks;
-                    else m.SleepTicks = 0;
-                }
-                else m.SleepTicks = 0;
-            }
-            for (int p = 0; p < dyn.PairInfos.Length; p++)
-            {
-                ref var info = ref dyn.PairInfos.Ptr[p];
-                if (info.ConstraintCount == 0 || info.Touching == 0) continue;
-                int a = map[info.A], b = map[info.B];
-                bool ma = sb[a].InvMass > 0f, mb = sb[b].InvMass > 0f;
-                if (ma && mb) Union(parent, a, b);
-            }
+                SolverBodies = sb,
+                Motions = Motions.Ptr,
+                Bodies = Bodies.Ptr,
+                Infos = dyn.PairInfos.Ptr,
+                Map = dyn.SolverMap.Ptr,
+                Parent = parent,
+                IslandTicks = islandTicks,
+                Speed = Solver.SleepVelocityOr,
+                Ticks = (int)MathF.Ceiling(Solver.SleepTimeOr / dt)
+            };
+            s->Count = nsb;
+            StepPool.Phase(s, StepPhase.SleepTicks);
+            s->Count = dyn.PairInfos.Length;
+            StepPool.Phase(s, StepPhase.SleepUnion);
             for (int i = 0; i < Joints.Length; i++)
             {
                 ref var jp = ref dyn.JointPreps.Ptr[i];
                 if (jp.Active == 0) continue;
-                if (sb[jp.A].InvMass > 0f && sb[jp.B].InvMass > 0f) Union(parent, jp.A, jp.B);
+                if (sb[jp.A].InvMass > 0f && sb[jp.B].InvMass > 0f) StepKernels.Link(parent, jp.A, jp.B);
             }
-            for (int i = 1; i < nsb; i++) islandTicks[i] = int.MaxValue;
-            for (int i = 1; i < nsb; i++)
-            {
-                int r = Find(parent, i);
-                int t = sb[i].InvMass > 0f ? motions[sb[i].Body].SleepTicks : 0;
-                if (t < islandTicks[r]) islandTicks[r] = t;
-            }
-            for (int p = 0; p < dyn.PairInfos.Length; p++)
-            {
-                ref var info = ref dyn.PairInfos.Ptr[p];
-                if (info.ConstraintCount == 0) continue;
-                int a = map[info.A], b = map[info.B];
-                bool ma = sb[a].InvMass > 0f, mb = sb[b].InvMass > 0f;
-                if (ma && !mb && a > 0 && b > 0) islandTicks[Find(parent, a)] = 0;
-                if (mb && !ma && a > 0 && b > 0) islandTicks[Find(parent, b)] = 0;
-            }
+            s->Count = nsb;
+            StepPool.Phase(s, StepPhase.SleepMin);
+            s->Count = dyn.PairInfos.Length;
+            StepPool.Phase(s, StepPhase.SleepBlock);
             for (int i = 0; i < Joints.Length; i++)
             {
                 ref var jp = ref dyn.JointPreps.Ptr[i];
                 if (jp.Active == 0) continue;
-                if (sb[jp.A].InvMass > 0f && jp.B > 0 && sb[jp.B].InvMass == 0f) islandTicks[Find(parent, jp.A)] = 0;
-                if (sb[jp.B].InvMass > 0f && jp.A > 0 && sb[jp.A].InvMass == 0f) islandTicks[Find(parent, jp.B)] = 0;
+                if (sb[jp.A].InvMass > 0f && jp.B > 0 && sb[jp.B].InvMass == 0f) islandTicks[StepKernels.Root(parent, jp.A)] = 0;
+                if (sb[jp.B].InvMass > 0f && jp.A > 0 && sb[jp.A].InvMass == 0f) islandTicks[StepKernels.Root(parent, jp.B)] = 0;
             }
-            for (int i = 1; i < nsb; i++)
-            {
-                if (sb[i].InvMass <= 0f) continue;
-                int r = Find(parent, i);
-                if (islandTicks[r] < ticks) continue;
-                int body = sb[i].Body;
-                ref var m = ref motions[body];
-                bodies[body].Flags |= BodyFlags.Sleeping;
-                m.SleepIsland = sb[r].Body;
-                m.Linear = default;
-                m.Angular = default;
-            }
+            s->Count = nsb;
+            StepPool.Phase(s, StepPhase.SleepApply);
         }
     }
 }

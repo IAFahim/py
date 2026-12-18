@@ -117,6 +117,38 @@ public class SolverSimdTests
     }
 
     [Fact]
+    public void EightWideFourWideAndScalarContactSolversGiveTheSameBits()
+    {
+        var wide = MixedPile(300, 0x2545f4914f6cdd1dul);
+        var narrow = MixedPile(300, 0x2545f4914f6cdd1dul);
+        var scalar = MixedPile(300, 0x2545f4914f6cdd1dul);
+        narrow.NarrowSolver = true;
+        scalar.ScalarSolver = true;
+        try
+        {
+            for (int t = 0; t < 300; t++)
+            {
+                wide.Step();
+                narrow.Step(t % 3 + 1);
+                scalar.Step();
+                if (t % 60 == 59)
+                {
+                    AssertSameBits(ref wide, ref narrow);
+                    AssertSameBits(ref wide, ref scalar);
+                }
+            }
+            Assert.Equal(wide.Digest(), narrow.Digest());
+            Assert.Equal(wide.Digest(), scalar.Digest());
+        }
+        finally
+        {
+            wide.Dispose();
+            narrow.Dispose();
+            scalar.Dispose();
+        }
+    }
+
+    [Fact]
     public void OverflowConstraintsBeyondTheColorLimitStillSolveAndMatch()
     {
         var simd = Plank(100);

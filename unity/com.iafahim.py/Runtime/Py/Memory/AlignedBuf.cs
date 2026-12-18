@@ -33,11 +33,11 @@ namespace Py
             int next = Capacity == 0 ? 16 : Capacity;
             while (next < capacity) next *= 2;
             long bytes = (long)next * sizeof(T);
-            var fresh = Marshal.AllocHGlobal(new IntPtr(bytes + Alignment));
+            var fresh = (IntPtr)PyMemory.Alloc(bytes + Alignment, Alignment);
             var p = (T*)(((long)fresh + Alignment - 1) & ~(long)(Alignment - 1));
             if (Length > 0) Buffer.MemoryCopy(Ptr, p, bytes, (long)Length * sizeof(T));
             new Span<byte>((byte*)p + (long)Length * sizeof(T), (int)(bytes - (long)Length * sizeof(T))).Clear();
-            if (raw != IntPtr.Zero) Marshal.FreeHGlobal(raw);
+            if (raw != IntPtr.Zero) PyMemory.Free((void*)raw);
             raw = fresh;
             Ptr = p;
             Capacity = next;
@@ -54,7 +54,7 @@ namespace Py
 
         public void Dispose()
         {
-            if (raw != IntPtr.Zero) Marshal.FreeHGlobal(raw);
+            if (raw != IntPtr.Zero) PyMemory.Free((void*)raw);
             raw = IntPtr.Zero;
             Ptr = null;
             Length = 0;
