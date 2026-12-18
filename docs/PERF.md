@@ -525,3 +525,35 @@ The kernels gain 4 % to 43 %; the whole-frame benchmarks do not move outside thi
 - Py.Vehicles has the same patterns outside this core pass: `V3` arguments of the lane solver, the 52 % of `VehicleBody.Load` spent on a returned-struct copy, and a `zmm` copy in `StepRange`.
 - The joint solver's non-inlined `SolveDistance`, `WarmStartPrismatic`, `SolvePrismatic`, `PrismaticAxis` and `PrismaticPerp` and `Mat.WorldInverseInertia` still take `V3` by value; they were not profiled hot here.
 - The mesh and compound manifold visitors still build a manifold and `Add` it.
+
+# Character scaling (`character/wide`)
+
+## Method
+
+`Py.Character.Bench 100000 60 1,2,3,4` on main `dc65b1b` plus this branch's grid build change: 100,000 capsule characters, 60 frames, the same 4-core Xeon VM (1 thread per core, noisy). The bench now takes an optional third argument, a comma-separated list of worker counts. Four rounds; medians below.
+
+## Results
+
+| Workers | characters ms per frame (4 rounds) | median | speedup | broadphase rebuild ms | other ms |
+|---|---|---|---|---|---|
+| 1 | 163.4, 153.6, 181.3, 152.7 | 158.5 | 1.00 | 6.6 to 8.1 | 14.5 to 17.4 |
+| 2 | 93.8, 95.4, 86.3, 85.1 | 90.1 | 1.76 | 5.8 to 7.7 | 10.7 to 12.7 |
+| 3 | 61.2, 60.6, 59.9, 61.3 | 60.9 | 2.60 | 6.5 to 7.1 | 9.7 to 11.0 |
+| 4 | 52.9, 52.8, 45.4, 51.1 | 51.9 | 3.05 | 6.3 to 7.7 | 9.4 to 12.2 |
+
+Where one 4-worker character frame goes (timed on `dc65b1b` with stopwatches around each part, removed again):
+
+- `CharacterSystem.EnsureMaps`, serial: 3.9 to 4.2 ms, almost all `DynamicGrid.Build`.
+- Setup job (`SetInputs`, `BeginRange`), parallel: 1.9 to 2.0 ms.
+- `UpdateCharacter` range per worker: 35 to 40 ms. On 1 worker the same range is 148 to 152 ms, so the update itself scales about 3.9x.
+- The rest, 5 to 6 ms: the slowest worker each frame, plus barrier wake-ups. On this VM all 4 vCPUs are busy, so any other process preempts a worker.
+
+## What more cores would give
+
+- The update range is about 150 ms of single-thread work, or 1.5 µs per character. Fitting it alone in 16.6 ms needs at least 9 workers scaling perfectly.
+- The bench's other per-frame work takes about 17 ms at 4 workers: broadphase rebuild about 7 ms and other about 10 ms (deferred impulses, write-back, moving the dynamic boxes). That is already over 16.6 ms before any character runs, so a 16.6 ms whole frame at 100k also needs those parts to scale.
+- Wide (SIMD across characters) can only speed up the share that is uniform work. In a 4-worker profile that share is the narrowphase (24.5 %), candidate filtering (16.5 %) and candidate gathering (14.6 %). Character logic and the `ICharacterRules` callbacks (26.6 %) stay scalar. Even at 8x on the uniform share, Amdahl caps the update at about 1.9x.
+
+## What changed
+
+- `DynamicGrid.Build` keeps each body's cell from the counting pass (`Cells`, one `int` per dynamic body) and scatters from it, instead of recomputing `Small` and `Cell` (two `Floor`s) on the way back. Grid and cell order are unchanged. Methods mode: 80.5, 79.8, 121.4 µs on main against 64.5, 65.7, 103.1 µs.

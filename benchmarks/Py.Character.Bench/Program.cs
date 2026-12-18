@@ -281,7 +281,8 @@ public static unsafe class Program
         int maxWorkers = Environment.ProcessorCount;
         Console.WriteLine($"py character bench: {count} characters, {frames} frames, {maxWorkers} cores, {RuntimeInformation.FrameworkDescription}, {RuntimeInformation.ProcessArchitecture}");
         int exit = 0;
-        foreach (int workers in new[] { 1, maxWorkers })
+        int[] counts = args.Length > 2 ? ParseWorkers(args[2]) : new[] { 1, maxWorkers };
+        foreach (int workers in counts)
         {
             using var b = new Bench(count, workers);
             for (int i = 0; i < 60; i++) b.Step();
@@ -302,6 +303,14 @@ public static unsafe class Program
             Console.WriteLine($"  {workers} worker(s): characters {ch:F2} ms, broadphase rebuild {bp:F2} ms, other {ot:F2} ms, total {ch + bp + ot:F2} ms per frame; {count / ch * 1000.0 / 1e6:F2} M character updates/s; grounded {g}/{count}, mean speed {sp:F2} m/s, bad {bad}; main-thread alloc {alloc} B, gen0 GCs {gcs}");
         }
         return exit;
+    }
+
+    static int[] ParseWorkers(string list)
+    {
+        var parts = list.Split(',');
+        var result = new int[parts.Length];
+        for (int i = 0; i < parts.Length; i++) result[i] = int.Parse(parts[i]);
+        return result;
     }
 
     static int RunPhases(int count, int frames)
