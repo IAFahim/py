@@ -1,3 +1,4 @@
+using System.Threading;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Py;
@@ -139,6 +140,7 @@ public static unsafe class Program
             else if (job == 1) Range(worker);
             else if (job == 3) W->UpdateBounds(b0, b1);
             else if (job == 4) for (int k = worker; k < Pieces; k += Workers) W->RefitPiece(k);
+            else if (job == 13) for (int k = Interlocked.Increment(ref claim) - 1; k < Builds; k = Interlocked.Increment(ref claim) - 1) W->RebuildPiece(k);
             else if (job == 5) SetInputs(s0, s1);
             else if (job == 6) MoveBoxes(b0, b1);
             else if (job == 7)
@@ -223,8 +225,8 @@ public static unsafe class Program
             }
         }
 
-        public double CharacterMs, BroadphaseMs, OtherMs, HarnessMs;
-        int Pieces, Cells, Chunks;
+        public double CharacterMs, BroadphaseMs, BroadphaseWorst, OtherMs, HarnessMs;
+        int Pieces, Cells, Chunks, Builds, claim;
 
         public void Step()
         {
@@ -269,13 +271,22 @@ public static unsafe class Program
             Pieces = Workers > 1 ? W->PlanRefit(4 * Workers) : 0;
             RunJob(3);
             if (Pieces > 0) RunJob(4);
-            W->FinishBroadphase(Pieces);
+            if (W->RefitBroadphase(Pieces))
+            {
+                for (Builds = Workers > 1 ? W->PlanRebuild(4 * Workers) : 0; Builds > 0; Builds = W->ContinueRebuild())
+                {
+                    claim = 0;
+                    RunJob(13);
+                }
+                W->FinishRebuild();
+            }
             long t4 = Stopwatch.GetTimestamp();
             Tick++;
             double f = 1000.0 / Stopwatch.Frequency;
             OtherMs += ((t1 - t0) + (h1 - t2)) * f;
             CharacterMs += (t2 - t1) * f;
             BroadphaseMs += (t4 - t3) * f;
+            if ((t4 - t3) * f > BroadphaseWorst) BroadphaseWorst = (t4 - t3) * f;
             HarnessMs += ((t0 - h0) + (t3 - h1)) * f;
         }
 
@@ -286,7 +297,7 @@ public static unsafe class Program
             return r;
         }
 
-        public void ResetTimers() => CharacterMs = BroadphaseMs = OtherMs = HarnessMs = 0;
+        public void ResetTimers() => CharacterMs = BroadphaseMs = BroadphaseWorst = OtherMs = HarnessMs = 0;
 
         public (int grounded, float meanSpeed, int bad) Check()
         {
@@ -368,7 +379,7 @@ public static unsafe class Program
             int gcs = GC.CollectionCount(0) - gen0;
             (g, sp, bad) = b.Check();
             double ch = b.CharacterMs / frames, bp = b.BroadphaseMs / frames, ot = b.OtherMs / frames, hn = b.HarnessMs / frames;
-            Console.WriteLine($"  {workers} worker(s): characters {ch:F2} ms, broadphase {bp:F2} ms, other {ot:F2} ms, total {ch + bp + ot:F2} ms per frame (bench harness {hn:F2} ms untimed); {count / ch * 1000.0 / 1e6:F2} M character updates/s; grounded {g}/{count}, mean speed {sp:F2} m/s, bad {bad}; main-thread alloc {alloc} B, gen0 GCs {gcs}{(rest ? $"; resting {100.0 * rested / ((double)count * frames):F1}%" : "")}");
+            Console.WriteLine($"  {workers} worker(s): characters {ch:F2} ms, broadphase {bp:F2} ms (worst frame {b.BroadphaseWorst:F2} ms), other {ot:F2} ms, total {ch + bp + ot:F2} ms per frame (bench harness {hn:F2} ms untimed); {count / ch * 1000.0 / 1e6:F2} M character updates/s; grounded {g}/{count}, mean speed {sp:F2} m/s, bad {bad}; main-thread alloc {alloc} B, gen0 GCs {gcs}{(rest ? $"; resting {100.0 * rested / ((double)count * frames):F1}%" : "")}");
         }
         return exit;
     }

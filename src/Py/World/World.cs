@@ -281,15 +281,38 @@ namespace Py
 
         public void FinishBroadphase(int pieces)
         {
-            if (builtDynamicVersion != dynamicVersion)
+            if (RefitBroadphase(pieces)) RebuildDynamicTree();
+        }
+
+        public bool RefitBroadphase(int pieces)
+        {
+            if (builtDynamicVersion != dynamicVersion) return true;
+            if (pieces > 0 && DynamicTree.IsPlanned(pieces)) DynamicTree.FinishRefit(Bounds.Ptr);
+            else DynamicTree.Refit(Bounds.Ptr);
+            broadphaseStamp++;
+            return DynamicTree.Cost > DynamicTree.BuiltCost * RebuildRatio + 1e-3f;
+        }
+
+        public int PlanRebuild(int target)
+        {
+            GatherDynamicIds();
+            return DynamicTree.PlanBuild(Bounds.Ptr, DynamicIds.Ptr, DynamicIds.Length, target);
+        }
+
+        public readonly void RebuildPiece(int piece) => DynamicTree.BuildPiece(piece);
+
+        public int ContinueRebuild() => DynamicTree.ContinueBuild();
+
+        public void FinishRebuild()
+        {
+            if (!DynamicTree.BuildOpen)
             {
                 RebuildDynamicTree();
                 return;
             }
-            if (pieces > 0 && DynamicTree.IsPlanned(pieces)) DynamicTree.FinishRefit(Bounds.Ptr);
-            else DynamicTree.Refit(Bounds.Ptr);
+            DynamicTree.FinishBuild();
+            builtDynamicVersion = dynamicVersion;
             broadphaseStamp++;
-            if (DynamicTree.Cost > DynamicTree.BuiltCost * RebuildRatio + 1e-3f) RebuildDynamicTree();
         }
 
         public int PlanRefit(int target) => builtDynamicVersion != dynamicVersion ? 0 : DynamicTree.PlanRefit(target);
@@ -310,13 +333,18 @@ namespace Py
 
         const float RebuildRatio = 1.2f;
 
-        void RebuildDynamicTree()
+        void GatherDynamicIds()
         {
             int n = Bodies.Length;
             var bodies = Bodies.Ptr;
             DynamicIds.Clear();
             for (int i = 0; i < n; i++)
                 if ((bodies[i].Flags & (BodyFlags.Alive | BodyFlags.Dynamic)) == (BodyFlags.Alive | BodyFlags.Dynamic)) DynamicIds.Add(i);
+        }
+
+        void RebuildDynamicTree()
+        {
+            GatherDynamicIds();
             DynamicTree.BuildIndexed(Bounds.Ptr, DynamicIds.Ptr, DynamicIds.Length);
             builtDynamicVersion = dynamicVersion;
             broadphaseStamp++;

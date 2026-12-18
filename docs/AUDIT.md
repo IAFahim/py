@@ -14,10 +14,10 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Module | Types | Methods | Kernels | Wrappers | Benchmarked | Missing | Alloc yes | Alloc no | Alloc measured | Alloc unknown | SIMD |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Py | 41 | 307 | 199 | 34 | 307 | 0 | 226 | 0 | 80 | 1 | 106 |
+| Py | 41 | 312 | 199 | 34 | 312 | 0 | 231 | 0 | 80 | 1 | 110 |
 | Py.Character | 25 | 180 | 88 | 24 | 180 | 0 | 74 | 0 | 106 | 0 | 37 |
 | Py.Vehicles | 15 | 52 | 37 | 9 | 52 | 0 | 52 | 0 | 0 | 0 | 6 |
-| all | 81 | 539 | 324 | 67 | 539 | 0 | 352 | 0 | 186 | 1 | 149 |
+| all | 81 | 544 | 324 | 67 | 544 | 0 | 357 | 0 | 186 | 1 | 153 |
 
 ## Py
 
@@ -538,7 +538,12 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `World.UpdateStaticBroadphase()` | instance | Py.Micro: WorldEditBench.BroadphaseStages; Py.Character.Bench: Bench.Step | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via M.Min |
 | `World.UpdateBounds(int, int)` | wrapper -> Broadphase.DynamicBounds | Py.Micro: WorldEditBench.UpdateBounds; Py.Micro: WorldEditBench.BroadphaseStages; +1 more | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via World.UpdateBroadphase | no |
 | `World.FinishBroadphase()` | instance | Py.Micro: WorldEditBench.BroadphaseStages | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via M.Min |
-| `World.FinishBroadphase(int)` | instance | Py.Character.Bench: Bench.Step | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via M.Min |
+| `World.FinishBroadphase(int)` | instance | Py.Micro: TreeRebuildBench.FinishBroadphase | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via M.Min |
+| `World.RefitBroadphase(int)` | instance | Py.Micro: TreeRebuildBench.RefitBroadphase; Py.Character.Bench: Bench.Step | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via M.Min |
+| `World.PlanRebuild(int)` | instance | Py.Micro: TreeRebuildBench.StagedRebuild; Py.Character.Bench: Bench.Step | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `World.RebuildPiece(int)` | instance | Py.Micro: TreeRebuildBench.StagedRebuild; Py.Character.Bench: Bench.Step | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via Bvh.RangeBounds |
+| `World.ContinueRebuild()` | instance | Py.Micro: TreeRebuildBench.StagedRebuild; Py.Character.Bench: Bench.Step | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | via M.Max |
+| `World.FinishRebuild()` | instance | Py.Micro: TreeRebuildBench.SerialRebuild; Py.Micro: TreeRebuildBench.StagedRebuild; +1 more | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | via M.Min |
 | `World.PlanRefit(int)` | instance | Py.Character.Bench: Bench.Step | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
 | `World.RefitPiece(int)` | instance | Py.Character.Bench: Bench.Step | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via M.Max |
 | `World.RebuildBroadphase()` | instance | Py.Micro: WorldEditBench.RebuildBroadphase | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing | via M.Min |
