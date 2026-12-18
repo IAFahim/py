@@ -114,7 +114,7 @@ namespace Py.Vehicles
 
             Span<WheelFrame> frames = stackalloc WheelFrame[count];
             Prepare(ref body, bodyIndex, ref state, in spec, in input, wheels.Slice(0, count), wheelSpecs.Slice(0, count), contacts.Slice(0, count), frames, table, ref ground, deltaTime, ref telemetry);
-            Solve(ref body, in spec, wheels.Slice(0, count), wheelSpecs.Slice(0, count), contacts.Slice(0, count), frames, gravity, deltaTime);
+            Solve(ref body, in spec, wheels.Slice(0, count), wheelSpecs.Slice(0, count), contacts.Slice(0, count), frames, in gravity, deltaTime);
 
             for (int i = 0; i < count; i++)
             {
@@ -741,10 +741,10 @@ namespace Py.Vehicles
             ReadOnlySpan<WheelSpec> wheelSpecs,
             Span<WheelContact> contacts,
             Span<WheelFrame> frames,
-            V3 gravity,
+            in V3 gravity,
             float sliceTime,
-            V3 com,
-            Q inertiaFrame)
+            in V3 com,
+            in Q inertiaFrame)
         {
             for (int i = 0; i < frames.Length; i++)
             {
@@ -784,7 +784,7 @@ namespace Py.Vehicles
             ReadOnlySpan<WheelSpec> wheelSpecs,
             Span<WheelContact> contacts,
             Span<WheelFrame> frames,
-            V3 gravity,
+            in V3 gravity,
             float deltaTime)
         {
             int substeps = spec.Substeps < 1 ? 1 : spec.Substeps;
@@ -796,7 +796,7 @@ namespace Py.Vehicles
             float virtualScale = spec.VirtualScale;
             V3 com = body.WorldCenterOfMass;
             Q inertiaFrame = body.InertiaFrame;
-            SolveConstants(in body, wheelSpecs, contacts, frames, gravity, sliceTime, com, inertiaFrame);
+            SolveConstants(in body, wheelSpecs, contacts, frames, in gravity, sliceTime, in com, in inertiaFrame);
 
             for (int substep = 0; substep < substeps; substep++)
             {

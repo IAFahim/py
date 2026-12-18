@@ -435,4 +435,52 @@ namespace Py.Micro
         [Benchmark(OperationsPerInvoke = Rigs)]
         public void Step() => w.Step();
     }
+
+    [MemoryDiagnoser]
+    public unsafe class TreeRebuildBench
+    {
+        World w;
+
+        [GlobalSetup]
+        public void Setup()
+        {
+            w = World.Create(20008);
+            int box = w.Shapes.AddBox(V3.Zero, new V3(0.3f, 0.9f, 0.3f), Q.Identity);
+            uint h = 12345u;
+            for (int i = 0; i < 20000; i++)
+            {
+                h = h * 1664525u + 1013904223u;
+                float x = (h >> 8) / 16777216f * 260f - 130f;
+                h = h * 1664525u + 1013904223u;
+                float z = (h >> 8) / 16777216f * 260f - 130f;
+                w.AddDynamic(box, new Pose(Q.Identity, new V3(x, 1f, z)), 1f, Filter.Default);
+            }
+            w.UpdateBroadphase();
+        }
+
+        [GlobalCleanup]
+        public void Cleanup() => w.Dispose();
+
+        [Benchmark]
+        public bool RefitBroadphase() => w.RefitBroadphase(0);
+
+        [Benchmark]
+        public void FinishBroadphase() => w.FinishBroadphase(0);
+
+        [Benchmark]
+        public void SerialRebuild() => w.FinishRebuild();
+
+        [Benchmark]
+        public int StagedRebuild()
+        {
+            int stages = 0;
+            for (int n = w.PlanRebuild(16); n > 0; n = w.ContinueRebuild())
+            {
+                for (int k = 0; k < n; k++) w.RebuildPiece(k);
+                stages++;
+            }
+            w.FinishRebuild();
+            return stages;
+        }
+    }
 }

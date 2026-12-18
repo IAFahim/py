@@ -68,7 +68,6 @@ namespace Py
         public const int GatherCount = 18;
         public const int GatherFill = 19;
         public const int NarrowCopy = 20;
-        public const int MovedBounds = 21;
         public const int SleepTicks = 22;
         public const int SleepUnion = 23;
         public const int SleepMin = 24;
@@ -79,6 +78,8 @@ namespace Py
         public const int TreeGather = 29;
         public const int TreePairs = 30;
         public const int RefitTree = 31;
+        public const int RebuildTree = 32;
+        public const int DampMovedBounds = 33;
     }
 
     [StructLayout(LayoutKind.Explicit, Size = 128)]
@@ -161,8 +162,8 @@ namespace Py
                 case StepPhase.SleepApply:
                     StepKernels.SleepApply(s->Sleep, lo, hi);
                     break;
-                case StepPhase.MovedBounds:
-                    ws.Moved = StepKernels.MovedBounds(s->Bodies, s->Shapes, s->Bounds, lo, hi);
+                case StepPhase.DampMovedBounds:
+                    ws.Moved = StepKernels.DampMovedBounds(s->Bodies, s->Motions, s->Shapes, s->Bounds, s->H, lo, hi);
                     break;
                 case StepPhase.Bounds:
                     Broadphase.DynamicBounds(s->Bodies, s->Shapes, s->Bounds, lo, hi);
@@ -170,6 +171,10 @@ namespace Py
                 case StepPhase.RefitTree:
                     for (int k = Interlocked.Increment(ref s->TaskNext.Value) - 1; k < s->Count; k = Interlocked.Increment(ref s->TaskNext.Value) - 1)
                         s->Owner->RefitPiece(k);
+                    break;
+                case StepPhase.RebuildTree:
+                    for (int k = Interlocked.Increment(ref s->TaskNext.Value) - 1; k < s->Count; k = Interlocked.Increment(ref s->TaskNext.Value) - 1)
+                        s->Owner->RebuildPiece(k);
                     break;
                 case StepPhase.Sweep:
                     ws.Grow = s->Sweep.Grow;

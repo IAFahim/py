@@ -1,0 +1,181 @@
+using System.Runtime.InteropServices;
+using Py;
+using Xunit;
+
+namespace Py.Tests;
+
+public unsafe class LayeredTreeTests
+{
+    static int Bits(float f) => BitConverter.SingleToInt32Bits(f);
+
+    static Filter RandomFilter(ref FuzzRng r)
+    {
+        int kind = r.I(10);
+        if (kind == 0) return Filter.Zero;
+        if (kind == 1) return Filter.Default;
+        uint belongs = 1u << r.I(6);
+        uint collides = (uint)r.Next() & 0x3fu;
+        int group = kind == 2 ? 3 : kind == 3 ? -2 : kind == 4 ? 1 + r.I(3) : 0;
+        return new Filter(belongs, collides, group);
+    }
+
+    static void Compare(ref World w, RayCastInput* inputs, RayCastHit* a, RayCastHit* b, int count, string stage, bool refresh = true)
+    {
+        w.DynamicTree.Layered = true;
+        if (refresh) w.RefreshLayers();
+        Assert.Equal(refresh, w.LayeredRaysReady);
+        for (int s = 0; s < count; s += 37) w.CastRays(inputs, a, s, Math.Min(37, count - s));
+        w.DynamicTree.Layered = false;
+        for (int s = 0; s < count; s += 37) w.CastRays(inputs, b, s, Math.Min(37, count - s));
+        w.DynamicTree.Layered = true;
+        int dynamicHits = 0;
+        for (int i = 0; i < count; i++)
+        {
+            Assert.True(a[i].Body == b[i].Body, $"{stage} ray {i}: layered {a[i].Body} plain {b[i].Body}");
+            Assert.Equal(Bits(a[i].Distance), Bits(b[i].Distance));
+            Assert.Equal(Bits(a[i].Point.x), Bits(b[i].Point.x));
+            Assert.Equal(Bits(a[i].Point.y), Bits(b[i].Point.y));
+            Assert.Equal(Bits(a[i].Point.z), Bits(b[i].Point.z));
+            Assert.Equal(Bits(a[i].Normal.x), Bits(b[i].Normal.x));
+            Assert.Equal(Bits(a[i].Normal.y), Bits(b[i].Normal.y));
+            Assert.Equal(Bits(a[i].Normal.z), Bits(b[i].Normal.z));
+            Assert.Equal(Bits(a[i].PointVelocity.x), Bits(b[i].PointVelocity.x));
+            Assert.Equal(a[i].SubKey, b[i].SubKey);
+            if (a[i].Body > 0) dynamicHits++;
+        }
+        Assert.True(dynamicHits > count / 20, $"{stage}: {dynamicHits} dynamic hits");
+    }
+
+    [Theory]
+    [InlineData(0x1A7E4EDul)]
+    [InlineData(0x5EEDF00Dul)]
+    [InlineData(0xC0FFEE11ul)]
+    public void LayeredTreeRaysGiveTheBitsOfPlainTreeRays(ulong seed)
+    {
+        var w = World.Create(1024);
+        var r = new FuzzRng(seed);
+        int ground = w.Shapes.AddBox(new V3(0f, -0.5f, 0f), new V3(60f, 0.5f, 60f), Q.Identity);
+        w.AddStatic(ground, Pose.Identity, new Filter(1u, 0xffffffffu));
+        int ball = w.Shapes.AddSphere(V3.Zero, 0.5f);
+        int box = w.Shapes.AddBox(V3.Zero, new V3(0.6f, 0.4f, 0.9f), Q.Identity);
+        for (int i = 0; i < 900; i++)
+        {
+            var f = RandomFilter(ref r);
+            int id = w.AddDynamic(i % 2 == 0 ? ball : box, new Pose(r.Rot(), new V3(r.R(-30f, 30f), r.R(0.5f, 6f), r.R(-30f, 30f))), 1f, f);
+            w.BodyRef(id).BaseFilter = f;
+        }
+        w.UpdateBroadphase();
+        const int count = 6000;
+        var inputs = (RayCastInput*)NativeMemory.Alloc((nuint)(count * sizeof(RayCastInput)));
+        var a = (RayCastHit*)NativeMemory.Alloc((nuint)(count * sizeof(RayCastHit)));
+        var b = (RayCastHit*)NativeMemory.Alloc((nuint)(count * sizeof(RayCastHit)));
+        try
+        {
+            for (int i = 0; i < count; i++)
+            {
+                var o = new V3(r.R(-32f, 32f), r.R(0f, 9f), r.R(-32f, 32f));
+                var d = i % 3 == 0 ? r.Dir() : M.Normalize(new V3(r.R(-0.3f, 0.3f), -1f, r.R(-0.3f, 0.3f)));
+                inputs[i] = new RayCastInput { Origin = o, Direction = d, MaxDistance = r.R(0.5f, 14f), Filter = RandomFilter(ref r), IgnoreBody = i % 7 == 0 ? 1 + r.I(900) : -1 };
+            }
+            Compare(ref w, inputs, a, b, count, "built");
+            for (int s = 0; s < 30; s++) w.Step();
+            Compare(ref w, inputs, a, b, count, "stepped");
+            for (int i = 1; i < w.BodyCount; i += 3)
+            {
+                var f = RandomFilter(ref r);
+                w.BodyRef(i).Filter = f;
+                w.BodyRef(i).BaseFilter = f;
+            }
+            w.UpdateBroadphase();
+            Compare(ref w, inputs, a, b, count, "refiltered");
+            for (int i = 2; i < w.BodyCount; i += 2)
+            {
+                var f = RandomFilter(ref r);
+                w.BodyRef(i).Filter = f;
+                w.BodyRef(i).BaseFilter = f;
+            }
+            Compare(ref w, inputs, a, b, count, "hand edited", false);
+            w.Step();
+            Assert.True(w.LayeredRaysReady);
+            Compare(ref w, inputs, a, b, count, "stepped after edit");
+            w.RebuildBroadphase();
+            Compare(ref w, inputs, a, b, count, "rebuilt");
+        }
+        finally
+        {
+            NativeMemory.Free(inputs);
+            NativeMemory.Free(a);
+            NativeMemory.Free(b);
+            w.Dispose();
+        }
+    }
+
+    [Fact]
+    public void LayersFollowFilterSpansWhenNothingMoves()
+    {
+        var w = World.Create(64);
+        w.Gravity = V3.Zero;
+        w.DynamicTree.Layered = true;
+        int ball = w.Shapes.AddSphere(V3.Zero, 0.5f);
+        for (int i = 0; i < 40; i++) w.AddDynamic(ball, new Pose(Q.Identity, new V3(i * 2f, 0f, 0f)), 1f, new Filter(2u, 0xffffffffu));
+        var ray = new RayCastInput { Origin = new V3(10f, 5f, 0f), Direction = V3.Down, MaxDistance = 10f, Filter = new Filter(4u, 4u), IgnoreBody = -1 };
+        RayCastHit hit;
+        w.Step();
+        w.Step();
+        Assert.True(w.LayeredRaysReady);
+        w.CastRays(&ray, &hit, 0, 1);
+        Assert.Equal(-1, hit.Body);
+        w.AddSpan(new ModeSpan { Body = 5, StartTick = w.Tick, EndTick = long.MaxValue, Filter = new Filter(4u, 4u), ReplaceFilter = 1 });
+        w.Step();
+        w.CastRays(&ray, &hit, 0, 1);
+        Assert.Equal(5, hit.Body);
+        w.Dispose();
+    }
+
+    [Fact]
+    public void PositiveGroupQueryFindsItsGroupInAMixedNode()
+    {
+        var w = World.Create(64);
+        w.Gravity = V3.Zero;
+        w.DynamicTree.Layered = true;
+        int ball = w.Shapes.AddSphere(V3.Zero, 0.5f);
+        for (int i = 0; i < 40; i++) w.AddDynamic(ball, new Pose(Q.Identity, new V3(i * 2f, 0f, 0f)), 1f, new Filter(2u, 2u, i == 5 ? 7 : 0));
+        w.UpdateBroadphase();
+        Assert.True(w.LayeredRaysReady);
+        var ray = new RayCastInput { Origin = new V3(10f, 5f, 0f), Direction = V3.Down, MaxDistance = 10f, Filter = new Filter(0u, 0u, 7), IgnoreBody = -1 };
+        RayCastHit hit;
+        w.CastRays(&ray, &hit, 0, 1);
+        Assert.Equal(5, hit.Body);
+        ray.Filter = new Filter(0u, 0u, 6);
+        w.CastRays(&ray, &hit, 0, 1);
+        Assert.Equal(-1, hit.Body);
+        w.Dispose();
+    }
+
+    [Fact]
+    public void HandEditedFilterIsSeenBeforeTheNextStep()
+    {
+        var w = World.Create(64);
+        w.Gravity = V3.Zero;
+        w.DynamicTree.Layered = true;
+        int ball = w.Shapes.AddSphere(V3.Zero, 0.5f);
+        for (int i = 0; i < 40; i++) w.AddDynamic(ball, new Pose(Q.Identity, new V3(i * 2f, 0f, 0f)), 1f, new Filter(2u, 0xffffffffu));
+        var ray = new RayCastInput { Origin = new V3(10f, 5f, 0f), Direction = V3.Down, MaxDistance = 10f, Filter = new Filter(4u, 4u), IgnoreBody = -1 };
+        RayCastHit hit;
+        w.Step();
+        w.Step();
+        Assert.True(w.LayeredRaysReady);
+        w.CastRays(&ray, &hit, 0, 1);
+        Assert.Equal(-1, hit.Body);
+        w.BodyRef(5).Filter = new Filter(4u, 4u);
+        w.BodyRef(5).BaseFilter = new Filter(4u, 4u);
+        Assert.False(w.LayeredRaysReady);
+        w.CastRays(&ray, &hit, 0, 1);
+        Assert.Equal(5, hit.Body);
+        w.Step();
+        Assert.True(w.LayeredRaysReady);
+        w.CastRays(&ray, &hit, 0, 1);
+        Assert.Equal(5, hit.Body);
+        w.Dispose();
+    }
+}

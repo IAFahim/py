@@ -92,18 +92,21 @@ namespace Py
             return s;
         }
 
-        void StartBroadphase()
+        void StartBroadphase(float dt)
         {
             UpdateStaticBroadphase();
             var s = dyn.Shared;
             s->Bodies = Bodies.Ptr;
+            s->Motions = Motions.Ptr;
             s->Shapes = Shapes.Shapes.Ptr;
             s->Bounds = Bounds.Ptr;
+            s->H = dt;
             s->Count = Bodies.Length;
-            StepTeam.Phase(s, StepPhase.MovedBounds);
+            StepTeam.Phase(s, StepPhase.DampMovedBounds);
             bool moved = !dyn.Fresh || dyn.FreshTick != Tick || builtDynamicVersion != dynamicVersion;
             for (int k = 0; k < s->Workers; k++) moved |= s->Scratch[k].Moved;
             if (moved) FinishBroadphase();
+            else RefreshLayers();
         }
 
         void ParallelBroadphase()
@@ -127,7 +130,23 @@ namespace Py
                     s->Owner = null;
                 }
             }
-            FinishBroadphase(pieces);
+            if (!RefitBroadphase(pieces)) return;
+            int builds = s->Workers > 1 ? PlanRebuild(4 * s->Workers) : 0;
+            if (builds > 0)
+            {
+                fixed (World* self = &this)
+                {
+                    s->Owner = self;
+                    for (; builds > 0; builds = ContinueRebuild())
+                    {
+                        s->Count = builds;
+                        s->TaskNext.Value = 0;
+                        StepTeam.Phase(s, StepPhase.RebuildTree);
+                    }
+                    s->Owner = null;
+                }
+            }
+            FinishRebuild();
         }
 
         void Advance()
@@ -143,7 +162,7 @@ namespace Py
             WakeSpanEdges(Tick);
             ApplyExternal(dt);
             Lap(0);
-            StartBroadphase();
+            StartBroadphase(dt);
             Lap(1);
             FindPairs(dt);
             GatherBodies();
@@ -267,15 +286,6 @@ namespace Py
             Pushes.Clear();
             WakeForced();
             ApplyForces(dt);
-            for (int i = 0; i < n; i++)
-            {
-                ref var b = ref bodies[i];
-                if (!b.IsAlive || !b.IsDynamic || (b.Flags & (BodyFlags.Kinematic | BodyFlags.Sleeping)) != 0 || (b.Mode & Modes.Frozen) != 0) continue;
-                ref var m = ref motions[i];
-                m.Linear *= M.Clamp(1f - m.LinearDamping * dt, 0f, 1f);
-                m.Angular *= M.Clamp(1f - m.AngularDamping * dt, 0f, 1f);
-                if (m.MaxLinearSpeed > 0f) m.Linear = M.ClampLength(m.Linear, m.MaxLinearSpeed);
-            }
         }
 
         void GatherBodies()

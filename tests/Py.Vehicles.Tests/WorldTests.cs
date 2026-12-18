@@ -116,6 +116,143 @@ namespace Py.Vehicles.Tests
         }
 
         [Fact]
+        public void SkippingVehiclesWithoutReactionsPushesExactlyWhatEveryContactPushes()
+        {
+            using WorldFleet fleet = new WorldFleet(4, spacing: 12f);
+            int deck = fleet.World.Shapes.AddBox(V3.Zero, new V3(3f, 0.1f, 3f), Q.Identity);
+            int first = fleet.World.AddDynamic(deck, new Pose(Q.Identity, new V3(12f, 0.1f, 0f)), 800f, Filter.Default);
+            int second = fleet.World.AddDynamic(deck, new Pose(Q.Identity, new V3(0f, 0.1f, 24f)), 800f, Filter.Default);
+            fleet.UseWorldStep = true;
+            for (int v = 0; v < 4; v++)
+            {
+                fleet.Inputs[v].Throttle = 0.5f;
+            }
+
+            for (int frame = 0; frame < 20; frame++)
+            {
+                fleet.Step(Dt);
+                fleet.World.UpdateBroadphase();
+                VehicleWorld.Step(in fleet.World, fleet.BodyIds, fleet.Chassis, fleet.Specs, fleet.States, fleet.Inputs, fleet.Wheels, fleet.WheelSpecs, fleet.Contacts, fleet.Telemetry, fleet.Table, Dt, 0, 4);
+                for (int v = 0; v < 4; v++)
+                {
+                    int expected = 0;
+                    for (int w = 0; w < VehiclePresets.CarWheelCount; w++)
+                    {
+                        ref WheelContact contact = ref fleet.Contacts[v * VehiclePresets.CarWheelCount + w];
+                        if (contact.Grounded != 0 && (contact.Body == first || contact.Body == second)) expected++;
+                    }
+
+                    Assert.Equal(expected, fleet.Telemetry[v].Reactions);
+                }
+
+                Assert.Equal(0, fleet.Telemetry[0].Reactions);
+                Assert.Equal(0, fleet.Telemetry[3].Reactions);
+                Assert.True(fleet.Telemetry[1].Reactions > 0);
+                Assert.True(fleet.Telemetry[2].Reactions > 0);
+                fleet.World.Pushes.Clear();
+                VehicleWorld.ApplyReactions(ref fleet.World, fleet.Specs, fleet.Telemetry, fleet.Contacts);
+                Push[] skipped = new Push[fleet.World.Pushes.Length];
+                for (int i = 0; i < skipped.Length; i++)
+                {
+                    skipped[i] = fleet.World.Pushes[i];
+                }
+
+                fleet.World.Pushes.Clear();
+                VehicleWorld.ApplyReactions(ref fleet.World, fleet.Contacts);
+                Assert.Equal(skipped.Length, fleet.World.Pushes.Length);
+                Assert.True(skipped.Length > 0);
+                for (int i = 0; i < skipped.Length; i++)
+                {
+                    Push all = fleet.World.Pushes[i];
+                    Assert.Equal(all.Body, skipped[i].Body);
+                    Assert.Equal(all.Impulse, skipped[i].Impulse);
+                    Assert.Equal(all.AngularImpulse, skipped[i].AngularImpulse);
+                }
+
+                fleet.World.Pushes.Clear();
+            }
+        }
+
+        [Fact]
+        public void StoringMotionsInRangesThenWakingMatchesTheSerialStore()
+        {
+            const int count = 6;
+            using WorldFleet fleet = new WorldFleet(count, spacing: 8f);
+            fleet.UseWorldStep = true;
+            fleet.World.SolverIterations = 2;
+            fleet.Specs[5].Disabled = 1;
+            Motion[] serial = new Motion[count];
+            int kept = 0;
+            int woken = 0;
+            int skipped = 0;
+            for (int frame = 0; frame < 400; frame++)
+            {
+                float throttle = frame >= 300 ? 0.6f : 0f;
+                fleet.Inputs[1].Throttle = throttle;
+                fleet.Inputs[3].Throttle = frame < 30 ? 0.4f : 0f;
+                fleet.World.UpdateBroadphase();
+                VehicleWorld.Step(in fleet.World, fleet.BodyIds, fleet.Chassis, fleet.Specs, fleet.States, fleet.Inputs, fleet.Wheels, fleet.WheelSpecs, fleet.Contacts, fleet.Telemetry, fleet.Table, Dt, 0, count);
+                Motion[] before = new Motion[count];
+                for (int v = 0; v < count; v++)
+                {
+                    before[v] = fleet.Motion(v);
+                }
+
+                fleet.World.Pushes.Clear();
+                VehicleWorld.Store(ref fleet.World, fleet.BodyIds, fleet.Chassis, fleet.Specs, fleet.Telemetry, 0, count);
+                Push[] pushes = new Push[fleet.World.Pushes.Length];
+                for (int i = 0; i < pushes.Length; i++)
+                {
+                    pushes[i] = fleet.World.Pushes[i];
+                }
+
+                for (int v = 0; v < count; v++)
+                {
+                    serial[v] = fleet.Motion(v);
+                    fleet.Motion(v) = before[v];
+                }
+
+                fleet.World.Pushes.Clear();
+                VehicleWorld.StoreMotions(in fleet.World, fleet.BodyIds, fleet.Chassis, fleet.Telemetry, 3, count);
+                VehicleWorld.StoreMotions(in fleet.World, fleet.BodyIds, fleet.Chassis, fleet.Telemetry, 0, 3);
+                VehicleWorld.Wake(ref fleet.World, fleet.BodyIds, fleet.Telemetry);
+                Assert.Equal(pushes.Length, fleet.World.Pushes.Length);
+                for (int i = 0; i < pushes.Length; i++)
+                {
+                    Assert.Equal(pushes[i].Body, fleet.World.Pushes[i].Body);
+                    Assert.Equal(pushes[i].Impulse, fleet.World.Pushes[i].Impulse);
+                }
+
+                for (int v = 0; v < count; v++)
+                {
+                    Same(serial[v].Linear, fleet.Motion(v).Linear);
+                    Same(serial[v].Angular, fleet.Motion(v).Angular);
+                    VehicleStore store = fleet.Telemetry[v].Store;
+                    kept += store == VehicleStore.Skip && v != 5 ? 1 : 0;
+                    woken += store == VehicleStore.WriteAndWake ? 1 : 0;
+                    skipped += store == VehicleStore.Skip && v == 5 ? 1 : 0;
+                }
+
+                Assert.Equal(VehicleStore.Skip, fleet.Telemetry[5].Store);
+                VehicleWorld.ApplyReactions(ref fleet.World, fleet.Specs, fleet.Telemetry, fleet.Contacts);
+                fleet.World.FixedDelta = Dt;
+                fleet.World.Step();
+            }
+
+            Assert.True(kept > 0);
+            Assert.True(woken > 0);
+            Assert.Equal(400, skipped);
+            Assert.False(fleet.World.IsSleeping(fleet.BodyIds[1]));
+        }
+
+        static void Same(V3 expected, V3 actual)
+        {
+            Assert.Equal(BitConverter.SingleToInt32Bits(expected.x), BitConverter.SingleToInt32Bits(actual.x));
+            Assert.Equal(BitConverter.SingleToInt32Bits(expected.y), BitConverter.SingleToInt32Bits(actual.y));
+            Assert.Equal(BitConverter.SingleToInt32Bits(expected.z), BitConverter.SingleToInt32Bits(actual.z));
+        }
+
+        [Fact]
         public void ACarRidesAKinematicPlatform()
         {
             using WorldFleet fleet = new WorldFleet(1, addGround: false);

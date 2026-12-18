@@ -85,7 +85,7 @@ namespace Py.Vehicles
             hit.Body = body;
             hit.Distance = distance;
             hit.BodyVelocity = VehicleWorld.PointVelocity(in World, body, point);
-            hit.Surface = World.BodyRef(body).Material;
+            hit.Surface = World.Bodies[body].Material;
             hit.GripLoss = GripLoss(hit.Surface);
             return true;
         }
@@ -215,7 +215,7 @@ namespace Py.Vehicles
         public static V3 PointVelocity(in World world, int body, V3 point)
         {
             if ((uint)body >= (uint)world.BodyCount) return V3.Zero;
-            ref Body b = ref world.BodyRef(body);
+            ref Body b = ref world.Bodies[body];
             if (!b.IsAlive || !b.IsDynamic) return V3.Zero;
             ref Motion m = ref world.MotionRef(body);
             Q inertia = b.Pose.rot * m.CenterOfMass.rot;
@@ -228,7 +228,7 @@ namespace Py.Vehicles
             for (int v = start; v < end; v++)
             {
                 int id = bodies[v];
-                chassis[v] = VehicleBody.Load(world.BodyRef(id).Pose, world.MotionRef(id));
+                chassis[v].LoadFrom(world.Bodies[id].Pose, world.MotionRef(id));
             }
         }
 
@@ -253,6 +253,28 @@ namespace Py.Vehicles
                 }
 
                 chassis[v].Store(ref world.MotionRef(id));
+            }
+        }
+
+        public static void StoreMotions(in World world, ReadOnlySpan<int> bodies, ReadOnlySpan<VehicleBody> chassis, ReadOnlySpan<VehicleTelemetry> telemetry, int start, int end)
+        {
+            for (int v = start; v < end; v++)
+            {
+                if (telemetry[v].Store != VehicleStore.Skip)
+                {
+                    chassis[v].Store(ref world.MotionRef(bodies[v]));
+                }
+            }
+        }
+
+        public static void Wake(ref World world, ReadOnlySpan<int> bodies, ReadOnlySpan<VehicleTelemetry> telemetry)
+        {
+            for (int v = 0; v < telemetry.Length; v++)
+            {
+                if (telemetry[v].Store == VehicleStore.WriteAndWake)
+                {
+                    world.AddPush(new Push { Body = bodies[v] });
+                }
             }
         }
 
@@ -369,7 +391,8 @@ namespace Py.Vehicles
                     ref readonly VehicleSpec spec = ref specs[v];
                     Span<WheelContact> wheelContacts = contacts.Slice(spec.FirstWheel, spec.WheelCount);
                     batched.Next = offset;
-                    if (world.IsSleeping(bodies[v])
+                    bool sleeping = world.IsSleeping(bodies[v]);
+                    if (sleeping
                         && VehicleSimulation.Rest(
                             ref chassis[v],
                             bodies[v],
@@ -385,6 +408,7 @@ namespace Py.Vehicles
                             deltaTime,
                             out telemetry[v]))
                     {
+                        telemetry[v].Reactions = Reactions(in world, wheelContacts);
                         offset += Rays(in spec, wheelSpecs);
                         continue;
                     }
@@ -403,6 +427,8 @@ namespace Py.Vehicles
                         ref batched,
                         world.Gravity,
                         deltaTime);
+                    telemetry[v].Reactions = Reactions(in world, wheelContacts);
+                    telemetry[v].Store = spec.Disabled != 0 ? VehicleStore.Skip : sleeping ? VehicleStore.WriteAndWake : VehicleStore.Write;
                     offset += Rays(in spec, wheelSpecs);
                 }
             }
@@ -425,16 +451,44 @@ namespace Py.Vehicles
             return rays;
         }
 
+        public static void ApplyReactions(ref World world, ReadOnlySpan<VehicleSpec> specs, ReadOnlySpan<VehicleTelemetry> telemetry, ReadOnlySpan<WheelContact> contacts)
+        {
+            for (int v = 0; v < specs.Length; v++)
+            {
+                if (telemetry[v].Reactions == 0) continue;
+                ref readonly VehicleSpec spec = ref specs[v];
+                ApplyReactions(ref world, contacts.Slice(spec.FirstWheel, spec.WheelCount));
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static byte Reactions(in World world, ReadOnlySpan<WheelContact> contacts)
+        {
+            int count = 0;
+            for (int i = 0; i < contacts.Length; i++)
+            {
+                if (Reacts(in world, in contacts[i])) count++;
+            }
+
+            return (byte)count;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static bool Reacts(in World world, in WheelContact contact)
+        {
+            if (contact.Grounded == 0 || (uint)contact.Body >= (uint)world.BodyCount) return false;
+            ref readonly Body b = ref world.Bodies[contact.Body];
+            return b.IsAlive && b.IsDynamic && (b.Flags & BodyFlags.Kinematic) == 0 && !(world.MotionRef(contact.Body).InvMass <= 0f);
+        }
+
         public static void ApplyReactions(ref World world, ReadOnlySpan<WheelContact> contacts)
         {
             for (int i = 0; i < contacts.Length; i++)
             {
                 ref readonly WheelContact contact = ref contacts[i];
-                if (contact.Grounded == 0 || (uint)contact.Body >= (uint)world.BodyCount) continue;
-                ref Body b = ref world.BodyRef(contact.Body);
-                if (!b.IsAlive || !b.IsDynamic || (b.Flags & BodyFlags.Kinematic) != 0) continue;
+                if (!Reacts(in world, in contact)) continue;
+                ref Body b = ref world.Bodies[contact.Body];
                 ref Motion m = ref world.MotionRef(contact.Body);
-                if (m.InvMass <= 0f) continue;
                 V3 impulse = -(contact.SuspensionImpulse + contact.FrictionImpulse);
                 if (impulse.x == 0f && impulse.y == 0f && impulse.z == 0f) continue;
                 V3 com = b.Pose.Apply(m.CenterOfMass.pos);

@@ -27,6 +27,8 @@ namespace Py.Micro
         int* parent;
         int* ticks;
         Aabb* bounds;
+        Motion* motions;
+        float* forces;
         Buf<ulong> keys;
         Buf<int> candidates;
         Buf<Manifold> manifolds;
@@ -57,6 +59,11 @@ namespace Py.Micro
             ticks = Data.Alloc<int>(solverBodies + 1);
             bounds = Data.Alloc<Aabb>(bodies);
             Buffer.MemoryCopy(w.Bounds.Ptr, bounds, (long)bodies * sizeof(Aabb), (long)bodies * sizeof(Aabb));
+            motions = Data.Alloc<Motion>(bodies);
+            Buffer.MemoryCopy(w.Motions.Ptr, motions, (long)bodies * sizeof(Motion), (long)bodies * sizeof(Motion));
+            forces = Data.Alloc<float>(6 * bodies + 1);
+            NativeMemory.Clear(forces, (nuint)((6 * bodies + 1) * sizeof(float)));
+            forces[5 * bodies + bodies - 1] = 1f;
             keys = new Buf<ulong>(16);
             candidates = new Buf<int>(16);
             manifolds = new Buf<Manifold>(16);
@@ -85,6 +92,8 @@ namespace Py.Micro
             Data.Free(parent);
             Data.Free(ticks);
             Data.Free(bounds);
+            Data.Free(motions);
+            Data.Free(forces);
             keys.Dispose();
             candidates.Dispose();
             manifolds.Dispose();
@@ -134,7 +143,10 @@ namespace Py.Micro
         }
 
         [Benchmark]
-        public bool MovedBounds() => StepKernels.MovedBounds(s->Bodies, s->Shapes, bounds, 0, bodies);
+        public bool DampMovedBounds() => StepKernels.DampMovedBounds(s->Bodies, motions, s->Shapes, bounds, 0f, 0, bodies);
+
+        [Benchmark]
+        public int NextForced() => WorldKernels.NextForced(forces, forces + bodies, forces + 2 * bodies, forces + 3 * bodies, forces + 4 * bodies, forces + 5 * bodies, 0, bodies);
 
         [Benchmark]
         public int Pairs()

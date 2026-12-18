@@ -55,6 +55,7 @@ namespace Py
         byte spansClean;
         Buf<int> freeList;
         Buf<Aabb> scratchAabb;
+        Buf<int> stamps;
         ulong staticStamp;
         ulong builtStaticStamp;
         byte staticDirty;
@@ -81,6 +82,8 @@ namespace Py
             w.DynamicTree = Bvh.Create(capacity);
             w.freeList = new Buf<int>(16);
             w.scratchAabb = new Buf<Aabb>(capacity);
+            w.stamps = new Buf<int>(2);
+            w.stamps.Resize(2);
             w.Gravity = new V3(0f, -9.81f, 0f);
             w.FixedDelta = 1f / 60f;
             w.CollisionTolerance = 0.1f;
@@ -95,7 +98,11 @@ namespace Py
         public readonly int BodyCount => Bodies.Length;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public readonly ref Body BodyRef(int id) => ref Bodies.Ptr[id];
+        public readonly ref Body BodyRef(int id)
+        {
+            if (DynamicTree.Layered) stamps.Ptr[0]++;
+            return ref Bodies.Ptr[id];
+        }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public readonly ref Motion MotionRef(int id) => ref Motions.Ptr[id];
@@ -281,15 +288,50 @@ namespace Py
 
         public void FinishBroadphase(int pieces)
         {
-            if (builtDynamicVersion != dynamicVersion)
+            if (RefitBroadphase(pieces)) RebuildDynamicTree();
+        }
+
+        public bool RefitBroadphase(int pieces)
+        {
+            if (builtDynamicVersion != dynamicVersion) return true;
+            if (pieces > 0 && DynamicTree.IsPlanned(pieces)) DynamicTree.FinishRefit(Bounds.Ptr);
+            else DynamicTree.Refit(Bounds.Ptr);
+            broadphaseStamp++;
+            bool rebuild = DynamicTree.Cost > DynamicTree.BuiltCost * RebuildRatio + 1e-3f;
+            if (!rebuild) RefreshLayers();
+            return rebuild;
+        }
+
+        internal void RefreshLayers()
+        {
+            if (!DynamicTree.Layered) return;
+            DynamicTree.RefreshLayers(Bodies.Ptr);
+            stamps.Ptr[1] = stamps.Ptr[0];
+        }
+
+        internal readonly bool LayeredRaysReady => DynamicTree.LayersReady && stamps.Ptr[0] == stamps.Ptr[1];
+
+        public int PlanRebuild(int target)
+        {
+            GatherDynamicIds();
+            return DynamicTree.PlanBuild(Bounds.Ptr, DynamicIds.Ptr, DynamicIds.Length, target);
+        }
+
+        public readonly void RebuildPiece(int piece) => DynamicTree.BuildPiece(piece);
+
+        public int ContinueRebuild() => DynamicTree.ContinueBuild();
+
+        public void FinishRebuild()
+        {
+            if (!DynamicTree.BuildOpen)
             {
                 RebuildDynamicTree();
                 return;
             }
-            if (pieces > 0 && DynamicTree.IsPlanned(pieces)) DynamicTree.FinishRefit(Bounds.Ptr);
-            else DynamicTree.Refit(Bounds.Ptr);
+            DynamicTree.FinishBuild();
+            builtDynamicVersion = dynamicVersion;
             broadphaseStamp++;
-            if (DynamicTree.Cost > DynamicTree.BuiltCost * RebuildRatio + 1e-3f) RebuildDynamicTree();
+            RefreshLayers();
         }
 
         public int PlanRefit(int target) => builtDynamicVersion != dynamicVersion ? 0 : DynamicTree.PlanRefit(target);
@@ -310,22 +352,29 @@ namespace Py
 
         const float RebuildRatio = 1.2f;
 
-        void RebuildDynamicTree()
+        void GatherDynamicIds()
         {
             int n = Bodies.Length;
             var bodies = Bodies.Ptr;
             DynamicIds.Clear();
             for (int i = 0; i < n; i++)
                 if ((bodies[i].Flags & (BodyFlags.Alive | BodyFlags.Dynamic)) == (BodyFlags.Alive | BodyFlags.Dynamic)) DynamicIds.Add(i);
+        }
+
+        void RebuildDynamicTree()
+        {
+            GatherDynamicIds();
             DynamicTree.BuildIndexed(Bounds.Ptr, DynamicIds.Ptr, DynamicIds.Length);
             builtDynamicVersion = dynamicVersion;
             broadphaseStamp++;
+            RefreshLayers();
         }
 
         public void Dispose()
         {
             Shapes.Dispose();
             Bodies.Dispose();
+            stamps.Dispose();
             Motions.Dispose();
             Bounds.Dispose();
             Materials.Dispose();

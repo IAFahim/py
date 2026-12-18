@@ -661,3 +661,238 @@ Where the 4-worker broadphase goes now, per frame: bounds 1.3 ms (parallel), ref
 At 4 workers "other" drops by about 3.1 ms per frame (about 40%), with grounded counts identical. One worker is unchanged.
 
 What remains at 4 workers, from a probe of each job: impulse apply and write-back about 1.6 ms (write-back is memory bound: one cache line read and one written per character), begin range and extent sums about 0.9 ms, scatter 0.55 ms, the two sizing passes about 0.35 ms each, counting 0.25 ms, and the serial cell prefix sum 0.25 ms. Each further cut is worth well under 1% of the frame, so the next targets are the 37 ms tree rebuild every ~24 frames and reusing each character's gathered region across frames (about 20% of character time).
+
+# Parallel tree rebuild (`character/rebuild`)
+
+## What changed
+
+- The dynamic tree rebuild runs in stages that split over workers: `World.PlanRebuild(target)` returns the pieces of the first stage, `RebuildPiece(k)` runs one piece, `ContinueRebuild()` returns the pieces of the next stage (0 when done), and `FinishRebuild()` lays the tree out. `RefitBroadphase(pieces)` is `FinishBroadphase` without the rebuild, and returns whether a rebuild is due.
+- Stage 1 loads ids and boxes in fixed 4096-item chunks with their bounds. Stage 2 splits every large top task of one tree level in parallel, one level per stage. Stage 3 builds each remaining subtree (at most `count / target` items) with the same split code, largest first, into its own slot of the node buffer.
+- `FinishRebuild` replays the serial depth-first order over the top nodes to find where each subtree's nodes go, slides each subtree down into place (in order, so it needs no second buffer: only `2 * depth + 2` spare nodes), and relabels child indices. Nodes, items, cost, wide nodes and index come out byte for byte the same as the serial build. `ParallelBuildTests` checks this for 2, 3, 16 and 64 pieces, pieces run forward and backward, and parallel `World.Step` against serial.
+- The serial build now takes its root bounds from the same 4096-item chunks, so serial and parallel agree even for NaN boxes. For finite boxes the bounds are the same as before.
+- `World.Step` with workers uses the stages through a new `StepPhase.RebuildTree`. Trees under 8192 items keep the serial build.
+
+## Results
+
+100k characters, 120 frames, 4 vCPU VM, against main (`b055125`). "Worst frame" is the slowest broadphase frame, which is the frame with a rebuild.
+
+| Run | Broadphase ms, worst frame (main) | Broadphase ms, worst frame (this) |
+|---|---|---|
+| 1 | 5.15, 40.42 | 3.92, 25.40 |
+| 2 | 4.87, 39.67 | 3.69, 20.05 |
+| 3 | 4.19, 48.65 | 3.57, 19.86 |
+
+The rebuild hitch halves (about 40 to 45 ms down to about 20 ms) and the average broadphase drops by about 1 ms. Grounded counts, both digests and all goldens are unchanged. `TreeRebuildBench` at 20k boxes, one thread: staged 4.70 ms against serial 4.92 ms, no allocation.
+
+Stage times for one rebuild at 4 workers: id gather 0.8 ms (serial), load 0.5, the single root split 2 to 2.5, the two level-1 splits 1 to 1.5, deeper levels about 0.5 each, subtrees 5 to 6.5, finish 2 to 3 (layout and slide 0.6, cost 0.4, wide nodes 1.5). The root split is one task and the subtrees are about 22 ms of work, so the next cuts are a chunked root split and a faster `SplitVector`: perf shows it at 43% of a serial rebuild and `Partition` at 19%, both bound by stores into the bin accumulators and box swaps.
+
+# Barrier: short spin, then park (`core/barrier-spin-park`)
+
+`SpinBarrier.Wait` used to spin 64 times, then call `Thread.Yield` 96 times before parking. When other processes keep the cores busy, each yield can give away a whole scheduler timeslice, and a step pays that at every phase and solver color barrier. The wait now spins the same 64 times (`SpinWait(16)`, about 32 µs) and then parks on the monitor, with no yield phase. A longer pure spin (1024, the reverted PR 41) won under busy loops but took CPU from other managed threads and made `Py.Tests` about 40% slower. A budget that adapted to recent waits had the same problem (36 to 43 s), so it was dropped.
+
+Paired runs, 4 vCPU VM, `Py.Bench solver 1000 2000 w=4` median step ms (1000 / 2000 bodies), and `dotnet test tests/Py.Tests -c Release --no-build` wall seconds:
+
+| case | main (88b4639) | spin 64 then park | adaptive 64 to 1024 |
+|---|---|---|---|
+| idle, run 1 | 1.87 / 2.99 | 1.96 / 2.91 | 2.61 / 3.18 |
+| idle, run 2 | 2.24 / 3.28 | 2.12 / 3.72 | 2.05 / 3.47 |
+| idle, run 3 | 1.91 / 3.16 | 1.85 / 3.17 | 2.35 / 2.92 |
+| 4 busy `yes` loops, run 1 | 91.96 / 91.60 | 10.91 / 14.49 | 11.52 / 17.26 |
+| 4 busy `yes` loops, run 2 | 71.53 / 110.95 | 11.04 / 16.00 | 12.84 / 16.46 |
+| Py.Tests wall, s | 24.4 / 19.1 / 21.5 | 20.6 / 20.1 / 21.3 | 42.9 / 36.4 / 40.9 |
+
+# Character limits: what was measured and dropped (`character/grid-tests`)
+
+Kept here so nobody retries these without new evidence. All on the 4-core Xeon VM, one thread unless noted, main `88b4639` to `c4152b1`.
+
+## The update is compute-bound
+
+`phases N frames`, uninstrumented `UpdateCharacter`, ns per character, two runs:
+
+| Characters | Run 1 | Run 2 |
+|---|---|---|
+| 4,000 | 1512 | 1225 |
+| 20,000 | 1148 | 1264 |
+| 100,000 | 1340 | 1251 |
+
+Flat from about L2 size to well past it, so shrinking per-character data (`CharacterState` 156 B, `CharacterProperties` 32 B, `StoredCharacterData` 32 B, `CharacterRestState` 48 B, 8 x 68 B `StatefulHit`, `StaticRegion` 32 B, `Body` 80 B) would buy little in index order.
+
+Per-core budget at 100k: the main bench gives characters 147 / 152 ms at 1 worker, 92 / 96 at 2, 54 / 55 at 4 (2.7x), about 63 ms per frame in total at 4 workers against 16.6 ms. Per-worker busy time is within about 10% of the mean, so it is not load imbalance.
+
+## Dropped
+
+- **Grid snapshot of filters and query flags.** Gather's sample share fell by about 2 points, but the Body miss only moved into the sweep, which reads that Body anyway. Paired wall clock over 9 interleaved runs: ratio 0.996, faster in 5 of 9.
+- **Updating characters in grid-cell order.** Shuffling only the update order costs 25 to 75% (1233 vs 2140, 1197 vs 1553, 1413 vs 1762 ns), but that is lost prefetch on each character's own data. With swap-remove the arrays stay dense, so index order is already best. Five interleaved rounds at 20k, cell vs index order: row-major spawn 1436 / 1497 / 1285 / 1326 / 1360 vs 1287 / 1158 / 1615 / 1583 / 1184; scattered spawn 1625 / 1529 / 1330 / 1641 / 1666 vs 1246 / 1300 / 1343 / 1386 / 1452. Digests match in every mode, so results do not depend on update order.
+- **SIMD capsule-vs-box batch for the ground probe.** Per down sweep: 3.6 candidates, 1.5 pass the block test, 0.74 narrowphase calls (0.53 box, 0.21 capsule), 0.57 hits. Fewer than one call per sweep, so there is nothing to batch.
+- **SIMD fast path for isolated characters.** Over 7.2M region gathers, 16.1% have no dynamic body besides the character itself, 9.4% have only the floor, and the mean is 1.99 dynamic bodies per region. The case covers too few updates to pay.
+- **Inlining `BasicHit.From`.** About 0.5 point of samples.
+
+Profile notes: in `phases 20000 120` the first ~3 s run at tier 0 (setup and warmup), so sample shares should skip them. In steady state the region gather is about half of Grounding (Gather 8.6%, GatherStatic 2.5%, Pack 2.1%, OverlapPruned 1.2% of samples), and the rest of the character profile is flat.
+
+# Vehicle body load in place (`vehicles/load-in-place`)
+
+## What changed
+
+`VehicleWorld.Load` wrote each chassis as `chassis[v] = VehicleBody.Load(pose, motion)`. The 96-byte struct was built in a stack temporary and then block-copied into the span. The loop now calls `chassis[v].LoadFrom(pose, motion)`, which writes each field straight into the span slot. `VehicleBody.Load` keeps its by-value signature and calls the same `LoadFrom`, so both paths share one body with the same operation order.
+
+## Results
+
+Same machine, builds interleaved, pinned to one core, median of 41 rounds over 1024 cars, ns per vehicle:
+
+| method | main c4152b1 | in place |
+|---|---|---|
+| VehicleWorld.Load | 38.2 / 38.3 / 38.3 | 7.9 / 7.8 / 7.9 |
+| VehicleBody.Load | 43.7 / 42.8 / 43.0 | 40.1 / 39.7 / 48.5 |
+
+`VehicleWorld.Load` is 4.8x faster. `VehicleBody.Load` still returns a copy, so it does not change. At 10k vehicles the load is about 0.3 ms of an 18 ms frame, under this VM's noise, so the whole-frame figure moves within noise (18.4 ms main, 18.4 ms branch).
+
+Digests at 10k are identical for `--world` (8206849932D86005), `--round` (820A5C895F3A8B1F), `--solver` (7EA35711DEF4BE22), `--solver --round` (CF58D1385642D58D), `--parallel` (8206849932D86005) and `--parked` (7D06C75A6F57E4B5). `--verify` digests at 10k, 100k and 1M are unchanged. Goldens are identical at w1 and w4.
+
+# Lane solver vectors by reference (`vehicles/lane-in`)
+
+## What changed
+
+`SolveLanes` cannot tier up (it uses `stackalloc`), so it is compiled once with full opts and no PGO. It passed `gravity` and `com` by value to `SolveConstants` and `Gather`. On x64 SysV a 12-byte `V3` travels in two XMM registers, so the JIT stored the three floats to stack slots one at a time and read the first two back with one 8-byte load. That load cannot be forwarded from two 4-byte stores and stalls until the stores retire. `perf annotate` put 15% of the `SolveLanes` samples on those reloads. `Solve`, `SolveLanes`, `SolveScalar`, `SolveConstants` and `Gather` now take `in V3` (and `in Q` for the inertia frame), so each call passes an address. The public `VehicleSimulation.Step` keeps its by-value `V3 gravity`.
+
+## Results
+
+Scanning the JIT output of every optimized method in a `--world` run, `SolveLanes` had 4 of these repacks and now has 0. The other matches are small methods that are inlined on the hot path.
+
+Builds interleaved on the same VM, median ns per vehicle:
+
+| method | main | `in` |
+|---|---|---|
+| VehicleSimulation.Step 2 substeps (8 pairs) | 818 | 810 |
+| VehicleSimulation.Step 12 substeps (8 pairs) | 2160 | 2144 |
+| VehicleSimulation.Solve 1 substep (10 pairs) | 236 | 238 |
+
+The gain is about 1% of a step, which is the size of the stall. The single-substep path, which uses `SolveScalar`, is unchanged. Digests at 10k are identical for default, `--round`, `--solver`, `--solver --round`, `--parallel`, `--parked` and `--substeps 12`; `--verify` at 1k, 10k, 100k and 1M is unchanged; goldens are identical at w1 and w4.
+
+# Vehicles at scale (`vehicles/bench-world-workers`)
+
+## Bench fix
+
+`Py.Vehicles.Bench --world --solver --parallel` stepped the vehicles on all cores but called `World.Step()`, which is one worker, so the rigid-body half of the frame stayed serial. The test fleet now calls `World.Step(Environment.ProcessorCount)` when it steps in parallel. Digests are unchanged (the world step is deterministic across worker counts), and the vehicle tests that compare parallel against serial now cover a multi-worker world step too.
+
+## Scaling, `--world --solver`, 4 vCPU VM
+
+| vehicles | one core, best | ns per vehicle | 4 cores, world on 1 worker, best | 4 cores, world on 4 workers, best |
+|---|---|---|---|---|
+| 1k | 2.62 ms | 2620 | 3.28 ms | 3.39 ms |
+| 10k | 20.0 ms | 2000 | 7.65 ms | 7.27 ms |
+| 50k | 100.1 ms | 2002 | 46.3 ms | 37.4 ms |
+
+Medians on this VM run 15 to 40% above the best frame, so the best frame is the steadier figure. Cost per vehicle is flat from 10k to 50k on one core. At 1k the fixed cost of the world step is a larger share, and 4 cores lose to 1. At 50k, 4 cores give 2.2x with the world step on one worker and 2.7x with it on four.
+
+## One-core split and profile
+
+At 50k the one-core frame is about 61% vehicles, 38% store, reactions and `World.Step`, and 1% broadphase. Steady-state samples (after the first 4 s of tier-up):
+
+| function | 10k | 50k |
+|---|---|---|
+| Bvh.Sweep (wheel rays) | 14.3% | 17.6% |
+| VehicleSimulation.Prepare | 13.3% | 11.4% |
+| StepGroup (lane friction) | 8.0% | 9.3% |
+| VehicleWorld.StepRange | 5.0% | 5.8% |
+| SolveLanes | 3.6% | 4.7% |
+| Control | 3.5% | 4.4% |
+| M.SinCos | 3.0% | 3.9% |
+| Narrow.RayBox | 3.5% | 3.8% |
+
+The ray traversal is the only part whose share grows with the fleet, from 14% to 18%, as the tree gets deeper. Everything else is flat. With 4 cores the main thread still runs `Store`, `ApplyReactions`, the broadphase update and the bench's own bookkeeping alone, which is what stops the 50k case short of 4x.
+
+# Skip cars with no reaction to push (`vehicles/reaction-skip`)
+
+## What changed
+
+`VehicleWorld.ApplyReactions(ref World, contacts)` runs on one thread after the parallel vehicle step and reads every 92-byte `WheelContact` to find the few that stand on a dynamic body. At 50k cars that is 18 MB a frame. `perf annotate` put 83% of its samples on the first load of each contact, so it was bound by memory bandwidth, not work. `StepRange` now counts, while the vehicle's contacts are still in L1, how many of them stand on a body that will take a push, and stores the count in a new `VehicleTelemetry.Reactions` byte (the struct stays 24 bytes; it used padding). A new overload `ApplyReactions(ref World, specs, telemetry, contacts)` skips cars whose count is 0 and runs the unchanged per-contact code on the rest. The fleet, the bench and the golden scenes use it.
+
+## Results
+
+Steady-state samples at 50k cars, `--world --solver`, one core:
+
+| function | main a47df9c | skip |
+|---|---|---|
+| VehicleWorld.ApplyReactions | 1.87% | 0.09% |
+| VehicleWorld.StepRange (now also counts) | 6.3% | 6.9% |
+
+On one core that is about 1.2% of the frame. With 4 cores the count runs in the parallel part and the serial reaction pass goes away: best frame at 50k over three interleaved runs is 37.6 / 37.4 / 38.2 ms on main and 35.6 / 34.3 / 38.0 ms with the skip. In cache (1024 cars, method bench) the reaction pass goes from 5.2 ns per car (1.3 ns per wheel) to 1.3 ns per car.
+
+Digests at 10k are identical to main for default, `--round`, `--solver`, `--solver --round`, `--parallel`, `--parked`, `--substeps 12` and `--solver --parallel`; `--verify` at 1k to 1M is unchanged; goldens are identical at w1 and w4. A new test checks the count against the contacts and that both overloads push the same bits in the same order with cars on dynamic platforms.
+
+# Store chassis motions on worker threads (`vehicles/parallel-store`)
+
+## What changed
+
+`VehicleWorld.Store` ran on one thread after the parallel vehicle step. For each car it read the spec (for `Disabled`), the body flags (for sleep) and the telemetry, wrote the chassis velocity into the world `Motion`, and added a zero push to wake a sleeping chassis. Pushes share one buffer, so it could not run in ranges. `StepRange` now records the decision in a new `VehicleTelemetry.Store` byte (`Skip`, `Write` or `WriteAndWake`; the struct stays 24 bytes) while the spec and body flags are already loaded. Two new methods split the work: `StoreMotions(in World, bodies, chassis, telemetry, start, end)` writes motions only, reads no spec and no body flags, and touches no other car, so its ranges can run on separate threads; `Wake(ref World, bodies, telemetry)` then adds the wake pushes on one thread, in car order. Together they give the same motions and the same pushes in the same order as `Store`, which stays as it was. The store phase needs its own barrier after the vehicle step, because during `Step` a wheel resting on another car reads that car's velocity from the world. It cannot go inside `World.Step`'s worker phases without a core hook. The test fleet runs the store on workers from 8192 cars up and on one thread below that.
+
+## Results
+
+Store phase only, timed inside real 4-core frames, alternating serial and worker store frame by frame on the same fleet (median of 100 each, two runs):
+
+| cars | serial `StoreMotions` + `Wake` | worker `StoreMotions` + serial `Wake` |
+|---|---|---|
+| 1,000 | 0.014 / 0.029 ms | 0.040 / 0.065 ms |
+| 10,000 | 0.125 / 0.144 ms | 0.108 / 0.131 ms |
+| 50,000 | 1.18 / 1.38 ms | 0.70 / 0.85 ms |
+
+The old `Store` took 2.1 ms at 50k in the one-core split; about 0.65 ms of that was the spec read alone. On one core the whole frame is unchanged, because `World.Step` then loads the body lines that `Store` used to load. Whole 4-core frames, alternating old `Store` and the new path on one fleet, 150 frames each (median, two runs): 1k 7.19 / 4.67 ms against 7.19 / 4.38 ms, 10k 11.2 / 12.0 ms against 11.7 / 12.3 ms, 50k 58.4 / 62.9 ms against 55.8 / 60.4 ms. The VM's noise is larger than the 1k and 10k differences; at 50k the median drops by about 2.5 ms. In cache (1024 cars, method bench, `DOTNET_TieredCompilation=0`) `Store` is 12.6 ns per car, `StoreMotions` 9.0 ns and `Wake` 0.7 ns. With tiered compilation the method bench reads `Wake` at about 10 ns, because it stays on its first-tier code for that run; the frame bench does not show this.
+
+Digests at 10k are identical to main for default, `--round`, `--solver`, `--solver --round`, `--parallel`, `--parked`, `--substeps 12`, `--solver --parallel` and `--solver --parallel --parked`; `--verify` is unchanged; goldens are identical at w1 and w4 (the golden scenes still call `Store`). A new test runs `StoreMotions` over two ranges in reverse order plus `Wake` against `Store` every frame, bit for bit, with resting, waking and disabled cars.
+
+# Layer filters on the dynamic tree (`vehicles/wheel-sweep`)
+
+## What changed
+
+At 50k cars the wheel rays' walk of the dynamic tree (`Bvh.Sweep` from `World.CastRays`) was the only part of a vehicle frame that grew with the fleet: 14% of one-core samples at 10k and 15 to 18% at 50k, about 105 ns per ray over 4 internal nodes and 2.3 items. A warm second pass over the same rays cost 75% of the first, so it was bound by the per-node work rather than memory. Every item it reached was a chassis that `SolidRayVisitor` then rejects by filter.
+
+`Bvh.Layered` (off by default; the vehicle test fleet and bench turn it on for `World.DynamicTree`) keeps one `Filter` per wide child slot: the OR of `BelongsTo` and `CollidesWith` of every body below it, and the group index when all of them share it. A slot whose bodies mix a positive group with others is marked mixed and is never skipped by a query with a positive group. `Bvh.SweepLayered` is `Bvh.Sweep` with one extra test per node: the four slot filters are checked against the ray's filter and rejected slots are dropped from the ray mask. Skipping is exact, because the visitor rejects such a body first, with no side effects, so hits, their order and every later `maxFraction` are the same bits. The unions are computed bottom-up from the bodies after every build, refit and no-move broadphase update (`World.RefreshLayers`), so they follow `ModeSpan` filter changes; they are invalid (and the sweep falls back to `Sweep`) whenever the tree's build count changed since the last refresh.
+
+## Results
+
+Paired in one process, alternating the flag every 2 frames, median frame, `--world --solver` (4 vCPU VM):
+
+| cars | 1 core plain | 1 core layered | 4 cores plain | 4 cores layered |
+|---|---|---|---|---|
+| 1k | 3.57 ms | 3.07 ms (-14%) | 2.96 ms | 2.72 ms (-8%) |
+| 10k | 35.5 ms | 30.1 ms (-15%) | 17.5 ms | 15.5 ms (-12%) |
+| 50k | 131.8 ms | 108.7 ms (-18%) | 53.3 ms | 48.3 ms (-9%) |
+
+One-core samples at 50k: the dynamic sweep goes from about 15% to 2.1% (`SweepLayered`); the static tree sweep is unchanged. Refreshing the unions costs about 3.5 ns per body (14 us for the 4096-body pile in `LayeredRayBench.RefreshLayers`), about 0.2 ms a frame at 50k. In the pile (rays straight down through a mixed stack, a filter that accepts one body in eight) the per-ray cost is the same within noise, since nearly every slot holds an accepted body.
+
+Dropped on the way, all bit-identical and all slower or no better: the indexed grid on the dynamic tree (the grid build adds about 11 ms of broadphase at 50k), a hoisted SIMD ray walk (80 ns against 55 ns per ray in a micro bench), and tracing packets of 4 rays through the union of their boxes and replaying per ray (13% plus 4.7% of samples against 15%).
+
+Digests at 10k are identical to main for all nine flag sets, `--verify` is unchanged, and goldens are identical at w1 and w4. New tests cast 6000 random rays with random filters (including zero, default, negative and positive groups) at 900 bodies with and without layers after a build, 30 steps, a filter change and a rebuild, under three seeds, and compare every hit field bit for bit; others check that a filter span reaches the unions when nothing moves and that a positive-group query finds its body in a mixed node.
+
+
+# Step start in the parallel bounds pass (`core/apply-external`)
+
+## What changed
+
+`World.Step` started with `ApplyExternal` on the main thread: the pushes, `WakeForced`, `ApplyForces`, then a damping loop over every body. `WakeForced` and the damping loop each walked all 80-byte `Body` records, and `perf annotate` put 97% of `WakeForced`'s samples on the load of the sleeping flag. Right after it, the `MovedBounds` phase walked the same records again on the workers. At 50k cars `ApplyExternal` was about 0.9% of one-core samples, all of it serial.
+
+- Damping now runs inside the bounds phase (`StepPhase.DampMovedBounds`, `StepKernels.DampMovedBounds`), per body, just before that body's bounds. Nothing between the two reads velocities (the bounds use only the pose), each body is damped with the same expressions and the same filter as before, and no body depends on another, so the bits are the same at any worker count.
+- `WakeForced` first scans the six force and torque columns (24 bytes a body, 8 or 4 bodies a step with `Vector256` or `Vector128`, a scalar loop otherwise) with `WorldKernels.NextForced`, and reads a body's flags only where a force is not ±0. It wakes the same bodies in the same order.
+
+## Results
+
+Time from the start of `ApplyExternal` to the end of the bounds phase, paired in one process (old and new code alternating every 2 frames), median, `--world --solver`, two runs:
+
+| cars | 1 core old → new | 4 cores old → new |
+|---|---|---|
+| 1k | 0.045 → 0.029 ms | 0.17 → 0.16 ms |
+| 10k | 0.37 → 0.26 ms | 0.36 → 0.27 ms |
+| 50k | 2.3 → 1.6 ms | 1.9 → 0.72 ms |
+
+At 1k on 4 cores the phase barrier dominates. Whole frames are 60 to 180 ms at 50k on this VM, so the 0.7 to 1.2 ms saved is inside frame noise. One-core samples at 50k: `ApplyExternal` + `WakeForced` + `ApplyForces` go from about 1750 to 130; the bounds pass grows from about 1230 to 1630. `StepKernelBench.NextForced` scans 4096 bodies in 1.2 us.
+
+Digests at 10k are identical to main for all nine flag sets, `--verify` is unchanged, the 50k pile digest is the same at 1 and 4 workers, and goldens are identical at w1 and w4. A new test checks `NextForced` against the scalar rule for every start and length up to 70, with ±0, NaN, infinities and denormals in the columns.
+
+# Layered rays fall back after hand edits (`core/layer-failsafe`)
+
+A filter written through `World.BodyRef` between steps used to leave the dynamic tree's filter unions stale until the next broadphase update, so a layered ray could skip a body that the plain walk would hit. The world now keeps two counters in a small native buffer that every copy of the struct shares. With `DynamicTree.Layered` on, `BodyRef` increments the first. `RefreshLayers` copies it to the second, and `CastRays` uses the unions only while the two match, so after any `BodyRef` call it takes the plain walk (the same bits, just slower) until the next update. With layers off, `BodyRef` costs one well-predicted branch. `VehicleWorld` and the test fleet now read bodies through `World.Bodies[id]`, so the vehicle step keeps the unions in use. Writes straight into `World.Bodies` are not tracked; the docs say to call `UpdateBroadphase` after them.
+
+`StepKernels.MovedBounds` and `StepPhase.MovedBounds` are gone; `DampMovedBounds` replaced them in `core/apply-external`.
+
+The fuzz test now also rewrites half the filters through `BodyRef` after a step and compares every hit bit for bit without a refresh, then again after the next step. It fails without the counters. A second test checks that one hand-edited body is hit at once and still after the next step.
+

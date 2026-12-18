@@ -201,6 +201,15 @@ namespace Py.Vehicles
         public float RelativeForwardSpeed;
         public VehicleEvents Events;
         public byte Asleep;
+        public byte Reactions;
+        public VehicleStore Store;
+    }
+
+    public enum VehicleStore : byte
+    {
+        Skip = 0,
+        Write = 1,
+        WriteAndWake = 2,
     }
 
     [StructLayout(LayoutKind.Sequential)]
