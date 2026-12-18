@@ -191,3 +191,27 @@ All rows 0 B warm allocation. Every golden digest (pile, crowd, town, cars) is u
 ## Remaining (1M agents, one thread)
 
 33 % `Bvh.Sweep`, 23 % `HeightfieldSweep`, 22 % the cast and ray visitors, 7 % `World.CastShape`, 2 % each `CastRays` and `Convex.FromShape`. The vertical ground ray tests two heightfield triangles through the generic leaf visitor; a closed form that matches the triangle path bit for bit would remove most of that 15 %. The tree walk is now about 9 ns per node pop and limited by misses on the posts' part of the tree.
+
+# Rewind pass (`core/rollback`)
+
+Same shared VM (Xeon 2.10 GHz, 4 cores, AVX-512, .NET 10); other agents built and tested during every run (load average 4 to 12), so single-thread numbers move by about 10 % and 4-worker numbers by much more. Main is `origin/main` at c6d3dc7, built in a separate worktree with the same benchmark source; the two ran alternately.
+
+Scenario: `dotnet run -c Release --project benchmarks/Py.Bench -- rewind n=<boxes> w=4`. A box pile with ball joints steps 60 ticks, is captured (A), steps 10 more and is captured again (B). Each repetition captures B, restores A, restores B and restores A on 4 workers, checking every restore's digest and that A resimulates to B bit for bit. Median of 30, ms.
+
+| Boxes | Snapshot bytes | Capture | Restore 10 ticks back, main | Restore, branch, 1 thread | Restore, branch, 4 workers |
+|---|---|---|---|---|---|
+| 4,096 | 2,107,264 | 0.16 | 1.29 / 1.31 | 0.26 / 0.27 | 0.52 to 1.2 |
+| 65,536 | 33,930,880 | 3.0 to 4.1 | 19.2 / 19.8 | 4.7 / 5.0 | 2.3 to 6.9 |
+| 262,144 | 135,866,176 | 21 to 23 | 93.4 / 94.6 | 28.4 / 30.1 | 18.6 to 26.5 |
+
+BenchmarkDotNet short job (`Py.Micro`, main then branch): `SnapshotBench.Restore` 15.3 to 3.1 us at 100 bodies and 919 to 212 us at 4,096 (restoring the state just captured); `StaticSnapshotBench.Restore` (4,096 boxes and 20,000 static posts) 1.45 to 0.64 ms; `RestBounds` 61 us and `RestoreRange` 134 us at 4,096; `RewindBench.RestoreBackAndForth` 0.42 ms at 4,096 and 9.1 ms at 65,536 against `CaptureTwice` 0.28 and 5.3 ms. All 0 B.
+
+Where a 262,144-box restore goes on one thread (Stopwatch, quiet window, 9.8 ms capture): copy 11.5 ms, bounds of every alive dynamic body 4.1 ms, tree refit 1.7 ms. Before, the dynamic tree was rebuilt (about 70 ms at this size).
+
+What changed:
+
+- Restore refits the dynamic tree instead of rebuilding it when the snapshot's alive dynamic ids are the ids the tree holds. `Broadphase.RestBounds` computes the bounds and compares the ids with the tree's sorted id list in the same pass; it works on any range (each range starts at the lower bound of its first id), so `Restore(src, workers)` runs it on the pool after `World.RestoreRange` copies the segments there. The refit still rebuilds when the tree's cost passes 1.2x, like the step. The refit stays inside `Restore` rather than moving to the next step, because hosts query between restore and step (vehicle wheel casts run before `World.Step`) and a stale tree would miss bodies. After the refit the next step's start-of-step refit is skipped (bounds are already exact).
+- The static tree was already kept when the static stamp matches; it is unchanged here.
+- No result depends on the tree's shape any more, so keeping a refit tree is safe: `WakeAround` and `OverlapAabb` test each candidate's exact bounds (they used to take every item of an overlapping leaf).
+- `World.Transitions` indexes the Enter and Leave events: `EventsBench` on a 49,152-box pile with every body reporting (about 68,000 events, about 400 of them transitions): scanning `Events` for non-Stay events 81 us, walking `Transitions` 0.45 us. Building the index adds one store per Enter or Leave event to the step.
+- `Restore(src, workers)` on a 100-body world costs the pool's wake-up (about 0.27 ms under load), like `Capture(dst, workers)`: use 1 worker for small worlds.

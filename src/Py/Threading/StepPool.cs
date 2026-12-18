@@ -103,6 +103,8 @@ namespace Py
         public const int SleepMin = 24;
         public const int SleepBlock = 25;
         public const int SleepApply = 26;
+        public const int Restore = 27;
+        public const int RestBounds = 28;
     }
 
     public unsafe struct StepShared
@@ -140,7 +142,10 @@ namespace Py
         public bool Wide;
         public World.SnapshotLayout* Snapshot;
         public byte* SnapshotDst;
+        public byte* SnapshotSrc;
         public ulong* DigestParts;
+        public int* Ids;
+        public int IdCount;
 
         public static void Run(StepShared* s, int phase, int id)
         {
@@ -244,6 +249,12 @@ namespace Py
                     break;
                 case StepPhase.Capture:
                     World.CaptureRange(s->Snapshot, s->SnapshotDst, (long)lo << 6, (long)hi << 6);
+                    break;
+                case StepPhase.Restore:
+                    World.RestoreRange(s->Snapshot, s->SnapshotSrc, (long)lo << 6, (long)hi << 6);
+                    break;
+                case StepPhase.RestBounds:
+                    ws.Moved = !Broadphase.RestBounds(s->Bodies, s->Shapes, s->Bounds, lo, hi, s->Ids, s->IdCount);
                     break;
                 case StepPhase.Digest:
                     {

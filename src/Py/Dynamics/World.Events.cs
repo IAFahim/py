@@ -38,6 +38,7 @@ namespace Py
                 bool stay = ti < prevCount && prev[ti].A == cur.A && prev[ti].B == cur.B;
                 if (stay) ti++;
                 dyn.TouchingMerge.Add(cur);
+                if (!stay) Transitions.Add(Events.Length);
                 Events.Add(Event(cur, stay ? ContactKind.Stay : ContactKind.Enter));
             }
             for (; ti < prevCount; ti++)
@@ -54,7 +55,11 @@ namespace Py
                 dyn.TouchingMerge.Add(p);
                 Events.Add(Event(p, ContactKind.Stay));
             }
-            else Events.Add(new ContactEvent { BodyA = p.A, BodyB = p.B, Kind = ContactKind.Leave, IsTrigger = p.Trigger });
+            else
+            {
+                Transitions.Add(Events.Length);
+                Events.Add(new ContactEvent { BodyA = p.A, BodyB = p.B, Kind = ContactKind.Leave, IsTrigger = p.Trigger });
+            }
         }
 
         static ContactEvent Event(in TouchPair p, byte kind) => new ContactEvent

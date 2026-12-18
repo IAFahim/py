@@ -72,13 +72,14 @@ namespace Py
         {
             var c = new CandidateCollector { Ids = dyn.Candidates };
             c.Ids.Clear();
-            DynamicTree.Overlap(box.Expanded(CollisionTolerance), ref c);
+            var q = box.Expanded(CollisionTolerance);
+            DynamicTree.Overlap(q, ref c);
             dyn.Candidates = c.Ids;
             dyn.WakeMarks.Resize(Bodies.Length);
             for (int k = 0; k < dyn.Candidates.Length; k++)
             {
                 int j = dyn.Candidates.Ptr[k];
-                if ((Bodies.Ptr[j].Flags & BodyFlags.Sleeping) != 0) MarkWake(j);
+                if ((Bodies.Ptr[j].Flags & BodyFlags.Sleeping) != 0 && Bounds.Ptr[j].Overlaps(q)) MarkWake(j);
             }
             if (dyn.AnyWake) WakeMarked();
         }

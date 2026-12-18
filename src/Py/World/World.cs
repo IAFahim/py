@@ -35,6 +35,7 @@ namespace Py
         public int Substeps;
         public Buf<Joint> Joints;
         public Buf<ContactEvent> Events;
+        public Buf<int> Transitions;
         public Buf<WarmContact> WarmContacts;
         public Buf<TouchPair> Touching;
         public SolverSettings Solver;
