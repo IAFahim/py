@@ -22,6 +22,7 @@ namespace Py
         public AlignedBuf<WideNode> Wide;
         public float BuiltCost;
         public float Cost;
+        public int Builds;
         Buf<BuildBox> boxes;
         Buf<byte> bins;
         Buf<BuildTask> tasks;
@@ -149,6 +150,7 @@ namespace Py
         {
             BuiltCost = 0f;
             Cost = 0f;
+            Builds++;
             if (count == 0) return;
             Nodes.Reserve(count * 2 + 1);
             Nodes.Add(default);
