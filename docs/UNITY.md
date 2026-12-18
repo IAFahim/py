@@ -161,22 +161,32 @@ Rules:
 
 ## Last Unity run, 18 Dec 2026
 
-Unity 7000.0.0a22 on Linux, Entities 7.0.0, Unity Physics 7.0.0, Burst 2.0.0, Mathematics 1.4.0, package installed with `file:`.
+Unity 7000.0.0a22 on Linux (Ryzen 5 8500G), Entities 7.0.0, Unity Physics 7.0.0, Burst 2.0.0, Mathematics 1.4.0, package installed with `file:`.
 
 | Check | Result |
 |---|---|
 | Compile with Entities and Unity Physics, and without both | 0 errors, 0 warnings from py |
-| `Py.Unity.Tests` in PlayMode, with both packages | 10 of 10 |
-| `Py.Unity.Tests` in PlayMode, without them | 3 of 3 (the rest is compiled out) |
+| `Py.Unity.Tests` in PlayMode, with both packages | 25 of 25, twice |
+| The same with `--burst-disable-compilation` | only the 6 tests that check for Burst fail, 19 pass |
+| `Py.Unity.Tests` in PlayMode, without them | all pass (the Entities and Unity Physics tests are compiled out) |
+| The Burst step against the managed step, 90 ticks of 500 bodies, 1, 2, 4, 12 and 64 workers | same digest every tick, and a `[BurstDiscard]` counter proves no tick ran managed |
 | py against Unity Physics: ray, cast and distance, bounds, overlap with and without a filter, cast into a moving sphere | agree within the tests' 1e-5 to 1e-3 |
 | Cubes through `PyStepSystem` | fall, rest and allocate 0 B per tick on the main thread |
 | `UnityPhysicsQueries` in a Burst job (`OverlapAabb`, `CastRay`) | compiles and runs under Burst |
-| Linux player, CoreCLR x64 | every golden scenario matches at 1 and 4 workers |
-| Linux player, IL2CPP x64 | every golden scenario matches at 1 and 4 workers |
-| Android player, IL2CPP ARM64, Snapdragon 680 phone | every golden scenario matches at 1 and 4 workers |
-| `PyStepJob` with `PY_BURST_STEP` | does not compile: BC1016 on the lambda that starts a worker thread in `StepPool.Grow` |
+| Linux players, CoreCLR x64 and IL2CPP x64 | all six golden scenarios match, `World.Step` and the Burst jobs, 1 and 4 workers |
 
-The players ran `tools/Py.Golden/Scenarios.cs` and `Crowd.cs` inside Unity and compared the text with `tests/Py.Tests/Golden` (commit `78e43ce`, the five scenarios from before `town-rest`).
+Median ms of one step, a settled pile that never sleeps, Linux players:
+
+| Bodies | Player | `World.Step`, 1 / 4 / 12 workers | Burst jobs, 1 / 4 / 12 workers | Burst jobs, automatic |
+|---|---|---|---|---|
+| 500 | CoreCLR | 0.35 / 0.20 / 0.22 | 0.32 / 0.20 / 0.22 | 0.21 |
+| 500 | IL2CPP | 0.97 / 0.56 / 0.93 | 0.32 / 0.20 / 0.24 | 0.21 |
+| 1,000 | CoreCLR | 0.69 / 0.32 / 0.40 | 0.64 / 0.31 / 0.44 | 0.28 |
+| 1,000 | IL2CPP | 1.93 / 0.75 / 1.80 | 0.64 / 0.31 / 0.44 | 0.28 |
+| 10,000 | CoreCLR | 6.94 / 2.67 / 1.66 | 6.53 / 2.65 / 1.61 | 1.62 |
+| 10,000 | IL2CPP | 19.55 / 6.82 / 3.63 | 6.59 / 2.69 / 1.62 | 1.64 |
+
+So on IL2CPP always step through the jobs. 12 workers lose to 4 on a small world, which is what the automatic count is for.
 
 ## Unity checklist
 
@@ -184,6 +194,6 @@ The players ran `tools/Py.Golden/Scenarios.cs` and `Crowd.cs` inside Unity and c
 2. Remove Entities and Physics: the project must still compile. Their assemblies drop out, and `Py.Unity.Editor` names `Py.Unity.Physics` and `Unity.Physics` in its references and must not error when they are missing.
 3. Put `"testables": ["com.iafahim.py"]` in `manifest.json` and run `Py.Unity.Tests` in PlayMode. EditMode lists 0 tests and still exits 0, so check the count. `UnityPhysicsQuerySurfaceMatchesPy` is the convention check the stubs cannot make: if it fails on the cast, note which of fraction, normal or position differs and by how much.
 4. Build a player with CoreCLR and with IL2CPP, with the golden scenarios in it, and compare the text with `tests/Py.Tests/Golden`.
-5. Build once with `PY_BURST_STEP` defined and record what Burst rejects.
+5. Run the tests once with `--burst-disable-compilation`: `BurstStepGivesTheManagedBits`, the four `BurstWorkersGiveTheManagedBits` and `UnityPhysicsQueriesRunInABurstJob` must fail on their managed counters, and nothing else. If they pass, the counters prove nothing.
 
-Not checked yet: the assembly of `PyCopyInJob` and `PyCopyOutJob` in the Burst inspector (they compile in the player builds), and Burst over collectors that grow through `Marshal` (`AllCollector`, `BodyListCollector`), which waits for the allocator hook (`PyMemory.SetAllocator`) to be wired to `UnsafeUtility.Malloc`.
+Not checked yet: the assembly of `PyCopyInJob` and `PyCopyOutJob` in the Burst inspector (they compile in the player builds).
