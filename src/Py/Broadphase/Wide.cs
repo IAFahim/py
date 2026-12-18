@@ -30,12 +30,25 @@ namespace Py
         internal static Vector128<float> Not(Vector128<float> mask) => mask ^ Vector128<float>.AllBitsSet;
 #endif
 
-        [SkipLocalsInit]
         public static int Collapse(TreeNode* nodes, int count, ref AlignedBuf<WideNode> wide, ref Buf<int> source, int itemOffset)
         {
             if (count == 0) return 0;
             int baseIndex = wide.Length;
             var tasks = new Buf<int>(64);
+            try
+            {
+                Collapse(nodes, ref wide, ref source, itemOffset, baseIndex, ref tasks);
+            }
+            finally
+            {
+                tasks.Dispose();
+            }
+            return wide.Length - baseIndex;
+        }
+
+        [SkipLocalsInit]
+        static void Collapse(TreeNode* nodes, ref AlignedBuf<WideNode> wide, ref Buf<int> source, int itemOffset, int baseIndex, ref Buf<int> tasks)
+        {
             int* slot = stackalloc int[4];
             int* child = stackalloc int[4];
             Append(ref wide, ref source);
@@ -115,8 +128,6 @@ namespace Py
                     }
                 }
             }
-            tasks.Dispose();
-            return wide.Length - baseIndex;
         }
 
         static int Append(ref AlignedBuf<WideNode> wide, ref Buf<int> source)

@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.InteropServices;
 using System.Threading;
 
 namespace Py
@@ -10,7 +11,6 @@ namespace Py
         static Thread[] threads = new Thread[0];
         static SemaphoreSlim[] signals = new SemaphoreSlim[0];
         static StepShared* current;
-        static Exception? failure;
 
         public static void Begin(StepShared* s, int workers)
         {
@@ -24,7 +24,6 @@ namespace Py
                 Monitor.Exit(Gate);
                 throw;
             }
-            failure = null;
             StepTeam.Open(s);
             s->Team.Away = workers - 1;
             current = s;
@@ -41,7 +40,36 @@ namespace Py
             Monitor.Exit(Gate);
         }
 
-        public static void Fail() => throw new InvalidOperationException("py: a worker failed during the step", failure);
+        public static void Run(StepShared* s, int id)
+        {
+            try
+            {
+                StepShared.Run(s, s->Phase, id);
+            }
+            catch (Exception e)
+            {
+                long kept = (long)GCHandle.ToIntPtr(GCHandle.Alloc(e));
+                if (Interlocked.CompareExchange(ref s->Host[0], kept, 0L) != 0L) GCHandle.FromIntPtr((IntPtr)kept).Free();
+                throw;
+            }
+        }
+
+        public static void Fail(StepShared* s) => throw new InvalidOperationException("py: a worker failed during the step", Take(s));
+
+        public static void Forget(StepShared* s)
+        {
+            if (Volatile.Read(ref s->Host[0]) != 0L) Take(s);
+        }
+
+        static Exception? Take(StepShared* s)
+        {
+            long kept = Interlocked.Exchange(ref s->Host[0], 0L);
+            if (kept == 0L) return null;
+            var handle = GCHandle.FromIntPtr((IntPtr)kept);
+            var e = (Exception?)handle.Target;
+            handle.Free();
+            return e;
+        }
 
         public static void Wake()
         {
@@ -101,9 +129,8 @@ namespace Py
                 {
                     StepTeam.Follow(s, id);
                 }
-                catch (Exception e)
+                catch
                 {
-                    Interlocked.CompareExchange(ref failure, e, null);
                 }
                 Interlocked.Decrement(ref s->Team.Away);
             }

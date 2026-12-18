@@ -395,7 +395,7 @@ namespace Py
             Solver.PersistentAngle = persist.Angle;
             Solver.PersistentFrames = persist.Frames;
             Solver.PersistentContacts = persist.Enabled != 0;
-            if (same && (DynamicIds.Length == 0 || DynamicIds.Ptr[DynamicIds.Length - 1] < n)) builtDynamicVersion = dynamicVersion;
+            if (same && treeOpen == 0 && (DynamicIds.Length == 0 || DynamicIds.Ptr[DynamicIds.Length - 1] < n)) builtDynamicVersion = dynamicVersion;
             else dynamicVersion++;
             FinishBroadphase();
             dyn.Fresh = true;

@@ -34,7 +34,13 @@ namespace Py
             Handle(s)->Complete();
         }
 
-        public static void Fail() => throw new InvalidOperationException("py: a worker failed during the step");
+        public static void Run(StepShared* s, int id) => StepShared.Run(s, s->Phase, id);
+
+        public static void Forget(StepShared* s)
+        {
+        }
+
+        public static void Fail(StepShared* s) => throw new InvalidOperationException("py: a worker failed during the step");
 
         public static void Wake()
         {

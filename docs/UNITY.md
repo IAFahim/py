@@ -147,7 +147,7 @@ Ways to step:
 - `world.Step(workers)` on the main thread: leads the step there and borrows job threads. Inside a job it runs alone.
 - `World.Open(world, workers)` once, then `World.Join(world)` from any threads: what the jobs call, for a scheduler of your own. Wait until every `Join` has returned before you open, read, change or dispose the world again. The step is done when the first one returns, but the others may still be on their way out.
 
-If a step throws because memory ran out, every worker is let go and other worlds keep working, but that world is half stepped: restore a snapshot or dispose it. In .NET the exception reaches the caller of `Step`. Under Burst in a player an exception ends the program, as for any Burst job.
+If a step throws because memory ran out, every worker is let go and other worlds keep working, but that world is half stepped: restore a snapshot or dispose it. After a restore the world steps with the same bits as before; `RecoveryTests` fails every single allocation of a step and of a restore in turn and checks that, and that no block is leaked or freed twice. In .NET the exception reaches the caller of `Step`, with the worker's own exception as its `InnerException`. Under Burst in a player an exception ends the program, as for any Burst job.
 
 Rules:
 

@@ -18,6 +18,7 @@ namespace Py
 
         internal static unsafe void Open(StepShared* s)
         {
+            StepPool.Forget(s);
             s->Team = default;
             Interlocked.Exchange(ref s->Team.Claims, Taken);
         }
@@ -51,7 +52,7 @@ namespace Py
             }
             for (int spins = 0; Volatile.Read(ref s->Team.Finished) != others; spins++) StepPool.Pause(spins);
             Interlocked.MemoryBarrier();
-            if (Volatile.Read(ref s->Team.Failed) != 0) StepPool.Fail();
+            if (Volatile.Read(ref s->Team.Failed) != 0) StepPool.Fail(s);
         }
 
         internal static unsafe void Follow(StepShared* s, int want)
@@ -69,7 +70,7 @@ namespace Py
                 bool ran = false;
                 try
                 {
-                    StepShared.Run(s, s->Phase, id);
+                    StepPool.Run(s, id);
                     ran = true;
                 }
                 finally

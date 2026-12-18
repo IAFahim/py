@@ -142,9 +142,8 @@ namespace Py.Character
             var filter = s.SelfBody.Filter;
             if (sys.StaticKey != w.StaticTreeStamp || sys.StaticSource != bounds)
             {
-                var st = new StaticCollector { Bodies = bodies, Bounds = bounds, Box = region, Filter = filter, Found = ctx.Candidates };
+                var st = new StaticCollector { Bodies = bodies, Bounds = bounds, Box = region, Filter = filter, Found = &s.Context->Candidates };
                 w.StaticTree.OverlapPruned(region, ref st);
-                ctx.Candidates = st.Found;
                 return;
             }
             ref var e = ref sys.StaticRegions.Ptr[s.Index];
@@ -157,9 +156,8 @@ namespace Py.Character
                 if (near.Count > CharacterSystem.StaticRegionCapacity)
                 {
                     e.Epoch = 0;
-                    var st = new StaticCollector { Bodies = bodies, Bounds = bounds, Box = region, Filter = filter, Found = ctx.Candidates };
+                    var st = new StaticCollector { Bodies = bodies, Bounds = bounds, Box = region, Filter = filter, Found = &s.Context->Candidates };
                     w.StaticTree.OverlapPruned(region, ref st);
-                    ctx.Candidates = st.Found;
                     return;
                 }
                 e.Box = fat;
@@ -192,9 +190,20 @@ namespace Py.Character
         static void WorldGather(ref CharacterStep s)
         {
             ref var ctx = ref *s.Context;
-            var c = new BodyListCollector(ctx.Candidates);
+            ctx.Candidates.Clear();
+            var c = new WorldCollector { Found = &s.Context->Candidates };
             s.World->OverlapAabb(ctx.Region, s.SelfBody.Filter, ref c);
-            ctx.Candidates = c.Bodies;
+        }
+
+        struct WorldCollector : IBodyCollector
+        {
+            public Buf<int>* Found;
+
+            public bool Add(int body)
+            {
+                Found->Add(body);
+                return true;
+            }
         }
 
         struct StaticCollector : IBodyCollector
@@ -203,11 +212,11 @@ namespace Py.Character
             public Aabb* Bounds;
             public Aabb Box;
             public Filter Filter;
-            public Buf<int> Found;
+            public Buf<int>* Found;
 
             public bool Add(int body)
             {
-                if (DynamicGrid.Accept(Bodies, Bounds, body, Box, Filter)) Found.Add(body);
+                if (DynamicGrid.Accept(Bodies, Bounds, body, Box, Filter)) Found->Add(body);
                 return true;
             }
         }

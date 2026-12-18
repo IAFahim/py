@@ -6,11 +6,11 @@ namespace Py
     {
         struct CandidateCollector : IBodyCollector
         {
-            public Buf<int> Ids;
+            public Buf<int>* Ids;
 
             public bool Add(int body)
             {
-                Ids.Add(body);
+                Ids->Add(body);
                 return true;
             }
         }

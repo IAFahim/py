@@ -70,11 +70,13 @@ namespace Py
 
         void WakeOverlapping(in Aabb box)
         {
-            var c = new CandidateCollector { Ids = dyn.Candidates };
-            c.Ids.Clear();
+            dyn.Candidates.Clear();
             var q = box.Expanded(CollisionTolerance);
-            DynamicTree.Overlap(q, ref c);
-            dyn.Candidates = c.Ids;
+            fixed (Buf<int>* ids = &dyn.Candidates)
+            {
+                var c = new CandidateCollector { Ids = ids };
+                DynamicTree.Overlap(q, ref c);
+            }
             dyn.WakeMarks.Resize(Bodies.Length);
             for (int k = 0; k < dyn.Candidates.Length; k++)
             {
