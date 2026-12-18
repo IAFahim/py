@@ -5,7 +5,12 @@ namespace Py.Character
         public static int CastAll(ref CharacterStep s, in Pose from, V3 direction, float length)
         {
             ref var self = ref s.SelfBody;
-            var input = new CastInput(self.Shape, from, direction * length, self.Filter, s.Self);
+            CastInput input;
+            input.Start = from;
+            input.Shape = self.Shape;
+            input.Translation = direction * length;
+            input.Filter = self.Filter;
+            input.IgnoreBody = s.Self;
             var c = new AllCollector<CastHit>(1f, s.Context->CastHits);
             if (s.Context->UseWorldQueries) s.World->CastShape(input, ref c);
             else CastCandidates(ref s, input, ref c);
@@ -16,7 +21,12 @@ namespace Py.Character
         public static int DistanceAll(ref CharacterStep s, in Pose pose, float maxDistance)
         {
             ref var self = ref s.SelfBody;
-            var input = new DistanceInput(self.Shape, pose, maxDistance, self.Filter, s.Self);
+            DistanceInput input;
+            input.Pose = pose;
+            input.Shape = self.Shape;
+            input.MaxDistance = maxDistance;
+            input.Filter = self.Filter;
+            input.IgnoreBody = s.Self;
             var c = new AllCollector<DistanceHit>(maxDistance, s.Context->DistanceHits);
             if (s.Context->UseWorldQueries) s.World->Distance(input, ref c);
             else DistanceCandidates(ref s, input, ref c);
@@ -94,14 +104,20 @@ namespace Py.Character
             ref var ctx = ref *s.Context;
             if (ctx.HasRegion && Contains(ctx.Region, need)) return;
             ref var b = ref *s.State;
-            float reach = M.Length(b.RelativeVelocity + b.ParentVelocity) * s.Dt + ctx.QueryMargin;
-            var region = need.Expanded(reach);
-            if (ctx.HasRegion) region = Aabb.Union(region, ctx.Region);
-            ctx.Region = region;
+            var reach = new V3(M.Length(b.RelativeVelocity + b.ParentVelocity) * s.Dt + ctx.QueryMargin);
+            var lo = need.min - reach;
+            var hi = need.max + reach;
+            if (ctx.HasRegion)
+            {
+                lo = M.Min(lo, ctx.Region.min);
+                hi = M.Max(hi, ctx.Region.max);
+            }
+            ctx.Region.min = lo;
+            ctx.Region.max = hi;
             ctx.HasRegion = true;
             ctx.RegionGathers++;
             var c = new BodyListCollector(ctx.Candidates);
-            s.World->OverlapAabb(region, s.SelfBody.Filter, ref c);
+            s.World->OverlapAabb(ctx.Region, s.SelfBody.Filter, ref c);
             ctx.Candidates = c.Bodies;
             CandidateBlocks.Pack(ref ctx.Candidates, ref ctx.CandidateBounds, s.World->Bounds.Ptr, s.Self);
         }
