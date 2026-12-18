@@ -767,3 +767,36 @@ Builds interleaved on the same VM, median ns per vehicle:
 | VehicleSimulation.Solve 1 substep (10 pairs) | 236 | 238 |
 
 The gain is about 1% of a step, which is the size of the stall. The single-substep path, which uses `SolveScalar`, is unchanged. Digests at 10k are identical for default, `--round`, `--solver`, `--solver --round`, `--parallel`, `--parked` and `--substeps 12`; `--verify` at 1k, 10k, 100k and 1M is unchanged; goldens are identical at w1 and w4.
+
+# Vehicles at scale (`vehicles/bench-world-workers`)
+
+## Bench fix
+
+`Py.Vehicles.Bench --world --solver --parallel` stepped the vehicles on all cores but called `World.Step()`, which is one worker, so the rigid-body half of the frame stayed serial. The test fleet now calls `World.Step(Environment.ProcessorCount)` when it steps in parallel. Digests are unchanged (the world step is deterministic across worker counts), and the vehicle tests that compare parallel against serial now cover a multi-worker world step too.
+
+## Scaling, `--world --solver`, 4 vCPU VM
+
+| vehicles | one core, best | ns per vehicle | 4 cores, world on 1 worker, best | 4 cores, world on 4 workers, best |
+|---|---|---|---|---|
+| 1k | 2.62 ms | 2620 | 3.28 ms | 3.39 ms |
+| 10k | 20.0 ms | 2000 | 7.65 ms | 7.27 ms |
+| 50k | 100.1 ms | 2002 | 46.3 ms | 37.4 ms |
+
+Medians on this VM run 15 to 40% above the best frame, so the best frame is the steadier figure. Cost per vehicle is flat from 10k to 50k on one core. At 1k the fixed cost of the world step is a larger share, and 4 cores lose to 1. At 50k, 4 cores give 2.2x with the world step on one worker and 2.7x with it on four.
+
+## One-core split and profile
+
+At 50k the one-core frame is about 61% vehicles, 38% store, reactions and `World.Step`, and 1% broadphase. Steady-state samples (after the first 4 s of tier-up):
+
+| function | 10k | 50k |
+|---|---|---|
+| Bvh.Sweep (wheel rays) | 14.3% | 17.6% |
+| VehicleSimulation.Prepare | 13.3% | 11.4% |
+| StepGroup (lane friction) | 8.0% | 9.3% |
+| VehicleWorld.StepRange | 5.0% | 5.8% |
+| SolveLanes | 3.6% | 4.7% |
+| Control | 3.5% | 4.4% |
+| M.SinCos | 3.0% | 3.9% |
+| Narrow.RayBox | 3.5% | 3.8% |
+
+The ray traversal is the only part whose share grows with the fleet, from 14% to 18%, as the tree gets deeper. Everything else is flat. With 4 cores the main thread still runs `Store`, `ApplyReactions`, the broadphase update and the bench's own bookkeeping alone, which is what stops the 50k case short of 4x.
