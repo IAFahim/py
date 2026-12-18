@@ -209,6 +209,8 @@ public static unsafe class Scene
     static Aabb GridBox(int i) { var p = Ground[i].Position; return new Aabb(p - new V3(1.5f, 1f, 1.5f), p + new V3(1.5f, 2.5f, 1.5f)); }
     struct GridCreate : IOp { public float Run(int i) { var g = DynamicGrid.Create(64); int n = g.Ids.Capacity; g.Dispose(); return n; } }
     struct GridIsCurrent : IOp { public float Run(int i) => Sys->Neighbors.IsCurrent(*W) ? 1f : 0f; }
+    struct GridPhases : IOp { public float Run(int i) { Sys->Neighbors.BeginBuild(*W); Sys->Neighbors.FinishBuild(*W); return Sys->Neighbors.Ids.Length; } }
+    struct EnsureMaps : IOp { public float Run(int i) { Sys->EnsureMaps(*W); return Sys->Neighbors.Ids.Length; } }
     struct GridBuild : IOp { public float Run(int i) { Sys->Neighbors.Build(*W); return Sys->Neighbors.Ids.Length; } }
     struct GridGather : IOp { public float Run(int i) { overlapBodies.Clear(); Sys->Neighbors.Gather(*W, GridBox(i), Filter.Default, ref overlapBodies); return overlapBodies.Length; } }
 
@@ -304,6 +306,8 @@ public static unsafe class Scene
     struct Tick : IOp { public float Run(int i) { Sys->Tick(ref *W, ref Rules, ref *Ctx, Dt); return Sys->States.Ptr[0].Pose.pos.x; } }
     struct UpdateRange : IOp { public float Run(int i) { Sys->BeginRange(0, Sys->Count); Sys->UpdateRange(ref *W, ref Rules, ref *Ctx, 0, Sys->Count, Dt); Ctx->ClearDeferred(); return Sys->States.Ptr[0].Pose.pos.x; } }
     struct ApplyDeferred : IOp { public float Run(int i) { for (int k = 0; k < Impulses.Length; k++) Ctx->Deferred.Add(Impulses[k]); Sys->ApplyDeferred(ref *W, ref *Ctx); return Ctx->Deferred.Length; } }
+    struct ApplyOrdered : IOp { public float Run(int i) { for (int k = 0; k < Impulses.Length; k++) Ctx->Deferred.Add(Impulses[k]); Sys->DeferredRanges.Ptr[0] = new DeferredRange { Context = Ctx->Id, Start = 0, Count = Impulses.Length }; Sys->ApplyDeferredOrdered(ref *W, Ctx, Ctx->Id + 1); return Ctx->Deferred.Length; } }
+    struct ApplyRange : IOp { public float Run(int i) { for (int k = 0; k < Impulses.Length; k++) Ctx->Deferred.Add(Impulses[k]); Sys->DeferredRanges.Ptr[0] = new DeferredRange { Context = Ctx->Id, Start = 0, Count = Impulses.Length }; Sys->ApplyDeferredRange(ref *W, Ctx, Ctx->Id + 1, 0, Sys->Count, true); Sys->FinishDeferred(Ctx, Ctx->Id + 1); return Ctx->Deferred.Length; } }
     struct WriteBack : IOp { public float Run(int i) { Sys->WriteBack(ref *W); return W->Bodies.Ptr[Body[0]].Pose.pos.x; } }
     struct BeginTick : IOp { public float Run(int i) { Sys->BeginTick(*W); return Sys->Stored.Ptr[0].Mass; } }
     struct StoreAll : IOp { public float Run(int i) { Sys->StoreCharacterData(); return Sys->Stored.Ptr[0].Mass; } }
@@ -381,6 +385,8 @@ public static unsafe class Scene
         Measure<GridCreate>("DynamicGrid.Create+Dispose", 64);
         Measure<GridIsCurrent>("DynamicGrid.IsCurrent");
         Measure<GridBuild>("DynamicGrid.Build", 1, 5);
+        Measure<GridPhases>("DynamicGrid.BeginBuild+FinishBuild", 1, 5);
+        Measure<EnsureMaps>("CharacterSystem.EnsureMaps (grid current)");
         Measure<GridGather>("DynamicGrid.Gather");
         Measure<HasVelocityAndMass>("BodyMath.HasVelocityAndMass");
         Measure<IsDynamic>("BodyMath.IsDynamic");
@@ -420,6 +426,8 @@ public static unsafe class Scene
         Measure<WriteBack>("CharacterSystem.WriteBack", 1, 20);
         Measure<UpdatePlatforms>("CharacterSystem.UpdatePlatforms", 1, 20);
         Measure<ApplyDeferred>("CharacterSystem.ApplyDeferred (64 impulses)", 1, 20);
+        Measure<ApplyOrdered>("CharacterSystem.ApplyDeferredOrdered (64 impulses)", 1, 20);
+        Measure<ApplyRange>("CharacterSystem.ApplyDeferredRange+FinishDeferred (64 impulses)", 1, 20);
         Measure<Save>("CharacterSystem.Save", 1, 20);
         Measure<Restore>("CharacterSystem.Restore", 1, 20);
         Measure<UpdateRange>("CharacterSystem.UpdateRange", 1, 5);
