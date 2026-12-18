@@ -27,6 +27,7 @@ namespace Py
             if (sleep) grow = new V3(CollisionTolerance * 0.5f) + M.Abs(Gravity) * (dt * dt);
             var s = dyn.Shared;
             var ws = s->Scratch;
+            dyn.Roles.Resize(n);
             s->Sweep = new SweepJob
             {
                 Bodies = bodies,
@@ -36,7 +37,11 @@ namespace Py
                 Gravity = Gravity,
                 Grow = grow,
                 Dt = dt,
-                Half = CollisionTolerance * 0.5f
+                Half = CollisionTolerance * 0.5f,
+                Roles = dyn.Roles.Ptr,
+                Materials = Materials.Ptr,
+                WakeSpeed = Solver.SleepVelocityOr,
+                Sleep = sleep
             };
             s->Count = n;
             StepPool.Phase(s, StepPhase.Sweep);
@@ -65,7 +70,7 @@ namespace Py
                 Count = n,
                 Sleep = sleep
             };
-            StepPool.Phase(s, StepPhase.Pairs);
+            TreePairsPhase(s->Workers > 1 ? 128 * s->Workers : 0);
             Lap(3);
             int total = 0;
             for (int k = 0; k < s->Workers; k++)
@@ -96,6 +101,89 @@ namespace Py
                 (dyn.PairKeys, dyn.PairScratch) = (dyn.PairScratch, dyn.PairKeys);
             }
             Lap(4);
+        }
+
+        void TreePairsPhase(int target)
+        {
+            var s = dyn.Shared;
+            ref var tree = ref DynamicTree;
+            int nodes = tree.Wide.Length;
+            if (dyn.LeafBase.Length != nodes || dyn.LeafBuilds != tree.Builds)
+            {
+                dyn.LeafBase.Resize(nodes);
+                dyn.Leaves.Resize(TreePairs.Leaves(tree.Wide.Ptr, nodes, dyn.LeafBase.Ptr));
+                dyn.LeafBuilds = tree.Builds;
+            }
+            dyn.SweptNodes.Resize(nodes);
+            s->Roles = dyn.Roles.Ptr;
+            s->Tree = new TreePairJob
+            {
+                Bodies = Bodies.Ptr,
+                Motions = Motions.Ptr,
+                Materials = Materials.Ptr,
+                WakeMarks = dyn.WakeMarks.Ptr,
+                Nodes = tree.Wide.Ptr,
+                Swept = dyn.SweptNodes.Ptr,
+                Items = tree.Items.Ptr,
+                SweptBounds = dyn.Swept.Ptr,
+                Roles = dyn.Roles.Ptr,
+                LeafBase = dyn.LeafBase.Ptr,
+                Leaves = dyn.Leaves.Ptr,
+                StaticNodes = StaticTree.Wide.Ptr,
+                StaticItems = StaticTree.Items.Ptr,
+                Next = &s->TaskNext,
+                Grow = s->Pairs.Grow,
+                NodeCount = nodes,
+                StaticCount = StaticTree.Wide.Length,
+                Count = Bodies.Length
+            };
+            s->Count = nodes;
+            StepPool.Phase(s, StepPhase.TreeGather);
+            TreePairs.Refit(dyn.SweptNodes.Ptr, nodes);
+            int capacity = target * 16 + 64;
+            dyn.PairTasks.Reserve(capacity);
+            dyn.PairTaskScratch.Reserve(capacity);
+            s->Tree.Tasks = dyn.PairTasks.Ptr;
+            s->Tree.TaskCount = TreePairs.Plan(s->Tree, dyn.PairTasks.Ptr, dyn.PairTaskScratch.Ptr, capacity, target);
+            s->TaskNext = 0;
+            s->Count = Bodies.Length;
+            StepPool.Phase(s, StepPhase.TreePairs);
+        }
+
+        internal int PairPathMismatches(int target)
+        {
+            var s = EnsureShared(1);
+            float dt = FixedDelta;
+            UpdateStaticBroadphase();
+            UpdateBounds(0, Bodies.Length);
+            FinishBroadphase();
+            int n = Bodies.Length;
+            dyn.Swept.Resize(n);
+            dyn.Roles.Resize(n);
+            dyn.WakeMarks.Resize(n);
+            bool sleep = Solver.SleepEnabled;
+            var grow = sleep ? new V3(CollisionTolerance * 0.5f) + M.Abs(Gravity) * (dt * dt) : default;
+            s->Sweep = new SweepJob { Bodies = Bodies.Ptr, Motions = Motions.Ptr, Bounds = Bounds.Ptr, Swept = dyn.Swept.Ptr, Gravity = Gravity, Grow = grow, Dt = dt, Half = CollisionTolerance * 0.5f, Roles = dyn.Roles.Ptr, Materials = Materials.Ptr, WakeSpeed = Solver.SleepVelocityOr, Sleep = sleep };
+            StepKernels.Sweep(s->Sweep, 0, n, ref grow);
+            s->Pairs = new PairJob { Bodies = Bodies.Ptr, Motions = Motions.Ptr, Materials = Materials.Ptr, Swept = dyn.Swept.Ptr, WakeMarks = dyn.WakeMarks.Ptr, StaticTree = StaticTree, DynamicTree = DynamicTree, Grow = grow, WakeSpeed = Solver.SleepVelocityOr, Count = n, Sleep = sleep };
+            for (int i = 0; i < n; i++) dyn.WakeMarks.Ptr[i] = 0;
+            var keys = new Buf<ulong>(64);
+            var scratch = new Buf<ulong>(64);
+            var marks = new Buf<byte>(n);
+            bool wakeOld = StepKernels.Pairs(s->Pairs, 0, n, ref keys, ref dyn.Candidates);
+            StepKernels.SortKeys(ref keys, ref scratch);
+            marks.AddRange(dyn.WakeMarks.Ptr, n);
+            for (int i = 0; i < n; i++) dyn.WakeMarks.Ptr[i] = 0;
+            TreePairsPhase(target);
+            ref var got = ref s->Scratch[0].Keys;
+            int bad = got.Length == keys.Length && s->Scratch[0].Wake == wakeOld ? 0 : 1;
+            for (int i = 0; bad == 0 && i < keys.Length; i++) if (got.Ptr[i] != keys.Ptr[i]) bad++;
+            for (int i = 0; i < n; i++) if (marks.Ptr[i] != dyn.WakeMarks.Ptr[i]) bad++;
+            for (int i = 0; i < n; i++) dyn.WakeMarks.Ptr[i] = 0;
+            keys.Dispose();
+            scratch.Dispose();
+            marks.Dispose();
+            return bad;
         }
 
         void WakeJointPartners()

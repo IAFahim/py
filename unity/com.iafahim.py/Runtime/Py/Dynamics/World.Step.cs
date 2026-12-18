@@ -147,9 +147,8 @@ namespace Py
 
         internal void RepeatPairs()
         {
-            var s = EnsureShared(1);
-            s->Count = Bodies.Length;
-            StepPool.Phase(s, StepPhase.Pairs);
+            EnsureShared(1);
+            TreePairsPhase(0);
         }
 
         internal void RepeatPrepare()
