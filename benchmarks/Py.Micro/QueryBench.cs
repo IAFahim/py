@@ -414,6 +414,9 @@ namespace Py.Micro
         Aabb* bounds;
         int* ids;
         Bvh tree;
+        Bvh indexed;
+        Aabb* ground;
+        int* groundIds;
         V3* origins;
 
         [GlobalSetup]
@@ -433,12 +436,27 @@ namespace Py.Micro
             origins = Data.Vectors(0x2545F4914F6CDD1Dul, spread);
             tree = Bvh.Create(Count);
             tree.BuildIndexed(bounds, ids, Count);
+            ground = Data.Alloc<Aabb>(Count + 1);
+            groundIds = Data.Alloc<int>(Count + 1);
+            for (int i = 0; i < Count; i++)
+            {
+                ground[i] = bounds[i];
+                groundIds[i] = i;
+            }
+            ground[Count] = new Aabb(new V3(-spread, -spread - 1f, -spread), new V3(spread, -spread, spread));
+            groundIds[Count] = Count;
+            indexed = Bvh.Create(Count + 1);
+            indexed.Indexed = true;
+            indexed.BuildIndexed(ground, groundIds, Count + 1);
         }
 
         [GlobalCleanup]
         public void Cleanup()
         {
             tree.Dispose();
+            indexed.Dispose();
+            Data.Free(ground);
+            Data.Free(groundIds);
             Data.Free(bounds);
             Data.Free(ids);
             Data.Free(origins);
@@ -492,6 +510,32 @@ namespace Py.Micro
             {
                 var c = new ItemCounter();
                 tree.Sweep(origins[i], origins[(i * 7) & (Data.N - 1)] - origins[i], new V3(0.2f), 1f, ref c);
+                s += c.Items;
+            }
+            return s;
+        }
+
+        [Benchmark(OperationsPerInvoke = Data.N)]
+        public int OverlapPruned()
+        {
+            int s = 0;
+            for (int i = 0; i < Data.N; i++)
+            {
+                var c = new ItemCounter();
+                indexed.OverlapPruned(new Aabb(origins[i] - new V3(1f), origins[i] + new V3(1f)), ref c);
+                s += c.Items;
+            }
+            return s;
+        }
+
+        [Benchmark(OperationsPerInvoke = Data.N)]
+        public int SweepPruned()
+        {
+            int s = 0;
+            for (int i = 0; i < Data.N; i++)
+            {
+                var c = new ItemCounter();
+                indexed.SweepPruned(origins[i], new V3(0f, -2f, 0f), new V3(0.2f), 1f, ref c);
                 s += c.Items;
             }
             return s;

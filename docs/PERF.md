@@ -257,3 +257,47 @@ Pair stage alone on one thread (`stages 50000 pairs`, median of 21): main 35.7 t
 
 - 50,000 boxes are about 73 ms settled on 4 workers, still short of 16.6 ms. The step is now narrowphase (24 ms, 125,000 box pairs from scratch every step), the solve (about 20 ms, memory bound) and prepare (6.6 ms). Neither moves much without persistent manifolds, which change results.
 - 1M agents, one thread, after this branch: 36 % `Bvh.Sweep` (19 % the casts, 17 % the ground rays), 15 % the cast visitor (sphere against posts and walls), 11 % the vertical heightfield ray, 9.5 % the heightfield sphere sweep, 7 % the ray visitor, 7 % `World.CastShape`. The ray cost is now the two `RayTriangle` tests (six divisions and a normalize), which must stay to keep the bits. Packet traversal of the static tree for a chunk of coherent agents was not done: `Wide.RayMask` already tests four children in one SSE pass, so a packet saves only the loop and stack work (an estimated 4 % of the tick), and the casts would need a batched `World.CastShape`. 4 threads scale 3.7 times over one.
+
+# Agents pass (`core/agents`)
+
+## Method
+
+Same shared 4-core Xeon VM (2.10 GHz, AVX-512, software perf counters only, other agents building and testing on it, load average 2 to 8). Main is `origin/main` (78d36fa) built in a separate worktree; main and the branch ran interleaved in the same window. Profiles: `perf record -k 1 -e cpu-clock` with `DOTNET_PerfMapEnabled=1 DOTNET_EnableWriteXorExecute=0`, `perf inject -j`, `perf annotate` on the JIT code. Every agents run printed `D1285CE0266B696C` on 1 and 4 threads (also with `DOTNET_EnableHWIntrinsic=0`), and `tools/Py.Golden` wrote `pile`, `crowd`, `town` and `cars` byte-identical to main and to `tests/Py.Tests/Golden` on 1 worker, 4 workers and 4 workers with hardware intrinsics off.
+
+## Results
+
+1M kinematic agents, `agents n=1000000`, ms per tick, three interleaved rounds:
+
+| | main | branch |
+|---|---|---|
+| 1 thread | 550.8 / 540.7 / 560.4 | 277.9 / 279.6 / 281.5 |
+| 4 threads | 276.2 / 218.6 / 433.0 (141.1 in a quieter earlier round) | 138.3 / 73.8 / 152.8 (71.8 in the same earlier round) |
+
+One thread is 1.97x; the 4-thread rows follow the load (the quiet pair was 141.1 against 71.8). Other scenarios, main then branch in the same window: `World.CastRay` against the 1M-triangle mesh 808.9 / 812.7 ns, coherent patch 307.3 / 285.1 ns, capsule distance 3,637 / 3,532 ns, capsule cast 6,535 / 6,454 ns, 2048² heightfield ray 54.8 / 53.3 µs, `rays w=1` 762, 754 / 765, 749 ns per ray, characters (100,000, 1 worker) 230.5, 231.0 / 226.1, 227.5 ms per frame, vehicles 1,000 to 1M with the same digests and 302 to 312 ns per wheel on both. All 0 B warm.
+
+### Step by step (1 thread, ns per agent, taken as each change landed)
+
+| Change | ns per agent |
+|---|---|
+| main | 551 |
+| Static tree index: huge items merged by position, 2D entry grid | 404 |
+| `HeightfieldClear` pre-reject for sphere casts | 351 |
+| `World.CastShape` without the store-forward stalls | 339 |
+| Vertical heightfield rays four at a time (`World.FieldRays`) | 302 |
+| Per-cell huge-item mask (no huge `RayMask` on the cell path) | 278 |
+
+## What changed
+
+- The static tree keeps an index for world queries (`Bvh.Indexed`, set for `World.StaticTree`; built at the end of `BuildPrepared` and `Refit`). Up to 8 huge items (an extent of at least a quarter of the root on one of its two largest axes: the heightfield and the walls) are taken out of new "lean" child bounds, so a query near the ground no longer opens every node on the way down because the heightfield's box sits in it. A 2D grid over the lean root (about one cell per leaf, cells overlapping by half a cell on the high side, edge cells open to infinity) stores for each cell a `WideNode` of at most four subtrees or leaves that cover every non-huge item touching the cell, plus a byte mask of the huge items touching it. A query whose padded footprint fits in one cell starts at that cell's node; any other query starts at the root and tests the huge items with `Wide.RayMask` or `OverlapMask`. Huge items are visited by merging their tree positions into the leaf walk, so the visit order is still ascending tree position (the order `Bvh.Sweep` gives) and a huge item inside a visited leaf is skipped there. This is the separate list tried on `core/queries` without the order change that moved the `town` golden.
+- The index is used only by `Bvh.SweepPruned` and `Bvh.OverlapPruned`, called from `World.CastRay`, `CastRays`, `CastShape`, `Distance` and `OverlapAabb`, whose visitors test each body's own bounds. `Bvh.Sweep` and `Overlap` are unchanged, because `StepKernels.PairsFor` relies on getting every item of an overlapping leaf. `PrunedQueryTests` checks over seven scenes (field with walls, mixed sizes, identical boxes, under 16 items, all huge, a 1e6 m slab, flat boxes), before and after a refit, with NaN and infinite inputs, shrinking max and early stops, that the pruned walk yields exactly the bodies the tree walk yields after the own-bounds test, in the same order. Static walk per agent query: 9.6 to 10.1 node pops before, 0.41 after.
+- `ShapeTraverse.HeightfieldClear`: when both poses have identity rotation, a conservative box around the swept shape (padded by 2^-16 of the coordinates' magnitudes) is tested against the min and max height of each of at most 32 cells; if every cell is clear, `Narrow.CastShape` returns the no-hit outputs the full path would. The full path is `Narrow.CastShapeTraverse`; the test runs 20,000 casts (sphere, box, capsule, radius 0 and 0.2 fields, rotated starts) and checks that every pre-rejected cast misses on the full path with the same output bits.
+- `World.CastRays` defers radius-0 heightfield bodies like meshes and runs them four rays at a time with `Vector128` (`World.FieldLanes`): local ray exactly vertical and inside one cell, the same operations in the same order as `HeightfieldDown`, `HeightfieldCell` and `RayTriangles`, column and row converted through `int` so a `-0` can not appear, the visitor's tie rule (smaller fraction, then lower body) applied at the end. Any other lane, and the scalar build, goes through `Narrow.RayShape`. `PrunedQueryTests.BatchedFieldRaysGiveTheBitsOfSingleRayQueries` compares 4,000 rays (identity, exact quarter turns and tilted fields, cell edges, short rays, ignored bodies) with single-ray brute force bit for bit; 1,731 of its field tests take the vector lanes.
+- `World.CastShape` passed a just-written `CastInput` and the store by value into its visitor; the 32-byte copy reloaded what had just been stored in 4-byte pieces and missed store forwarding. The visitor now holds pointers.
+
+## Found on the way (not changed)
+
+- A ray parallel to an axis that starts exactly on a body's bounds face is missed by `World.CastRay` and `CastRays` but hit by `Narrow.RayShape`: the slab test computes `0 * inf = NaN` for that axis. Main does the same. Fixing it changes which rays hit, so it is left for a change that may move bits.
+
+## Remaining (1M agents, one thread, about 278 ns)
+
+29 % `Bvh.SweepPruned` (17 % the casts, 12 % the ground rays; mostly the cell lookup, the cell's `RayMask` and the posts' leaves), 13 % `HeightfieldClear`, 12 % `FieldLanes`, 11 % the cast visitor (sphere against posts and walls), 7 % `World.CastShape`, 5 % `CastRays`, 4 % the ray visitor, 2.5 % GJK. The heightfield parts read 4 MB of heights at random agent positions and are mostly cache misses; the agents are not sorted spatially and the kernel (`tools/Py.Golden/Crowd.cs`) was left as it is. 1M agents per 16.6 ms frame would need about 66 ns per agent on 4 cores; this VM gets about 72 ms per tick when it is quiet, so about 4.3 times short.
