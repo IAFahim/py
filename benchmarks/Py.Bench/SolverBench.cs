@@ -43,7 +43,7 @@ namespace Py.Bench
             bool only = args.Length > 2;
             for (int round = 0; round < rounds; round++)
             {
-                if (only) Console.WriteLine($"{args[2]} {Time(ref w, args[2] == "pairs" ? 2 : 1, 21):F2} ms (median of 21)");
+                if (only) Console.WriteLine($"{args[2]} {Time(ref w, args[2] == "solve" ? 0 : args[2] == "pairs" ? 2 : args[2] == "prepare" ? 3 : 1, 21):F2} ms (median of 21)");
                 else Console.WriteLine($"solve {Time(ref w, 0, 10):F2} ms  narrow {Time(ref w, 1, 5):F2} ms  pairs {Time(ref w, 2, 5):F2} ms  prepare {Time(ref w, 3, 10):F2} ms");
             }
             w.Dispose();

@@ -14,10 +14,10 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Module | Types | Methods | Kernels | Wrappers | Benchmarked | Missing | Alloc yes | Alloc no | Alloc measured | Alloc unknown | SIMD |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Py | 40 | 303 | 198 | 34 | 303 | 0 | 225 | 0 | 77 | 1 | 104 |
+| Py | 41 | 304 | 199 | 34 | 304 | 0 | 226 | 0 | 77 | 1 | 104 |
 | Py.Character | 24 | 162 | 87 | 21 | 162 | 0 | 61 | 0 | 101 | 0 | 25 |
 | Py.Vehicles | 15 | 52 | 37 | 9 | 52 | 0 | 52 | 0 | 0 | 0 | 6 |
-| all | 79 | 517 | 322 | 64 | 517 | 0 | 338 | 0 | 178 | 1 | 135 |
+| all | 80 | 518 | 323 | 64 | 518 | 0 | 339 | 0 | 178 | 1 | 135 |
 
 ## Py
 
@@ -105,20 +105,26 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 |---|---|---|---|---|
 | `ClosestCollector.Add(in T)` | instance | Py.Micro: MemoryBench.ClosestCollectorAdd | measured | no |
 
+### ContactBlock (`src/Py/Dynamics/ContactSolver.cs`)
+
+| Method | Kind | Benchmark | Alloc-free | SIMD |
+|---|---|---|---|---|
+| `ContactBlock.At(int)` | kernel | Py.Micro: StepKernelBench.BlockAt | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
+
 ### ContactSolver (`src/Py/Dynamics/ContactSolver.cs`)
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
 | `ContactSolver.ZeroLane(ContactBlock*, int)` | kernel | Py.Micro: ContactLaneBench.Zero; Py.Micro: StepStageBench.ZeroLane | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
 | `ContactSolver.ZeroPoint(ContactBlock*, int)` | kernel | Py.Micro: ContactLaneBench.Zero; Py.Micro: StepStageBench.ZeroPoint | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
-| `ContactSolver.WarmStartLanes(ContactBlock*, int, int, BodyState*)` | kernel | Py.Micro: ContactLaneBench.ScalarLanes; Py.Micro: StepStageBench.WarmStartLanes | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
-| `ContactSolver.SolveLanes(ContactBlock*, int, int, BodyState*, in SoftParams, bool)` | kernel | Py.Micro: ContactLaneBench.ScalarLanes; Py.Micro: StepStageBench.SolveLanes | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via M.Max |
+| `ContactSolver.WarmStartLanes(ContactBlock*, int, int, BodyState*, int)` | kernel | Py.Micro: ContactLaneBench.ScalarLanes; Py.Micro: StepStageBench.WarmStartLanes | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
+| `ContactSolver.SolveLanes(ContactBlock*, int, int, BodyState*, in SoftParams, bool, int)` | kernel | Py.Micro: ContactLaneBench.ScalarLanes; Py.Micro: StepStageBench.SolveLanes | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via M.Max |
 | `ContactSolver.BlockPoints(ContactBlock*)` | kernel | Py.Micro: StepKernelBench.BlockPoints | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
-| `ContactSolver.WarmStartLane(ContactBlock*, int, BodyState*)` | kernel | Py.Micro: ContactLaneBench.SingleLanes; Py.Micro: StepStageBench.WarmStartLane | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
-| `ContactSolver.SolveLane(ContactBlock*, int, BodyState*, in SoftParams, bool)` | kernel | Py.Micro: ContactLaneBench.SingleLanes; Py.Micro: StepStageBench.SolveLane | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via M.Max |
+| `ContactSolver.WarmStartLane(ContactBlock*, int, BodyState*, int)` | kernel | Py.Micro: ContactLaneBench.SingleLanes; Py.Micro: StepStageBench.WarmStartLane | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
+| `ContactSolver.SolveLane(ContactBlock*, int, BodyState*, in SoftParams, bool, int)` | kernel | Py.Micro: ContactLaneBench.SingleLanes; Py.Micro: StepStageBench.SolveLane | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via M.Max |
 | `ContactSolver.RestitutionLane(ContactBlock*, int, float*, BodyState*, float)` | kernel | Py.Micro: ContactLaneBench.Restitution; Py.Micro: StepStageBench.RestitutionLane | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | via M.Max |
-| `ContactSolver.WarmStartBlocks(ContactBlock*, int, int, BodyState*)` | kernel | Py.Micro: StepKernelBench.SolveBlocks; Py.Micro: StepStageBench.WarmStartBlocks | measured | via ContactSolver.WarmStartHalf |
-| `ContactSolver.SolveBlocks(ContactBlock*, int, int, BodyState*, in SoftParams, bool)` | kernel | Py.Micro: StepKernelBench.SolveBlocks; Py.Micro: StepStageBench.SolveBlocks | measured | via ContactSolver.SolveHalf |
+| `ContactSolver.WarmStartBlocks(ContactBlock*, int, int, BodyState*, int)` | kernel | Py.Micro: StepKernelBench.SolveBlocks; Py.Micro: StepStageBench.WarmStartBlocks | measured | via ContactSolver.WarmStartHalf |
+| `ContactSolver.SolveBlocks(ContactBlock*, int, int, BodyState*, in SoftParams, bool, int)` | kernel | Py.Micro: StepKernelBench.SolveBlocks; Py.Micro: StepStageBench.SolveBlocks | measured | via ContactSolver.SolveHalf |
 
 ### Contacts (`src/Py/Dynamics/BoxBox.cs`, `src/Py/Dynamics/Contacts.cs`, `src/Py/Dynamics/Manifold.cs`)
 
@@ -417,12 +423,12 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `StepKernels.Collides(Body*, Material*, int, int, bool)` | kernel | Py.Micro: SolverStageBench.Collides | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `StepKernels.Narrow(in NarrowJob, int, int, ref Buf<Manifold>, ref Buf<PairInfo>, ref Buf<V3>)` | kernel | Py.Micro: StepKernelBench.Narrow; Py.Micro: StepStageBench.Narrow | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via M.Max |
 | `StepKernels.NarrowCached(in NarrowJob, int, int, ref Buf<Manifold>, ref Buf<PairInfo>, ref Buf<V3>, ref Buf<CachedManifold>, ref Buf<CachedGap>)` | kernel | Py.Micro: StepKernelBench.NarrowCached | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via M.Max |
-| `StepKernels.Prepare(in PrepareJob, int, int, out bool)` | kernel | Py.Micro: StepKernelBench.Prepare; Py.Micro: StepStageBench.Prepare | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via M.Max |
+| `StepKernels.Prepare(in PrepareJob, int, int, out bool, out bool)` | kernel | Py.Micro: StepKernelBench.Prepare; Py.Micro: StepStageBench.Prepare | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via M.Max |
 | `StepKernels.StoreWarm(in WarmJob, int, int, WarmContact*)` | kernel | Py.Micro: StepKernelBench.StoreWarm | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `StepKernels.KeepSleepingWarm(in WarmJob, int, int, ref Buf<WarmContact>)` | kernel | Py.Micro: StepKernelBench.KeepSleepingWarm | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `StepKernels.MergeWarm(in WarmJob, int, int, bool, bool)` | kernel | Py.Micro: StepKernelBench.MergeWarm | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `StepKernels.Gravity(SolverBody*, BodyState*, V3, float, int, int)` | kernel | Py.Micro: SolverStageBench.Gravity | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
-| `StepKernels.Integrate(SolverBody*, BodyState*, float, int, int)` | kernel | Py.Micro: SolverStageBench.Integrate | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
+| `StepKernels.Integrate(SolverBody*, BodyState*, float, int, int, bool)` | kernel | Py.Micro: SolverStageBench.Integrate | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `StepKernels.WriteBack(Body*, Motion*, SolverBody*, BodyState*, int, int)` | kernel | Py.Micro: SolverStageBench.WriteBack | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 
 ### StepShared (`src/Py/Threading/StepPool.cs`)

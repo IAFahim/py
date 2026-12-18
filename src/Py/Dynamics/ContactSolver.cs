@@ -22,7 +22,7 @@ namespace Py
         public float Pad2;
     }
 
-    [StructLayout(LayoutKind.Sequential, Size = 2688)]
+    [StructLayout(LayoutKind.Sequential, Size = 2624)]
     public unsafe struct ContactBlock
     {
         public const int Lanes = 8;
@@ -31,6 +31,20 @@ namespace Py
         public const int Points = 4;
         public const int Slots = Lanes * Points;
         public const int Cold = Slots + Lanes;
+        public const int Row = 104;
+        public const int RAx = 0;
+        public const int RAy = 8;
+        public const int RAz = 16;
+        public const int RBx = 24;
+        public const int RBy = 32;
+        public const int RBz = 40;
+        public const int Sep = 48;
+        public const int NMass = 56;
+        public const int T1Mass = 64;
+        public const int T2Mass = 72;
+        public const int Nimp = 80;
+        public const int T1imp = 88;
+        public const int T2imp = 96;
         public fixed int A[8];
         public fixed int B[8];
         public fixed float Nx[8];
@@ -39,27 +53,16 @@ namespace Py
         public fixed float T1x[8];
         public fixed float T1y[8];
         public fixed float T1z[8];
-        public fixed float MA[8];
-        public fixed float MB[8];
         public fixed float IA[48];
         public fixed float IB[48];
         public fixed float Friction[8];
         public fixed int Count[8];
-        public fixed float RAx[32];
-        public fixed float RAy[32];
-        public fixed float RAz[32];
-        public fixed float RBx[32];
-        public fixed float RBy[32];
-        public fixed float RBz[32];
-        public fixed float Sep[32];
-        public fixed float NMass[32];
-        public fixed float T1Mass[32];
-        public fixed float T2Mass[32];
-        public fixed float Nimp[32];
-        public fixed float T1imp[32];
-        public fixed float T2imp[32];
+        public fixed float P[416];
         public fixed float MaxN[32];
         public fixed float TotalN[32];
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static int At(int s) => (s >> Shift) * Row + (s & Mask);
     }
 
     public struct SoftParams
@@ -76,6 +79,10 @@ namespace Py
 
     public static unsafe class ContactSolver
     {
+        public const int TrackMax = 1;
+        public const int TrackTotal = 2;
+        public const int TrackAll = TrackMax | TrackTotal;
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static V3 Sym(float* i, int l, V3 v) => new V3(
             i[l] * v.x + i[8 + l] * v.y + i[16 + l] * v.z,
@@ -88,7 +95,6 @@ namespace Py
             c->B[l] = 0;
             c->Nx[l] = c->Ny[l] = c->Nz[l] = 0f;
             c->T1x[l] = c->T1y[l] = c->T1z[l] = 0f;
-            c->MA[l] = c->MB[l] = 0f;
             for (int k = 0; k < 6; k++)
             {
                 c->IA[k * ContactBlock.Lanes + l] = 0f;
@@ -102,23 +108,23 @@ namespace Py
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void ZeroPoint(ContactBlock* c, int s)
         {
-            c->RAx[s] = c->RAy[s] = c->RAz[s] = 0f;
-            c->RBx[s] = c->RBy[s] = c->RBz[s] = 0f;
-            c->Sep[s] = c->NMass[s] = c->T1Mass[s] = c->T2Mass[s] = 0f;
-            c->Nimp[s] = c->T1imp[s] = c->T2imp[s] = 0f;
+            c->P[ContactBlock.At(s) + ContactBlock.RAx] = c->P[ContactBlock.At(s) + ContactBlock.RAy] = c->P[ContactBlock.At(s) + ContactBlock.RAz] = 0f;
+            c->P[ContactBlock.At(s) + ContactBlock.RBx] = c->P[ContactBlock.At(s) + ContactBlock.RBy] = c->P[ContactBlock.At(s) + ContactBlock.RBz] = 0f;
+            c->P[ContactBlock.At(s) + ContactBlock.Sep] = c->P[ContactBlock.At(s) + ContactBlock.NMass] = c->P[ContactBlock.At(s) + ContactBlock.T1Mass] = c->P[ContactBlock.At(s) + ContactBlock.T2Mass] = 0f;
+            c->P[ContactBlock.At(s) + ContactBlock.Nimp] = c->P[ContactBlock.At(s) + ContactBlock.T1imp] = c->P[ContactBlock.At(s) + ContactBlock.T2imp] = 0f;
             c->MaxN[s] = c->TotalN[s] = 0f;
         }
 
         [SkipLocalsInit]
-        public static void WarmStartLanes(ContactBlock* blocks, int firstLane, int endLane, BodyState* st)
+        public static void WarmStartLanes(ContactBlock* blocks, int firstLane, int endLane, BodyState* st, int track)
         {
-            for (int li = firstLane; li < endLane; li++) WarmStartLane(blocks + (li >> ContactBlock.Shift), li & ContactBlock.Mask, st);
+            for (int li = firstLane; li < endLane; li++) WarmStartLane(blocks + (li >> ContactBlock.Shift), li & ContactBlock.Mask, st, track);
         }
 
         [SkipLocalsInit]
-        public static void SolveLanes(ContactBlock* blocks, int firstLane, int endLane, BodyState* st, in SoftParams sp, bool useBias)
+        public static void SolveLanes(ContactBlock* blocks, int firstLane, int endLane, BodyState* st, in SoftParams sp, bool useBias, int track)
         {
-            for (int li = firstLane; li < endLane; li++) SolveLane(blocks + (li >> ContactBlock.Shift), li & ContactBlock.Mask, st, sp, useBias);
+            for (int li = firstLane; li < endLane; li++) SolveLane(blocks + (li >> ContactBlock.Shift), li & ContactBlock.Mask, st, sp, useBias, track);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -134,26 +140,27 @@ namespace Py
             return a > d ? a : d;
         }
 
-        public static void WarmStartLane(ContactBlock* c, int l, BodyState* st)
+        public static void WarmStartLane(ContactBlock* c, int l, BodyState* st, int track)
         {
             int np = BlockPoints(c);
+            bool max = (track & TrackMax) != 0;
             ref var SA = ref st[c->A[l]];
             ref var SB = ref st[c->B[l]];
             var vA = SA.V;
             var wA = SA.W;
             var vB = SB.V;
             var wB = SB.W;
-            float mA = c->MA[l], mB = c->MB[l];
+            float mA = SA.InvMass, mB = SB.InvMass;
             var n = new V3(c->Nx[l], c->Ny[l], c->Nz[l]);
             var t1 = new V3(c->T1x[l], c->T1y[l], c->T1z[l]);
             var t2 = M.Cross(n, t1);
             for (int q = 0; q < np; q++)
             {
                 int s = q * ContactBlock.Lanes + l;
-                c->MaxN[s] = 0f;
-                var rA = new V3(c->RAx[s], c->RAy[s], c->RAz[s]);
-                var rB = new V3(c->RBx[s], c->RBy[s], c->RBz[s]);
-                var P = n * c->Nimp[s] + t1 * c->T1imp[s] + t2 * c->T2imp[s];
+                if (max) c->MaxN[s] = 0f;
+                var rA = new V3(c->P[ContactBlock.At(s) + ContactBlock.RAx], c->P[ContactBlock.At(s) + ContactBlock.RAy], c->P[ContactBlock.At(s) + ContactBlock.RAz]);
+                var rB = new V3(c->P[ContactBlock.At(s) + ContactBlock.RBx], c->P[ContactBlock.At(s) + ContactBlock.RBy], c->P[ContactBlock.At(s) + ContactBlock.RBz]);
+                var P = n * c->P[ContactBlock.At(s) + ContactBlock.Nimp] + t1 * c->P[ContactBlock.At(s) + ContactBlock.T1imp] + t2 * c->P[ContactBlock.At(s) + ContactBlock.T2imp];
                 vA += P * mA;
                 wA += Sym(c->IA, l, M.Cross(rA, P));
                 vB -= P * mB;
@@ -171,16 +178,17 @@ namespace Py
             }
         }
 
-        public static void SolveLane(ContactBlock* c, int l, BodyState* st, in SoftParams sp, bool useBias)
+        public static void SolveLane(ContactBlock* c, int l, BodyState* st, in SoftParams sp, bool useBias, int track)
         {
             int np = BlockPoints(c);
+            bool max = (track & TrackMax) != 0, total = !useBias && (track & TrackTotal) != 0;
             ref var SA = ref st[c->A[l]];
             ref var SB = ref st[c->B[l]];
             var vA = SA.V;
             var wA = SA.W;
             var vB = SB.V;
             var wB = SB.W;
-            float mA = c->MA[l], mB = c->MB[l];
+            float mA = SA.InvMass, mB = SB.InvMass;
             var n = new V3(c->Nx[l], c->Ny[l], c->Nz[l]);
             var t1 = new V3(c->T1x[l], c->T1y[l], c->T1z[l]);
             var t2 = M.Cross(n, t1);
@@ -195,15 +203,15 @@ namespace Py
             for (int q = 0; q < np; q++)
             {
                 int s = q * ContactBlock.Lanes + l;
-                var rA = new V3(c->RAx[s], c->RAy[s], c->RAz[s]);
-                var rB = new V3(c->RBx[s], c->RBy[s], c->RBz[s]);
-                float maxF = fr * c->Nimp[s];
+                var rA = new V3(c->P[ContactBlock.At(s) + ContactBlock.RAx], c->P[ContactBlock.At(s) + ContactBlock.RAy], c->P[ContactBlock.At(s) + ContactBlock.RAz]);
+                var rB = new V3(c->P[ContactBlock.At(s) + ContactBlock.RBx], c->P[ContactBlock.At(s) + ContactBlock.RBy], c->P[ContactBlock.At(s) + ContactBlock.RBz]);
+                float maxF = fr * c->P[ContactBlock.At(s) + ContactBlock.Nimp];
                 var dv = (vA + M.Cross(wA, rA)) - (vB + M.Cross(wB, rB));
                 float v1 = M.Dot(t1, dv);
                 float v2 = M.Dot(t2, dv);
-                float o1 = c->T1imp[s], o2 = c->T2imp[s];
-                float n1 = o1 - c->T1Mass[s] * v1;
-                float n2 = o2 - c->T2Mass[s] * v2;
+                float o1 = c->P[ContactBlock.At(s) + ContactBlock.T1imp], o2 = c->P[ContactBlock.At(s) + ContactBlock.T2imp];
+                float n1 = o1 - c->P[ContactBlock.At(s) + ContactBlock.T1Mass] * v1;
+                float n2 = o2 - c->P[ContactBlock.At(s) + ContactBlock.T2Mass] * v2;
                 float l2 = n1 * n1 + n2 * n2;
                 if (l2 > maxF * maxF)
                 {
@@ -212,8 +220,8 @@ namespace Py
                     n2 *= k;
                 }
                 float d1 = n1 - o1, d2 = n2 - o2;
-                c->T1imp[s] = n1;
-                c->T2imp[s] = n2;
+                c->P[ContactBlock.At(s) + ContactBlock.T1imp] = n1;
+                c->P[ContactBlock.At(s) + ContactBlock.T2imp] = n2;
                 var P = t1 * d1 + t2 * d2;
                 vA += P * mA;
                 wA += Sym(c->IA, l, M.Cross(rA, P));
@@ -223,11 +231,11 @@ namespace Py
             for (int q = 0; q < np; q++)
             {
                 int s = q * ContactBlock.Lanes + l;
-                var rA = new V3(c->RAx[s], c->RAy[s], c->RAz[s]);
-                var rB = new V3(c->RBx[s], c->RBy[s], c->RBz[s]);
+                var rA = new V3(c->P[ContactBlock.At(s) + ContactBlock.RAx], c->P[ContactBlock.At(s) + ContactBlock.RAy], c->P[ContactBlock.At(s) + ContactBlock.RAz]);
+                var rB = new V3(c->P[ContactBlock.At(s) + ContactBlock.RBx], c->P[ContactBlock.At(s) + ContactBlock.RBy], c->P[ContactBlock.At(s) + ContactBlock.RBz]);
                 var angA = M.Cross(rA, n);
                 var angB = M.Cross(rB, n);
-                float sep = c->Sep[s] + dpn + M.Dot(thA, angA) - M.Dot(thB, angB);
+                float sep = c->P[ContactBlock.At(s) + ContactBlock.Sep] + dpn + M.Dot(thA, angA) - M.Dot(thB, angB);
                 float bias = 0f, ms = 1f, isc = 0f;
                 if (sep > 0f) bias = sep * sp.InvH;
                 else if (useBias)
@@ -237,13 +245,13 @@ namespace Py
                     isc = impulseScale;
                 }
                 float vn = M.Dot(n, vA - vB) + M.Dot(wA, angA) - M.Dot(wB, angB);
-                float old = c->Nimp[s];
-                float imp = -c->NMass[s] * ms * (vn + bias) - isc * old;
+                float old = c->P[ContactBlock.At(s) + ContactBlock.Nimp];
+                float imp = -c->P[ContactBlock.At(s) + ContactBlock.NMass] * ms * (vn + bias) - isc * old;
                 float next = M.Max(old + imp, 0f);
                 imp = next - old;
-                c->Nimp[s] = next;
-                c->MaxN[s] = M.Max(c->MaxN[s], imp);
-                if (!useBias) c->TotalN[s] += next;
+                c->P[ContactBlock.At(s) + ContactBlock.Nimp] = next;
+                if (max) c->MaxN[s] = M.Max(c->MaxN[s], imp);
+                if (total) c->TotalN[s] += next;
                 vA += n * (imp * mA);
                 wA += Sym(c->IA, l, angA) * imp;
                 vB -= n * (imp * mB);
@@ -267,7 +275,7 @@ namespace Py
             if (e <= 0f) return;
             ref var SA = ref st[c->A[l]];
             ref var SB = ref st[c->B[l]];
-            float mA = c->MA[l], mB = c->MB[l];
+            float mA = SA.InvMass, mB = SB.InvMass;
             var n = new V3(c->Nx[l], c->Ny[l], c->Nz[l]);
             var vA = SA.V;
             var wA = SA.W;
@@ -278,16 +286,16 @@ namespace Py
                 int s = q * ContactBlock.Lanes + l;
                 float rv = relVel[s];
                 if (rv > -threshold || c->MaxN[s] <= 0f) continue;
-                var rA = new V3(c->RAx[s], c->RAy[s], c->RAz[s]);
-                var rB = new V3(c->RBx[s], c->RBy[s], c->RBz[s]);
+                var rA = new V3(c->P[ContactBlock.At(s) + ContactBlock.RAx], c->P[ContactBlock.At(s) + ContactBlock.RAy], c->P[ContactBlock.At(s) + ContactBlock.RAz]);
+                var rB = new V3(c->P[ContactBlock.At(s) + ContactBlock.RBx], c->P[ContactBlock.At(s) + ContactBlock.RBy], c->P[ContactBlock.At(s) + ContactBlock.RBz]);
                 var angA = M.Cross(rA, n);
                 var angB = M.Cross(rB, n);
                 float vn = M.Dot(n, vA - vB) + M.Dot(wA, angA) - M.Dot(wB, angB);
-                float old = c->Nimp[s];
-                float imp = -c->NMass[s] * (vn + e * rv);
+                float old = c->P[ContactBlock.At(s) + ContactBlock.Nimp];
+                float imp = -c->P[ContactBlock.At(s) + ContactBlock.NMass] * (vn + e * rv);
                 float next = M.Max(old + imp, 0f);
                 imp = next - old;
-                c->Nimp[s] = next;
+                c->P[ContactBlock.At(s) + ContactBlock.Nimp] = next;
                 c->TotalN[s] += imp;
                 vA += n * (imp * mA);
                 wA += Sym(c->IA, l, angA) * imp;
@@ -391,6 +399,13 @@ namespace Py
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static W3 Gather(BodyState* st, int* idx, int offset, out Vector128<float> w)
+        {
+            Transpose(L((float*)(st + idx[0]) + offset), L((float*)(st + idx[1]) + offset), L((float*)(st + idx[2]) + offset), L((float*)(st + idx[3]) + offset), out var x, out var y, out var z, out w);
+            return new W3(x, y, z);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static void Scatter(BodyState* st, int* idx, uint mask, in W3 v, Vector128<float> w, int offset)
         {
             Transpose(v.X, v.Y, v.Z, w, out var r0, out var r1, out var r2, out var r3);
@@ -401,48 +416,47 @@ namespace Py
         }
 
         [SkipLocalsInit]
-        public static void WarmStartBlocks(ContactBlock* blocks, int first, int end, BodyState* st)
+        public static void WarmStartBlocks(ContactBlock* blocks, int first, int end, BodyState* st, int track)
         {
-            if (WideSupported) WarmStartWide(blocks, first, end, st);
-            else WarmStartNarrow(blocks, first, end, st);
+            if (WideSupported) WarmStartWide(blocks, first, end, st, track);
+            else WarmStartNarrow(blocks, first, end, st, track);
         }
 
         [SkipLocalsInit]
-        public static void SolveBlocks(ContactBlock* blocks, int first, int end, BodyState* st, in SoftParams sp, bool useBias)
+        public static void SolveBlocks(ContactBlock* blocks, int first, int end, BodyState* st, in SoftParams sp, bool useBias, int track)
         {
-            if (WideSupported) SolveWide(blocks, first, end, st, sp, useBias);
-            else SolveNarrow(blocks, first, end, st, sp, useBias);
+            if (WideSupported) SolveWide(blocks, first, end, st, sp, useBias, track);
+            else SolveNarrow(blocks, first, end, st, sp, useBias, track);
         }
 
         [SkipLocalsInit]
-        internal static void WarmStartNarrow(ContactBlock* blocks, int first, int end, BodyState* st)
+        internal static void WarmStartNarrow(ContactBlock* blocks, int first, int end, BodyState* st, int track)
         {
             for (int b = first; b < end; b++)
             {
-                for (int h = 0; h < ContactBlock.Lanes; h += 4) WarmStartHalf(blocks + b, h, st);
+                for (int h = 0; h < ContactBlock.Lanes; h += 4) WarmStartHalf(blocks + b, h, st, track);
             }
         }
 
         [SkipLocalsInit]
-        internal static void SolveNarrow(ContactBlock* blocks, int first, int end, BodyState* st, in SoftParams sp, bool useBias)
+        internal static void SolveNarrow(ContactBlock* blocks, int first, int end, BodyState* st, in SoftParams sp, bool useBias, int track)
         {
             for (int b = first; b < end; b++)
             {
-                for (int h = 0; h < ContactBlock.Lanes; h += 4) SolveHalf(blocks + b, h, st, sp, useBias);
+                for (int h = 0; h < ContactBlock.Lanes; h += 4) SolveHalf(blocks + b, h, st, sp, useBias, track);
             }
         }
 
         [SkipLocalsInit]
-        static void WarmStartHalf(ContactBlock* c, int h, BodyState* st)
+        static void WarmStartHalf(ContactBlock* c, int h, BodyState* st, int track)
         {
+            bool max = (track & TrackMax) != 0;
             int* ia = c->A + h;
             int* ib = c->B + h;
-            var vA = Gather(st, ia, 0);
+            var vA = Gather(st, ia, 0, out var mA);
             var wA = Gather(st, ia, 4);
-            var vB = Gather(st, ib, 0);
+            var vB = Gather(st, ib, 0, out var mB);
             var wB = Gather(st, ib, 4);
-            var mA = L(c->MA + h);
-            var mB = L(c->MB + h);
             var n = LoadW3(c->Nx + h, c->Ny + h, c->Nz + h);
             var t1 = LoadW3(c->T1x + h, c->T1y + h, c->T1z + h);
             var t2 = Cross(n, t1);
@@ -451,10 +465,11 @@ namespace Py
             int qe = BlockPoints(c) * ContactBlock.Lanes;
             for (int q = h; q < qe; q += ContactBlock.Lanes)
             {
-                Vector128<float>.Zero.Store(c->MaxN + q);
-                var rA = LoadW3(c->RAx + q, c->RAy + q, c->RAz + q);
-                var rB = LoadW3(c->RBx + q, c->RBy + q, c->RBz + q);
-                var P = n * L(c->Nimp + q) + t1 * L(c->T1imp + q) + t2 * L(c->T2imp + q);
+                var r = c->P + (q >> ContactBlock.Shift) * ContactBlock.Row + (q & ContactBlock.Mask);
+                if (max) Vector128<float>.Zero.Store(c->MaxN + q);
+                var rA = LoadW3(r + ContactBlock.RAx, r + ContactBlock.RAy, r + ContactBlock.RAz);
+                var rB = LoadW3(r + ContactBlock.RBx, r + ContactBlock.RBy, r + ContactBlock.RBz);
+                var P = n * L(r + ContactBlock.Nimp) + t1 * L(r + ContactBlock.T1imp) + t2 * L(r + ContactBlock.T2imp);
                 vA += P * mA;
                 wA += Sym(ia6, Cross(rA, P));
                 vB -= P * mB;
@@ -470,24 +485,23 @@ namespace Py
         }
 
         [SkipLocalsInit]
-        static void SolveHalf(ContactBlock* c, int h, BodyState* st, in SoftParams sp, bool useBias)
+        static void SolveHalf(ContactBlock* c, int h, BodyState* st, in SoftParams sp, bool useBias, int track)
         {
+            bool max = (track & TrackMax) != 0, total = !useBias && (track & TrackTotal) != 0;
             var zero = Vector128<float>.Zero;
             var one = Vector128.Create(1f);
             var invH = Vector128.Create(sp.InvH);
             var negPush = Vector128.Create(-sp.Pushout);
             int* ia = c->A + h;
             int* ib = c->B + h;
-            var vA = Gather(st, ia, 0);
+            var vA = Gather(st, ia, 0, out var mA);
             var wA = Gather(st, ia, 4);
-            var vB = Gather(st, ib, 0);
+            var vB = Gather(st, ib, 0, out var mB);
             var wB = Gather(st, ib, 4);
             var dpA = Gather(st, ia, 8);
             var dpB = Gather(st, ib, 8);
             var thA = Gather(st, ia, 12);
             var thB = Gather(st, ib, 12);
-            var mA = L(c->MA + h);
-            var mB = L(c->MB + h);
             var n = LoadW3(c->Nx + h, c->Ny + h, c->Nz + h);
             var t1 = LoadW3(c->T1x + h, c->T1y + h, c->T1z + h);
             var t2 = Cross(n, t1);
@@ -502,16 +516,17 @@ namespace Py
             int qe = BlockPoints(c) * ContactBlock.Lanes;
             for (int q = h; q < qe; q += ContactBlock.Lanes)
             {
-                var rA = LoadW3(c->RAx + q, c->RAy + q, c->RAz + q);
-                var rB = LoadW3(c->RBx + q, c->RBy + q, c->RBz + q);
-                var maxF = fr * L(c->Nimp + q);
+                var r = c->P + (q >> ContactBlock.Shift) * ContactBlock.Row + (q & ContactBlock.Mask);
+                var rA = LoadW3(r + ContactBlock.RAx, r + ContactBlock.RAy, r + ContactBlock.RAz);
+                var rB = LoadW3(r + ContactBlock.RBx, r + ContactBlock.RBy, r + ContactBlock.RBz);
+                var maxF = fr * L(r + ContactBlock.Nimp);
                 var dv = (vA + Cross(wA, rA)) - (vB + Cross(wB, rB));
                 var v1 = Dot(t1, dv);
                 var v2 = Dot(t2, dv);
-                var o1 = L(c->T1imp + q);
-                var o2 = L(c->T2imp + q);
-                var n1 = o1 - L(c->T1Mass + q) * v1;
-                var n2 = o2 - L(c->T2Mass + q) * v2;
+                var o1 = L(r + ContactBlock.T1imp);
+                var o2 = L(r + ContactBlock.T2imp);
+                var n1 = o1 - L(r + ContactBlock.T1Mass) * v1;
+                var n2 = o2 - L(r + ContactBlock.T2Mass) * v2;
                 var l2 = n1 * n1 + n2 * n2;
                 var clamp = Vector128.GreaterThan(l2, maxF * maxF);
                 var k = maxF / Vector128.Sqrt(l2);
@@ -519,8 +534,8 @@ namespace Py
                 n2 = Vector128.ConditionalSelect(clamp, n2 * k, n2);
                 var d1 = n1 - o1;
                 var d2 = n2 - o2;
-                n1.Store(c->T1imp + q);
-                n2.Store(c->T2imp + q);
+                n1.Store(r + ContactBlock.T1imp);
+                n2.Store(r + ContactBlock.T2imp);
                 var P = t1 * d1 + t2 * d2;
                 vA += P * mA;
                 wA += Sym(ia6, Cross(rA, P));
@@ -529,11 +544,12 @@ namespace Py
             }
             for (int q = h; q < qe; q += ContactBlock.Lanes)
             {
-                var rA = LoadW3(c->RAx + q, c->RAy + q, c->RAz + q);
-                var rB = LoadW3(c->RBx + q, c->RBy + q, c->RBz + q);
+                var r = c->P + (q >> ContactBlock.Shift) * ContactBlock.Row + (q & ContactBlock.Mask);
+                var rA = LoadW3(r + ContactBlock.RAx, r + ContactBlock.RAy, r + ContactBlock.RAz);
+                var rB = LoadW3(r + ContactBlock.RBx, r + ContactBlock.RBy, r + ContactBlock.RBz);
                 var angA = Cross(rA, n);
                 var angB = Cross(rB, n);
-                var sep = L(c->Sep + q) + dpn + Dot(thA, angA) - Dot(thB, angB);
+                var sep = L(r + ContactBlock.Sep) + dpn + Dot(thA, angA) - Dot(thB, angB);
                 var pos = Vector128.GreaterThan(sep, zero);
                 Vector128<float> bias, ms, isc;
                 if (useBias)
@@ -549,13 +565,13 @@ namespace Py
                     isc = zero;
                 }
                 var vn = Dot(n, vA - vB) + Dot(wA, angA) - Dot(wB, angB);
-                var old = L(c->Nimp + q);
-                var imp = -L(c->NMass + q) * ms * (vn + bias) - isc * old;
+                var old = L(r + ContactBlock.Nimp);
+                var imp = -L(r + ContactBlock.NMass) * ms * (vn + bias) - isc * old;
                 var next = Max(old + imp, zero);
                 imp = next - old;
-                next.Store(c->Nimp + q);
-                Max(L(c->MaxN + q), imp).Store(c->MaxN + q);
-                if (!useBias) (L(c->TotalN + q) + next).Store(c->TotalN + q);
+                next.Store(r + ContactBlock.Nimp);
+                if (max) Max(L(c->MaxN + q), imp).Store(c->MaxN + q);
+                if (total) (L(c->TotalN + q) + next).Store(c->TotalN + q);
                 vA += n * (imp * mA);
                 wA += Sym(ia6, angA) * imp;
                 vB -= n * (imp * mB);
@@ -638,6 +654,13 @@ namespace Py
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Y3 GatherY(BodyState* st, int* idx, int offset, out Vector256<float> w)
+        {
+            TransposeY(Pair(st, idx[0], idx[4], offset), Pair(st, idx[1], idx[5], offset), Pair(st, idx[2], idx[6], offset), Pair(st, idx[3], idx[7], offset), out var x, out var y, out var z, out w);
+            return new Y3(x, y, z);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static void ScatterY(BodyState* st, int* idx, uint mask, in Y3 v, Vector256<float> w, int offset)
         {
             TransposeY(v.X, v.Y, v.Z, w, out var r0, out var r1, out var r2, out var r3);
@@ -652,30 +675,30 @@ namespace Py
         }
 
         [SkipLocalsInit]
-        internal static void WarmStartWide(ContactBlock* blocks, int first, int end, BodyState* st)
+        internal static void WarmStartWide(ContactBlock* blocks, int first, int end, BodyState* st, int track)
         {
+            bool max = (track & TrackMax) != 0;
             var zero = Vector256<float>.Zero;
             for (int b = first; b < end; b++)
             {
                 var c = blocks + b;
                 int* ia = c->A;
                 int* ib = c->B;
-                var vA = GatherY(st, ia, 0);
+                var vA = GatherY(st, ia, 0, out var mA);
                 var wA = GatherY(st, ia, 4);
-                var vB = GatherY(st, ib, 0);
+                var vB = GatherY(st, ib, 0, out var mB);
                 var wB = GatherY(st, ib, 4);
-                var mA = Y(c->MA);
-                var mB = Y(c->MB);
                 var n = LoadY3(c->Nx, c->Ny, c->Nz);
                 var t1 = LoadY3(c->T1x, c->T1y, c->T1z);
                 var t2 = Cross(n, t1);
                 int qe = BlockPoints(c) * ContactBlock.Lanes;
                 for (int q = 0; q < qe; q += ContactBlock.Lanes)
                 {
-                    zero.Store(c->MaxN + q);
-                    var rA = LoadY3(c->RAx + q, c->RAy + q, c->RAz + q);
-                    var rB = LoadY3(c->RBx + q, c->RBy + q, c->RBz + q);
-                    var P = n * Y(c->Nimp + q) + t1 * Y(c->T1imp + q) + t2 * Y(c->T2imp + q);
+                    var r = c->P + (q >> ContactBlock.Shift) * ContactBlock.Row + (q & ContactBlock.Mask);
+                    if (max) zero.Store(c->MaxN + q);
+                    var rA = LoadY3(r + ContactBlock.RAx, r + ContactBlock.RAy, r + ContactBlock.RAz);
+                    var rB = LoadY3(r + ContactBlock.RBx, r + ContactBlock.RBy, r + ContactBlock.RBz);
+                    var P = n * Y(r + ContactBlock.Nimp) + t1 * Y(r + ContactBlock.T1imp) + t2 * Y(r + ContactBlock.T2imp);
                     vA += P * mA;
                     wA += SymY(c->IA, Cross(rA, P));
                     vB -= P * mB;
@@ -691,8 +714,9 @@ namespace Py
         }
 
         [SkipLocalsInit]
-        internal static void SolveWide(ContactBlock* blocks, int first, int end, BodyState* st, in SoftParams sp, bool useBias)
+        internal static void SolveWide(ContactBlock* blocks, int first, int end, BodyState* st, in SoftParams sp, bool useBias, int track)
         {
+            bool max = (track & TrackMax) != 0, total = !useBias && (track & TrackTotal) != 0;
             var zero = Vector256<float>.Zero;
             var one = Vector256.Create(1f);
             var invH = Vector256.Create(sp.InvH);
@@ -708,16 +732,14 @@ namespace Py
                 var c = blocks + b;
                 int* ia = c->A;
                 int* ib = c->B;
-                var vA = GatherY(st, ia, 0);
+                var vA = GatherY(st, ia, 0, out var mA);
                 var wA = GatherY(st, ia, 4);
-                var vB = GatherY(st, ib, 0);
+                var vB = GatherY(st, ib, 0, out var mB);
                 var wB = GatherY(st, ib, 4);
                 var dpA = GatherY(st, ia, 8);
                 var dpB = GatherY(st, ib, 8);
                 var thA = GatherY(st, ia, 12);
                 var thB = GatherY(st, ib, 12);
-                var mA = Y(c->MA);
-                var mB = Y(c->MB);
                 var n = LoadY3(c->Nx, c->Ny, c->Nz);
                 var t1 = LoadY3(c->T1x, c->T1y, c->T1z);
                 var t2 = Cross(n, t1);
@@ -730,16 +752,17 @@ namespace Py
                 int qe = BlockPoints(c) * ContactBlock.Lanes;
                 for (int q = 0; q < qe; q += ContactBlock.Lanes)
                 {
-                    var rA = LoadY3(c->RAx + q, c->RAy + q, c->RAz + q);
-                    var rB = LoadY3(c->RBx + q, c->RBy + q, c->RBz + q);
-                    var maxF = fr * Y(c->Nimp + q);
+                    var r = c->P + (q >> ContactBlock.Shift) * ContactBlock.Row + (q & ContactBlock.Mask);
+                    var rA = LoadY3(r + ContactBlock.RAx, r + ContactBlock.RAy, r + ContactBlock.RAz);
+                    var rB = LoadY3(r + ContactBlock.RBx, r + ContactBlock.RBy, r + ContactBlock.RBz);
+                    var maxF = fr * Y(r + ContactBlock.Nimp);
                     var dv = (vA + Cross(wA, rA)) - (vB + Cross(wB, rB));
                     var v1 = Dot(t1, dv);
                     var v2 = Dot(t2, dv);
-                    var o1 = Y(c->T1imp + q);
-                    var o2 = Y(c->T2imp + q);
-                    var n1 = o1 - Y(c->T1Mass + q) * v1;
-                    var n2 = o2 - Y(c->T2Mass + q) * v2;
+                    var o1 = Y(r + ContactBlock.T1imp);
+                    var o2 = Y(r + ContactBlock.T2imp);
+                    var n1 = o1 - Y(r + ContactBlock.T1Mass) * v1;
+                    var n2 = o2 - Y(r + ContactBlock.T2Mass) * v2;
                     var l2 = n1 * n1 + n2 * n2;
                     var clamp = Vector256.GreaterThan(l2, maxF * maxF);
                     var k = maxF / Vector256.Sqrt(l2);
@@ -747,8 +770,8 @@ namespace Py
                     n2 = Vector256.ConditionalSelect(clamp, n2 * k, n2);
                     var d1 = n1 - o1;
                     var d2 = n2 - o2;
-                    n1.Store(c->T1imp + q);
-                    n2.Store(c->T2imp + q);
+                    n1.Store(r + ContactBlock.T1imp);
+                    n2.Store(r + ContactBlock.T2imp);
                     var P = t1 * d1 + t2 * d2;
                     vA += P * mA;
                     wA += SymY(c->IA, Cross(rA, P));
@@ -757,11 +780,12 @@ namespace Py
                 }
                 for (int q = 0; q < qe; q += ContactBlock.Lanes)
                 {
-                    var rA = LoadY3(c->RAx + q, c->RAy + q, c->RAz + q);
-                    var rB = LoadY3(c->RBx + q, c->RBy + q, c->RBz + q);
+                    var r = c->P + (q >> ContactBlock.Shift) * ContactBlock.Row + (q & ContactBlock.Mask);
+                    var rA = LoadY3(r + ContactBlock.RAx, r + ContactBlock.RAy, r + ContactBlock.RAz);
+                    var rB = LoadY3(r + ContactBlock.RBx, r + ContactBlock.RBy, r + ContactBlock.RBz);
                     var angA = Cross(rA, n);
                     var angB = Cross(rB, n);
-                    var sep = Y(c->Sep + q) + dpn + Dot(thA, angA) - Dot(thB, angB);
+                    var sep = Y(r + ContactBlock.Sep) + dpn + Dot(thA, angA) - Dot(thB, angB);
                     var pos = Vector256.GreaterThan(sep, zero);
                     Vector256<float> bias, ms, isc;
                     if (useBias)
@@ -777,13 +801,13 @@ namespace Py
                         isc = zero;
                     }
                     var vn = Dot(n, vA - vB) + Dot(wA, angA) - Dot(wB, angB);
-                    var old = Y(c->Nimp + q);
-                    var imp = -Y(c->NMass + q) * ms * (vn + bias) - isc * old;
+                    var old = Y(r + ContactBlock.Nimp);
+                    var imp = -Y(r + ContactBlock.NMass) * ms * (vn + bias) - isc * old;
                     var next = Max(old + imp, zero);
                     imp = next - old;
-                    next.Store(c->Nimp + q);
-                    Max(Y(c->MaxN + q), imp).Store(c->MaxN + q);
-                    if (!useBias) (Y(c->TotalN + q) + next).Store(c->TotalN + q);
+                    next.Store(r + ContactBlock.Nimp);
+                    if (max) Max(Y(c->MaxN + q), imp).Store(c->MaxN + q);
+                    if (total) (Y(c->TotalN + q) + next).Store(c->TotalN + q);
                     vA += n * (imp * mA);
                     wA += SymY(c->IA, angA) * imp;
                     vB -= n * (imp * mB);

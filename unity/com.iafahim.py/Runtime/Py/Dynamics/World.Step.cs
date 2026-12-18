@@ -257,6 +257,7 @@ namespace Py
         {
             var s = dyn.Shared;
             s->H = h;
+            s->Inertia = Joints.Length > 0;
             s->Count = dyn.SolverBodies.Length - 1;
             StepPool.Phase(s, StepPhase.Integrate);
         }

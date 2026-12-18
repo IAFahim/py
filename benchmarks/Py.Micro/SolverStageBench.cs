@@ -70,7 +70,7 @@ namespace Py.Micro
         public void Gravity() => StepKernels.Gravity(solver, states, new V3(0f, -9.81f, 0f), 1e-6f, 0, Count);
 
         [Benchmark]
-        public void Integrate() => StepKernels.Integrate(solver, states, 1e-6f, 0, Count);
+        public void Integrate() => StepKernels.Integrate(solver, states, 1e-6f, 0, Count, true);
 
         [Benchmark]
         public void WriteBack() => StepKernels.WriteBack(w.Bodies.Ptr, w.Motions.Ptr, solver, states, 0, Count);
