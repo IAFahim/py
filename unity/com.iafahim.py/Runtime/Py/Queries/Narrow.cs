@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 
 namespace Py
 {
+    [SkipLocalsInit]
     public static unsafe class Narrow
     {
         const int MaxCastIterations = 40;
@@ -293,6 +294,7 @@ namespace Py
             return v.Hit;
         }
 
+        [SkipLocalsInit]
         struct RayLeafVisitor : ILeafVisitor
         {
             public ShapeStore Store;
@@ -367,6 +369,7 @@ namespace Py
             return v.Hit;
         }
 
+        [SkipLocalsInit]
         struct CastLeafVisitor : ILeafVisitor
         {
             public ShapeStore Store;
@@ -446,6 +449,7 @@ namespace Py
             return v.Hit;
         }
 
+        [SkipLocalsInit]
         struct DistanceLeafVisitor : ILeafVisitor
         {
             public ShapeStore Store;

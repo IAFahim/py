@@ -69,6 +69,7 @@ namespace Py
         public readonly bool Contains(V3 p) =>
             p.x >= min.x && p.x <= max.x && p.y >= min.y && p.y <= max.y && p.z >= min.z && p.z <= max.z;
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Aabb Transform(Pose pose, Aabb local)
         {
             var m = M3.FromQ(pose.rot);

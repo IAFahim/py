@@ -17,6 +17,7 @@ namespace Py
         public V3* Verts;
         public int Count;
 
+        [SkipLocalsInit]
         public static Convex FromShape(in ShapeStore store, in Shape s, in Pose pose)
         {
             var c = default(Convex);

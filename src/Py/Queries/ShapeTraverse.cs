@@ -9,6 +9,7 @@ namespace Py
         bool VisitChild(int childShape, in Pose childPose, int subKey, ref float maxFraction);
     }
 
+    [SkipLocalsInit]
     public static unsafe class ShapeTraverse
     {
         public static void Sweep<V>(in ShapeStore store, in Shape s, V3 origin, V3 delta, V3 inflate, float maxFraction, ref V visitor) where V : struct, ILeafVisitor

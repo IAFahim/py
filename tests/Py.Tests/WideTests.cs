@@ -229,3 +229,99 @@ public unsafe class WideTests
         }
     }
 }
+
+public unsafe class RayBatchTests
+{
+    static int Bits(float f) => BitConverter.SingleToInt32Bits(f);
+
+    static int Terrain(ref World w, int side, float radius, float phase)
+    {
+        var verts = new V3[side * side];
+        for (int z = 0; z < side; z++)
+            for (int x = 0; x < side; x++) verts[z * side + x] = new V3(x * 0.7f, M.Sin(x * 0.4f + phase) * 0.6f + M.Cos(z * 0.3f) * 0.4f, z * 0.7f);
+        var idx = new List<int>();
+        for (int z = 0; z < side - 1; z++)
+            for (int x = 0; x < side - 1; x++)
+            {
+                int i0 = z * side + x;
+                idx.AddRange(new[] { i0, i0 + side, i0 + side + 1, i0, i0 + side + 1, i0 + 1 });
+            }
+        return w.Shapes.AddMesh(verts, idx.ToArray(), radius);
+    }
+
+    [Fact]
+    public void BatchedRaysGiveTheBitsOfSingleRayQueries()
+    {
+        var w = World.Create(256);
+        var r = new FuzzRng(41);
+        int flat = Terrain(ref w, 40, 0f, 0f);
+        int round = Terrain(ref w, 12, 0.05f, 1f);
+        int box = w.Shapes.AddBox(V3.Zero, new V3(0.5f, 0.4f, 0.6f), Q.Identity);
+        int ball = w.Shapes.AddSphere(V3.Zero, 0.4f);
+        var h = new float[17 * 17];
+        for (int i = 0; i < h.Length; i++) h[i] = r.R(-0.5f, 0.5f);
+        int field = w.Shapes.AddHeightfield(h, 17, 17, new V3(1.5f, 1f, 1.5f));
+        var other = new Filter { BelongsTo = 2u, CollidesWith = ~0u };
+        for (int i = 0; i < 90; i++)
+        {
+            var rot = M.Normalize(M.EulerXyz(new V3(r.R(-0.3f, 0.3f), r.R(-3f, 3f), r.R(-0.3f, 0.3f))));
+            var pos = new V3(r.R(-10f, 10f), r.R(-2f, 2f), r.R(-10f, 10f));
+            int shape = i % 9 == 0 ? round : i % 3 == 0 ? flat : i % 3 == 1 ? field : box;
+            w.AddStatic(shape, new Pose(rot, pos), i % 7 == 0 ? other : Filter.Default);
+        }
+        for (int i = 0; i < 40; i++) w.AddDynamic(i % 2 == 0 ? box : ball, new Pose(Q.Identity, new V3(r.R(-10f, 10f), r.R(0f, 4f), r.R(-10f, 10f))), 1f, Filter.Default);
+        w.UpdateBroadphase();
+        const int count = 700;
+        var inputs = (RayCastInput*)NativeMemory.Alloc((nuint)(count * sizeof(RayCastInput)));
+        var hits = (RayCastHit*)NativeMemory.Alloc((nuint)(count * sizeof(RayCastHit)));
+        var only = new Filter { BelongsTo = ~0u, CollidesWith = 1u };
+        try
+        {
+            for (int i = 0; i < count; i++)
+            {
+                var o = new V3(r.R(-12f, 12f), r.R(-3f, 8f), r.R(-12f, 12f));
+                var d = M.Normalize(new V3(r.R(-1f, 1f), r.R(-1f, 0.3f), r.R(-1f, 1f)));
+                if (i % 5 == 0) d = V3.Down;
+                inputs[i] = new RayCastInput { Origin = o, Direction = d, MaxDistance = r.R(2f, 40f), Filter = i % 6 == 0 ? only : Filter.Default, IgnoreBody = i % 4 == 0 ? (int)(r.Next() % 130) : -1 };
+            }
+            for (int start = 0; start < count; start += 233) w.CastRays(inputs, hits, start, Math.Min(233, count - start));
+            int meshHits = 0;
+            for (int i = 0; i < count; i++)
+            {
+                ref var input = ref inputs[i];
+                var delta = input.Direction * input.MaxDistance;
+                int best = -1;
+                float bf = 0f;
+                V3 bn = default;
+                int bk = 0;
+                for (int body = 0; body < w.BodyCount; body++)
+                {
+                    ref var b = ref w.BodyRef(body);
+                    if (body == input.IgnoreBody || !b.IsAlive || !Filter.IsEnabled(input.Filter, b.Filter)) continue;
+                    if (!Narrow.RayShape(w.Shapes, b.Shape, b.Pose, input.Origin, delta, 1f, out float f, out var n, out int sk)) continue;
+                    if (best >= 0 && !(f < bf)) continue;
+                    best = body;
+                    bf = f;
+                    bn = n;
+                    bk = sk;
+                }
+                var bh = new RayHit { Fraction = bf, Normal = bn, SubKey = bk };
+                Assert.Equal(best, hits[i].Body);
+                if (best < 0) continue;
+                if (w.Shapes[w.BodyRef(best).Shape].Type == ShapeType.Mesh) meshHits++;
+                Assert.Equal(Bits(bh.Fraction * input.MaxDistance), Bits(hits[i].Distance));
+                Assert.Equal(Bits(bh.Normal.x), Bits(hits[i].Normal.x));
+                Assert.Equal(Bits(bh.Normal.y), Bits(hits[i].Normal.y));
+                Assert.Equal(Bits(bh.Normal.z), Bits(hits[i].Normal.z));
+                Assert.Equal(bh.SubKey, hits[i].SubKey);
+            }
+            Assert.True(meshHits > 100, $"{meshHits} mesh hits");
+        }
+        finally
+        {
+            NativeMemory.Free(inputs);
+            NativeMemory.Free(hits);
+            w.Dispose();
+        }
+    }
+}
