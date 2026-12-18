@@ -2,7 +2,7 @@ namespace Py.Character
 {
     public static unsafe class CharacterQueries
     {
-        public static int CastAll(ref CharacterStep s, Pose from, V3 direction, float length)
+        public static int CastAll(ref CharacterStep s, in Pose from, V3 direction, float length)
         {
             ref var self = ref s.SelfBody;
             var input = new CastInput(self.Shape, from, direction * length, self.Filter, s.Self);
@@ -13,7 +13,7 @@ namespace Py.Character
             return c.Hits.Length;
         }
 
-        public static int DistanceAll(ref CharacterStep s, Pose pose, float maxDistance)
+        public static int DistanceAll(ref CharacterStep s, in Pose pose, float maxDistance)
         {
             ref var self = ref s.SelfBody;
             var input = new DistanceInput(self.Shape, pose, maxDistance, self.Filter, s.Self);
@@ -78,7 +78,7 @@ namespace Py.Character
             return found;
         }
 
-        public static bool CastClosestObstruction<R>(ref R rules, ref CharacterStep s, Pose from, V3 direction, float length, int ignoredBody, out CastHit hit, out float distance) where R : struct, ICharacterRules
+        public static bool CastClosestObstruction<R>(ref R rules, ref CharacterStep s, in Pose from, V3 direction, float length, int ignoredBody, out CastHit hit, out float distance) where R : struct, ICharacterRules
         {
             hit = default;
             distance = 0f;
