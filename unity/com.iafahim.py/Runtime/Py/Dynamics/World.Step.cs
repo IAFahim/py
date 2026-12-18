@@ -54,6 +54,8 @@ namespace Py
             StepTeam.Close(s);
         }
 
+        internal readonly int StepWorkersOut => dyn.Shared == null ? -1 : Volatile.Read(ref dyn.Shared->Team.Away);
+
         StepShared* EnsureShared(int workers)
         {
             if (dyn.Shared == null)
