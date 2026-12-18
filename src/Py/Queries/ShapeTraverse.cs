@@ -9,6 +9,20 @@ namespace Py
         bool VisitChild(int childShape, in Pose childPose, int subKey, ref float maxFraction);
     }
 
+    internal interface ITriangleSink
+    {
+        bool Triangle(V3 a, V3 b, V3 c, int key, ref float maxFraction);
+    }
+
+    struct LeafTriangles<V> : ITriangleSink where V : struct, ILeafVisitor
+    {
+        public V Visitor;
+        public float Radius;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public bool Triangle(V3 a, V3 b, V3 c, int key, ref float maxFraction) => Visitor.Visit(Convex.Triangle(a, b, c, Radius), key, ref maxFraction);
+    }
+
     [SkipLocalsInit]
     public static unsafe class ShapeTraverse
     {
@@ -24,7 +38,9 @@ namespace Py
                     SweepTree(store, s, origin, delta, inflate, ref max, ref visitor, false);
                     break;
                 case ShapeType.Heightfield:
-                    HeightfieldSweep(store, s, origin, delta, inflate, ref max, ref visitor);
+                    var lt = new LeafTriangles<V> { Visitor = visitor, Radius = s.Radius };
+                    HeightfieldSweep(store, s, origin, delta, inflate, ref max, ref lt);
+                    visitor = lt.Visitor;
                     break;
             }
         }
@@ -41,7 +57,9 @@ namespace Py
                     OverlapTree(store, s, box, ref max, ref visitor, false);
                     break;
                 case ShapeType.Heightfield:
-                    HeightfieldRange(store, s, box, ref max, ref visitor);
+                    var lt = new LeafTriangles<V> { Visitor = visitor, Radius = s.Radius };
+                    HeightfieldRange(store, s, box, ref max, ref lt);
+                    visitor = lt.Visitor;
                     break;
             }
         }
@@ -91,7 +109,9 @@ namespace Py
                     NearestTree(store, s, query, ref max, ref visitor, false);
                     break;
                 case ShapeType.Heightfield:
-                    HeightfieldRange(store, s, query.Expanded(M.Max(maxDistance, 0f)), ref max, ref visitor);
+                    var lt = new LeafTriangles<V> { Visitor = visitor, Radius = s.Radius };
+                    HeightfieldRange(store, s, query.Expanded(M.Max(maxDistance, 0f)), ref max, ref lt);
+                    visitor = lt.Visitor;
                     break;
             }
         }
@@ -170,7 +190,7 @@ namespace Py
             return visitor.VisitChild(ch.Shape, ch.Local, item, ref max);
         }
 
-        static void HeightfieldRange<V>(in ShapeStore store, in Shape s, in Aabb box, ref float max, ref V visitor) where V : struct, ILeafVisitor
+        static void HeightfieldRange<T>(in ShapeStore store, in Shape s, in Aabb box, ref float max, ref T visitor) where T : struct, ITriangleSink
         {
             int sx = s.Count, sz = s.Count2;
             var scale = s.A;
@@ -181,7 +201,7 @@ namespace Py
                     if (!HeightfieldCell(store, s, x, z, box.min.y, box.max.y, ref max, ref visitor)) return;
         }
 
-        static void HeightfieldSweep<V>(in ShapeStore store, in Shape s, in V3 origin, in V3 delta, in V3 inflate, ref float max, ref V visitor) where V : struct, ILeafVisitor
+        internal static void HeightfieldSweep<T>(in ShapeStore store, in Shape s, in V3 origin, in V3 delta, in V3 inflate, ref float max, ref T visitor) where T : struct, ITriangleSink
         {
             var scale = s.A;
             var inf = inflate + new V3(s.Radius, 0f, s.Radius);
@@ -241,6 +261,30 @@ namespace Py
             }
         }
 
+        internal static void HeightfieldDown<T>(in ShapeStore store, in Shape s, in V3 origin, in V3 delta, in V3 inflate, ref float max, ref T visitor) where T : struct, ITriangleSink
+        {
+            var scale = s.A;
+            if (delta.x != 0f || delta.z != 0f || !(MathF.Abs(delta.x) * scale.z >= MathF.Abs(delta.z) * scale.x))
+            {
+                HeightfieldSweep(store, s, origin, delta, inflate, ref max, ref visitor);
+                return;
+            }
+            var inf = inflate + new V3(s.Radius, 0f, s.Radius);
+            float endU = origin.x + delta.x * max;
+            if (!CellSpan(M.Min(origin.x, endU) - inf.x, M.Max(origin.x, endU) + inf.x, scale.x, s.Count - 1, out int c0, out int c1)) return;
+            for (int col = c0; col <= c1; col++)
+            {
+                if (origin.x < col * scale.x - inf.x || origin.x > (col + 1) * scale.x + inf.x) continue;
+                float tb = max;
+                float va = origin.z + delta.z * 0f, vb = origin.z + delta.z * tb;
+                float ya = origin.y + delta.y * 0f, yb = origin.y + delta.y * tb;
+                float ylo = M.Min(ya, yb) - inflate.y, yhi = M.Max(ya, yb) + inflate.y;
+                if (!CellSpan(M.Min(va, vb) - inf.z, M.Max(va, vb) + inf.z, scale.z, s.Count2 - 1, out int r0, out int r1)) continue;
+                for (int row = r0; row <= r1; row++)
+                    if (!HeightfieldCell(store, s, col, row, ylo, yhi, ref max, ref visitor)) return;
+            }
+        }
+
         static bool CellSpan(float lo, float hi, float cell, int cells, out int c0, out int c1)
         {
             float f0 = MathF.Floor(lo / cell);
@@ -253,7 +297,8 @@ namespace Py
             return c0 <= c1;
         }
 
-        static bool HeightfieldCell<V>(in ShapeStore store, in Shape s, int x, int z, float ylo, float yhi, ref float max, ref V visitor) where V : struct, ILeafVisitor
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static bool HeightfieldCell<T>(in ShapeStore store, in Shape s, int x, int z, float ylo, float yhi, ref float max, ref T visitor) where T : struct, ITriangleSink
         {
             int sx = s.Count;
             var scale = s.A;
@@ -267,8 +312,8 @@ namespace Py
             var p01 = new V3(x * scale.x, h01 * scale.y, (z + 1) * scale.z);
             var p11 = new V3((x + 1) * scale.x, h11 * scale.y, (z + 1) * scale.z);
             int key = (z * (sx - 1) + x) * 2;
-            if (!visitor.Visit(Convex.Triangle(p00, p01, p11, s.Radius), key, ref max)) return false;
-            return visitor.Visit(Convex.Triangle(p00, p11, p10, s.Radius), key + 1, ref max);
+            if (!visitor.Triangle(p00, p01, p11, key, ref max)) return false;
+            return visitor.Triangle(p00, p11, p10, key + 1, ref max);
         }
     }
 }

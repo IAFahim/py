@@ -52,6 +52,7 @@ namespace Py
         public Buf<PairInfo> Infos;
         public Buf<V3> Scratch;
         public Buf<WarmContact> Kept;
+        public Buf<PairTask> Stack;
         public V3 Grow;
         public int Points;
         public int Count;
@@ -71,6 +72,7 @@ namespace Py
             Infos.Dispose();
             Scratch.Dispose();
             Kept.Dispose();
+            Stack.Dispose();
         }
     }
 
@@ -105,6 +107,8 @@ namespace Py
         public const int SleepApply = 26;
         public const int Restore = 27;
         public const int RestBounds = 28;
+        public const int TreeGather = 29;
+        public const int TreePairs = 30;
     }
 
     public unsafe struct StepShared
@@ -119,6 +123,9 @@ namespace Py
         public Aabb* Bounds;
         public Motion* Motions;
         public PairJob Pairs;
+        public TreePairJob Tree;
+        public byte* Roles;
+        public int TaskNext;
         public SweepJob Sweep;
         public GatherJob Gather;
         public SleepJob Sleep;
@@ -182,6 +189,15 @@ namespace Py
                 case StepPhase.Pairs:
                     ws.Keys.Clear();
                     ws.Wake = StepKernels.Pairs(s->Pairs, lo, hi, ref ws.Keys, ref ws.Candidates);
+                    StepKernels.SortKeys(ref ws.Keys, ref ws.KeyScratch);
+                    break;
+                case StepPhase.TreeGather:
+                    Py.TreePairs.Gather(s->Tree, lo, hi);
+                    break;
+                case StepPhase.TreePairs:
+                    ws.Keys.Clear();
+                    ws.Wake = Py.TreePairs.Run(s->Tree, ref ws.Keys, ref ws.Stack);
+                    ws.Wake |= StepKernels.WakeKinematic(s->Pairs, s->Roles, lo, hi, ref ws.Candidates);
                     StepKernels.SortKeys(ref ws.Keys, ref ws.KeyScratch);
                     break;
                 case StepPhase.MergeKeys:

@@ -59,6 +59,10 @@ namespace Py
         public V3 Grow;
         public float Dt;
         public float Half;
+        public byte* Roles;
+        public Material* Materials;
+        public float WakeSpeed;
+        public bool Sleep;
     }
 
     public unsafe struct GatherJob
@@ -239,9 +243,11 @@ namespace Py
         {
             var bodies = job.Bodies;
             int sleeping = 0;
+            var roles = job.Roles;
             for (int i = start; i < end; i++)
             {
                 ref var b = ref bodies[i];
+                if (roles != null) roles[i] = TreePairs.Role(b, job.Motions[i], job.Materials, job.Sleep, job.WakeSpeed);
                 if (!b.IsAlive) continue;
                 if (!b.IsDynamic || (b.Flags & BodyFlags.Sleeping) != 0)
                 {
@@ -320,6 +326,7 @@ namespace Py
             return n;
         }
 
+        [SkipLocalsInit]
         internal static void SortKeys(ref Buf<ulong> keys, ref Buf<ulong> scratch)
         {
             int n = keys.Length;
@@ -344,36 +351,62 @@ namespace Py
             scratch.Length = n;
             var src = keys.Ptr;
             var dst = scratch.Ptr;
-            int* count = stackalloc int[2048];
-            ulong all = 0, any = ~0ul;
+            ulong all = 0;
+            for (int i = 0; i < n; i++) all |= src[i];
+            ulong top = (all >> 32) | (all & 0xffffffffu);
+            int b = 0;
+            while (b < 32 && (top >> b) != 0) b++;
+            ulong low = (1ul << b) - 1ul;
+            ulong cAll = 0, cAny = ~0ul;
             for (int i = 0; i < n; i++)
             {
-                all |= src[i];
-                any &= src[i];
+                ulong v = src[i];
+                ulong c = ((v >> 32) << b) | (v & low);
+                src[i] = c;
+                cAll |= c;
+                cAny &= c;
             }
-            ulong varying = all ^ any;
-            bool swapped = false;
-            for (int shift = 0; shift < 64; shift += 11)
+            ulong varying = cAll ^ cAny;
+            int* shifts = stackalloc int[6];
+            int passes = 0;
+            for (int shift = 0; shift < 64 && (varying >> shift) != 0; shift += 11)
             {
-                if (((varying >> shift) & 2047ul) == 0) continue;
-                for (int d = 0; d < 2048; d++) count[d] = 0;
-                for (int i = 0; i < n; i++) count[(int)((src[i] >> shift) & 2047ul)]++;
+                while (((varying >> shift) & 1ul) == 0) shift++;
+                shifts[passes++] = shift;
+            }
+            int* count = stackalloc int[2048 * passes];
+            new Span<int>(count, 2048 * passes).Clear();
+            for (int i = 0; i < n; i++)
+            {
+                ulong v = src[i];
+                for (int p = 0; p < passes; p++) count[(p << 11) + (int)((v >> shifts[p]) & 2047ul)]++;
+            }
+            bool swapped = false;
+            for (int p = 0; p < passes; p++)
+            {
+                int shift = shifts[p];
+                int* c0 = count + (p << 11);
                 int sum = 0;
                 for (int d = 0; d < 2048; d++)
                 {
-                    int c = count[d];
-                    count[d] = sum;
+                    int c = c0[d];
+                    c0[d] = sum;
                     sum += c;
                 }
                 for (int i = 0; i < n; i++)
                 {
                     ulong v = src[i];
-                    dst[count[(int)((v >> shift) & 2047ul)]++] = v;
+                    dst[c0[(int)((v >> shift) & 2047ul)]++] = v;
                 }
                 var t = src;
                 src = dst;
                 dst = t;
                 swapped = !swapped;
+            }
+            for (int i = 0; i < n; i++)
+            {
+                ulong c = src[i];
+                src[i] = ((c >> b) << 32) | (c & low);
             }
             if (swapped) (keys, scratch) = (scratch, keys);
         }
@@ -501,6 +534,14 @@ namespace Py
                 int lo = i < j ? i : j, hi = i < j ? j : i;
                 keys.Add(((ulong)(uint)lo << 32) | (uint)hi);
             }
+            return wake;
+        }
+
+        public static bool WakeKinematic(in PairJob job, byte* roles, int start, int end, ref Buf<int> candidates)
+        {
+            bool wake = false;
+            for (int i = start; i < end; i++)
+                if ((roles[i] & TreePairs.KinWake) != 0) wake |= WakeTouched(job, i, ref candidates);
             return wake;
         }
 

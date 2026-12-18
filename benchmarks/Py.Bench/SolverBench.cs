@@ -14,9 +14,11 @@ namespace Py.Bench
             int count = args.Length > 1 ? int.Parse(args[1]) : 50000;
             var w = Build(count);
             for (int t = 0; t < 240; t++) w.Step(4);
+            bool only = args.Length > 2;
             for (int round = 0; round < 3; round++)
             {
-                Console.WriteLine($"solve {Time(ref w, 0, 10):F2} ms  narrow {Time(ref w, 1, 5):F2} ms  pairs {Time(ref w, 2, 5):F2} ms  prepare {Time(ref w, 3, 10):F2} ms");
+                if (only) Console.WriteLine($"{args[2]} {Time(ref w, args[2] == "pairs" ? 2 : 1, 21):F2} ms (median of 21)");
+                else Console.WriteLine($"solve {Time(ref w, 0, 10):F2} ms  narrow {Time(ref w, 1, 5):F2} ms  pairs {Time(ref w, 2, 5):F2} ms  prepare {Time(ref w, 3, 10):F2} ms");
             }
             w.Dispose();
             return 0;

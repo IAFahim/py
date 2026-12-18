@@ -215,3 +215,45 @@ What changed:
 - No result depends on the tree's shape any more, so keeping a refit tree is safe: `WakeAround` and `OverlapAabb` test each candidate's exact bounds (they used to take every item of an overlapping leaf).
 - `World.Transitions` indexes the Enter and Leave events: `EventsBench` on a 49,152-box pile with every body reporting (about 68,000 events, about 400 of them transitions): scanning `Events` for non-Stay events 81 us, walking `Transitions` 0.45 us. Building the index adds one store per Enter or Leave event to the step.
 - `Restore(src, workers)` on a 100-body world costs the pool's wake-up (about 0.27 ms under load), like `Capture(dst, workers)`: use 1 worker for small worlds.
+
+# Scale pass 2 (`core/scale2`)
+
+## Method
+
+Same shared 4-core Xeon VM (2.10 GHz, AVX-512, software perf counters only, other agents building on it). Main is `origin/main` (1486f51) built in a separate worktree; main and the branch ran interleaved in the same window, three rounds each, and the load average is given with each table. Profiles: `perf record -e cpu-clock -g` with `DOTNET_PerfMapEnabled=1` and `perf inject -j`. Every run printed the same digests as main (50,000-box pile `388B16830CF9FF58`, 10,000-box pile `74228CCD738E91B2`, 1M agents `D1285CE0266B696C`), and `tools/Py.Golden` wrote byte-identical `pile`, `crowd`, `town` and `cars` files on 1 and 4 workers.
+
+## Results
+
+50,000 boxes, `solver 50000 w=4`, phases build (`-p:PyPhases=true`), load average 3 to 4.7, ms per step:
+
+| | main | branch |
+|---|---|---|
+| settled | 80.0 / 82.3 / 85.4 | 76.1 / 69.4 / 75.4 |
+| median step | 78.7 / 82.4 / 81.2 | 72.8 / 71.6 / 74.4 |
+| pairs | 11.86 / 12.08 / 12.08 | 5.07 / 4.78 / 4.99 |
+| pair merge and sort | 1.16 / 1.23 / 1.19 | 1.35 / 1.35 / 1.37 |
+| narrowphase | 23.4 / 24.0 / 25.0 | 24.2 / 22.5 / 23.9 |
+
+Pair stage alone on one thread (`stages 50000 pairs`, median of 21): main 35.7 to 37.9 ms, branch 16.7 to 18.9 ms (of which the tree walk is about 12.4 ms and the key sort 3.7 ms).
+
+1M kinematic agents, `agents n=1000000 frames=15`, load average 1.2 to 1.8, ms per tick:
+
+| | main | branch |
+|---|---|---|
+| 1 thread | 590.1 / 591.5 / 582.7 | 540.6 / 550.7 / 546.4 |
+| 4 threads | 159.2 / 155.7 / 149.5 | 159.0 / 146.6 / 142.3 |
+
+## What changed
+
+- Pairs come from one walk of the dynamic tree against itself and against the static tree (`TreePairs`), split into tasks at the top of the tree and taken by workers with an atomic counter. Each leaf's bodies are gathered once into a 4-lane SoA block with a role byte per body (active, kinematic, wakes others, moving, asleep, reports triggers, default filter), the swept tree is refit bottom-up from those blocks, and a node pair is skipped unless at least one side holds an active body. The rule for which body owns a pair, the leaf-granularity test against `swept ± grow`, the wake marks and the filter checks are the old per-body query's, so the sorted keys and the wake marks are the same bits; `TreePairTests` compares both paths over 240 ticks of five scenes with kinematic movers, triggers, filters, spans and sleepers, and fails if the grow margin is halved or the wake rule dropped.
+- The per-worker key sort packs each key into the bits it needs and sorts only the varying 11-bit windows, with all histograms built in one pass (`SortKeyTests` against `Array.Sort`).
+- Heightfield queries hand triangles to a small sink instead of building a 128-byte `Convex` per triangle. A ray straight up or down goes to its cell directly (`ShapeTraverse.HeightfieldDown`), and a sphere cast runs the same conservative advancement as `Narrow.CastConvex` on `Gjk.SphereTriangle` without the generic convex (`Narrow.CastSphereTriangle`). `HeightfieldPathTests` compares raw bits of fraction, point, normal and sub-key against the triangle path over 120,000 rays (vertical, nearly vertical, on cell edges, rotated fields, radius 0 and 0.04) and 24,000 sphere casts, and catches a changed cell bound or a changed advancement step.
+
+## Tried and reverted
+
+- `BoxPair` without its stackalloc arrays (15 axes unrolled into locals, same operation order, `[SkipLocalsInit]` on `Clip`, `Reduce` and `ConvexPair`): same digest, narrow stage 84.1 to 88.6 ms against main's 83.5 to 87.0, so no gain. Counts from an instrumented run: 2.07M pairs rejected on the first three axes, 0.28M on the B faces, 4.4k on edges, 2.64M clipped. Rejects are already cheap, and most of the narrowphase time is real contacts that must be clipped, so an early reject or a separating-axis hint can not cut much. A bounding-sphere reject was not tried because clipping keeps points within the margin that a Euclidean test would drop.
+
+## Remaining
+
+- 50,000 boxes are about 73 ms settled on 4 workers, still short of 16.6 ms. The step is now narrowphase (24 ms, 125,000 box pairs from scratch every step), the solve (about 20 ms, memory bound) and prepare (6.6 ms). Neither moves much without persistent manifolds, which change results.
+- 1M agents, one thread, after this branch: 36 % `Bvh.Sweep` (19 % the casts, 17 % the ground rays), 15 % the cast visitor (sphere against posts and walls), 11 % the vertical heightfield ray, 9.5 % the heightfield sphere sweep, 7 % the ray visitor, 7 % `World.CastShape`. The ray cost is now the two `RayTriangle` tests (six divisions and a normalize), which must stay to keep the bits. Packet traversal of the static tree for a chunk of coherent agents was not done: `Wide.RayMask` already tests four children in one SSE pass, so a packet saves only the loop and stack work (an estimated 4 % of the tick), and the casts would need a batched `World.CastShape`. 4 threads scale 3.7 times over one.

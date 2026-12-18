@@ -11,6 +11,13 @@ namespace Py
         public Buf<SolverBody> SolverBodies;
         public Buf<int> SolverMap;
         public Buf<Aabb> Swept;
+        public Buf<byte> Roles;
+        public Buf<int> LeafBase;
+        public AlignedBuf<LeafBlock> Leaves;
+        public int LeafBuilds;
+        public AlignedBuf<WideNode> SweptNodes;
+        public Buf<PairTask> PairTasks;
+        public Buf<PairTask> PairTaskScratch;
         public Buf<ulong> PairKeys;
         public Buf<ulong> PairScratch;
         public Buf<ulong> WokenKeys;
@@ -51,6 +58,12 @@ namespace Py
             SolverBodies.Dispose();
             SolverMap.Dispose();
             Swept.Dispose();
+            Roles.Dispose();
+            LeafBase.Dispose();
+            Leaves.Dispose();
+            SweptNodes.Dispose();
+            PairTasks.Dispose();
+            PairTaskScratch.Dispose();
             PairKeys.Dispose();
             PairScratch.Dispose();
             WokenKeys.Dispose();
