@@ -92,7 +92,7 @@ namespace Py.Vehicles.Testing
             if (UseWorldStep)
             {
                 World.FixedDelta = deltaTime;
-                World.Step();
+                World.Step(parallel ? System.Environment.ProcessorCount : 1);
             }
             else
             {
