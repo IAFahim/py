@@ -6,7 +6,17 @@ namespace Py
     {
         const int Mixed = int.MinValue;
 
-        internal readonly bool LayersReady => Layered && layerBuilds == Builds && layers.Length == Wide.Length * 4;
+        public bool Layered
+        {
+            readonly get => layered;
+            set
+            {
+                layered = value;
+                if (!value) layers.Clear();
+            }
+        }
+
+        internal readonly bool LayersReady => layered && layerBuilds == Builds && layers.Length == Wide.Length * 4;
 
         internal void RefreshLayers(Body* bodies)
         {

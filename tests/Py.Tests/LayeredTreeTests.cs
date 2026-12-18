@@ -178,4 +178,72 @@ public unsafe class LayeredTreeTests
         Assert.Equal(5, hit.Body);
         w.Dispose();
     }
+
+    static World Row(out RayCastInput ray)
+    {
+        var w = World.Create(64);
+        w.Gravity = V3.Zero;
+        w.DynamicTree.Layered = true;
+        int ball = w.Shapes.AddSphere(V3.Zero, 0.5f);
+        for (int i = 0; i < 40; i++) w.AddDynamic(ball, new Pose(Q.Identity, new V3(i * 2f, 0f, 0f)), 1f, new Filter(2u, 0xffffffffu));
+        ray = new RayCastInput { Origin = new V3(10f, 5f, 0f), Direction = V3.Down, MaxDistance = 10f, Filter = new Filter(4u, 4u), IgnoreBody = -1 };
+        w.Step();
+        w.Step();
+        Assert.True(w.LayeredRaysReady);
+        return w;
+    }
+
+    static int Cast(in World w, RayCastInput ray)
+    {
+        RayCastHit hit;
+        w.CastRays(&ray, &hit, 0, 1);
+        return hit.Body;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FilterEditedWhileLayersWereOffIsSeen(bool step)
+    {
+        var w = Row(out var ray);
+        w.DynamicTree.Layered = false;
+        w.BodyRef(5).Filter = new Filter(4u, 4u);
+        w.BodyRef(5).BaseFilter = new Filter(4u, 4u);
+        if (step) w.Step();
+        Assert.Equal(5, Cast(w, ray));
+        w.DynamicTree.Layered = true;
+        Assert.Equal(5, Cast(w, ray));
+        w.Step();
+        Assert.True(w.LayeredRaysReady);
+        Assert.Equal(5, Cast(w, ray));
+        w.Dispose();
+    }
+
+    [Fact]
+    public void SpanAppliedByHandIsSeenBeforeTheNextStep()
+    {
+        var w = Row(out var ray);
+        w.AddSpan(new ModeSpan { Body = 5, StartTick = w.Tick, EndTick = long.MaxValue, Filter = new Filter(4u, 4u), ReplaceFilter = 1 });
+        w.ApplySpans(w.Tick);
+        Assert.Equal(5, Cast(w, ray));
+        w.Step();
+        Assert.True(w.LayeredRaysReady);
+        Assert.Equal(5, Cast(w, ray));
+        w.Dispose();
+    }
+
+    [Fact]
+    public void BodyInAReusedSlotIsSeenLikeThePlainWalk()
+    {
+        var w = Row(out var ray);
+        int shape = w.Bodies[5].Shape;
+        var pose = w.Bodies[5].Pose;
+        w.Remove(5);
+        Assert.Equal(5, w.AddDynamic(shape, pose, 1f, new Filter(4u, 4u)));
+        Assert.Equal(5, Cast(w, ray));
+        w.Step();
+        Assert.True(w.LayeredRaysReady);
+        Assert.Equal(5, Cast(w, ray));
+        w.Dispose();
+    }
 }
