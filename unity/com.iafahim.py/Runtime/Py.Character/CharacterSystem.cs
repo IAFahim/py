@@ -14,6 +14,7 @@ namespace Py.Character
         public Buf<TrackedTransform> Platforms;
         public Buf<DeferredRange> DeferredRanges;
         public int StatefulCapacity;
+        public DynamicGrid Neighbors;
         Buf<int> characterOfBody;
         Buf<int> platformOfBody;
 
@@ -32,6 +33,7 @@ namespace Py.Character
             s.StatefulCapacity = statefulCapacity;
             s.characterOfBody = new Buf<int>(capacity);
             s.platformOfBody = new Buf<int>(capacity);
+            s.Neighbors = DynamicGrid.Create(capacity);
             return s;
         }
 
@@ -88,6 +90,7 @@ namespace Py.Character
             int n = world.Bodies.Length;
             while (characterOfBody.Length < n) characterOfBody.Add(CharacterConstants.None);
             while (platformOfBody.Length < n) platformOfBody.Add(CharacterConstants.None);
+            if (world.BroadphaseStamp != 0 && !Neighbors.IsCurrent(world)) Neighbors.Build(world);
         }
 
         public readonly int CharacterOf(int body) => (uint)body < (uint)characterOfBody.Length ? characterOfBody.Ptr[body] : CharacterConstants.None;
@@ -298,6 +301,7 @@ namespace Py.Character
             characterOfBody.Dispose();
             platformOfBody.Dispose();
             DeferredRanges.Dispose();
+            Neighbors.Dispose();
         }
     }
 

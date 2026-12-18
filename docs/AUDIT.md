@@ -15,9 +15,9 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | Module | Types | Methods | Kernels | Wrappers | Benchmarked | Missing | Alloc yes | Alloc no | Alloc measured | Alloc unknown | SIMD |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | Py | 40 | 299 | 195 | 34 | 299 | 0 | 223 | 0 | 75 | 1 | 100 |
-| Py.Character | 24 | 162 | 87 | 21 | 162 | 0 | 61 | 0 | 101 | 0 | 25 |
+| Py.Character | 25 | 167 | 88 | 22 | 167 | 0 | 63 | 0 | 104 | 0 | 31 |
 | Py.Vehicles | 15 | 52 | 37 | 9 | 52 | 0 | 52 | 0 | 0 | 0 | 6 |
-| all | 79 | 513 | 319 | 64 | 513 | 0 | 336 | 0 | 176 | 1 | 131 |
+| all | 80 | 518 | 320 | 65 | 518 | 0 | 338 | 0 | 179 | 1 | 137 |
 
 ## Py
 
@@ -76,7 +76,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `Buf.Resize(int)` | instance | Py.Micro: MemoryBench.BufResize; Py.Micro: ShapeBuildBench.AddSphere; +7 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `Buf.AddRange(T*, int)` | instance | Py.Micro: MemoryBench.BufAddRange; Py.Micro: MemoryBench.BufRemoveAtSwapBack | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
 | `Buf.Add(in T)` | instance | Py.Micro: MemoryBench.BufAdd; Py.Character.Bench: HitDynamics.Run; +5 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
-| `Buf.Clear()` | instance | Py.Micro: MemoryBench.BufAdd; Py.Micro: MemoryBench.BufAddRange; +77 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
+| `Buf.Clear()` | instance | Py.Micro: MemoryBench.BufAdd; Py.Micro: MemoryBench.BufAddRange; +78 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `Buf.RemoveAtSwapBack(int)` | instance | Py.Micro: MemoryBench.BufRemoveAtSwapBack | measured | no |
 | `Buf.CopyFrom(in Buf<T>)` | instance | Py.Micro: MemoryBench.BufCopyFrom | measured | no |
 | `Buf.Dispose()` | wrapper -> PyMemory.Free | Py.Micro: MemoryBench.BufGrowAndDispose | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
@@ -444,8 +444,8 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `V3.operator Addition(V3, V3)` | kernel | Py.Micro: GeometryBench.AabbExpanded; Py.Micro: GeometryBench.AabbTransform; +51 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
-| `V3.operator Subtraction(V3, V3)` | kernel | Py.Micro: GeometryBench.AabbUnion; Py.Micro: GeometryBench.AabbInclude; +19 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
+| `V3.operator Addition(V3, V3)` | kernel | Py.Micro: GeometryBench.AabbExpanded; Py.Micro: GeometryBench.AabbTransform; +52 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
+| `V3.operator Subtraction(V3, V3)` | kernel | Py.Micro: GeometryBench.AabbUnion; Py.Micro: GeometryBench.AabbInclude; +20 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `V3.operator UnaryNegation(V3)` | kernel | Py.Micro: MathBench.Negate; Py.Character.Bench: Raycast.Run | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `V3.operator Multiply(V3, float)` | kernel | Py.Micro: GeometryBench.AabbRayHit; Py.Micro: RayBench.CastRayClosest; +32 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `V3.operator Multiply(float, V3)` | kernel | Py.Micro: MathBench.ScaleLeft | measured | no |
@@ -689,20 +689,20 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
 | `CharacterSystem.Create(int, int)` | kernel | Py.Character.Bench: SystemCreate.Run | measured | no |
-| `CharacterSystem.Add(ref World, int, Pose, Filter, in CharacterProperties, ushort, ulong)` | instance | Py.Character.Bench: AddRemove.Run | measured | no |
-| `CharacterSystem.Attach(in World, int, in CharacterProperties)` | instance | Py.Character.Bench: AttachRemove.Run | measured | no |
+| `CharacterSystem.Add(ref World, int, Pose, Filter, in CharacterProperties, ushort, ulong)` | instance | Py.Character.Bench: AddRemove.Run | measured | via M.Min |
+| `CharacterSystem.Attach(in World, int, in CharacterProperties)` | instance | Py.Character.Bench: AttachRemove.Run | measured | via M.Min |
 | `CharacterSystem.Remove(int)` | instance | Py.Character.Bench: AddRemove.Run; Py.Character.Bench: AttachRemove.Run | measured | no |
-| `CharacterSystem.EnsureMaps(in World)` | instance | Py.Character.Bench: Bench.Step | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing | no |
+| `CharacterSystem.EnsureMaps(in World)` | instance | Py.Character.Bench: Bench.Step | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing | via M.Min |
 | `CharacterSystem.CharacterOf(int)` | instance | Py.Character.Bench: CharacterOf.Run | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterSystem.ApplyDeferredOrdered | no |
 | `CharacterSystem.PlatformOf(int)` | instance | Py.Character.Bench: PlatformOf.Run | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterUpdate.UpdateCharacter | no |
-| `CharacterSystem.AddPlatform(in World, int)` | instance | Py.Character.Bench: PlatformAddRemove.Run | measured | no |
+| `CharacterSystem.AddPlatform(in World, int)` | instance | Py.Character.Bench: PlatformAddRemove.Run | measured | via M.Min |
 | `CharacterSystem.RemovePlatform(int)` | instance | Py.Character.Bench: PlatformAddRemove.Run | measured | no |
 | `CharacterSystem.HasTrackedTransform(in World, int)` | instance | Py.Character.Bench: HasTracked.Run | measured | no |
 | `CharacterSystem.Tracked(int)` | instance | Py.Character.Bench: Tracked.Run | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterUpdate.UpdateCharacter | no |
 | `CharacterSystem.UpdatePlatforms(in World)` | instance | Py.Character.Bench: UpdatePlatforms.Run | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing | no |
 | `CharacterSystem.StoreCharacterData()` | instance | Py.Character.Bench: StoreAll.Run | measured | no |
 | `CharacterSystem.StoreCharacterData(int, int)` | instance | Py.Character.Bench: StoreRange.Run | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterSystem.BeginRange | no |
-| `CharacterSystem.BeginTick(in World)` | instance | Py.Character.Bench: BeginTick.Run | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing | no |
+| `CharacterSystem.BeginTick(in World)` | instance | Py.Character.Bench: BeginTick.Run | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing | via M.Min |
 | `CharacterSystem.BeginRange(int, int)` | instance | Py.Character.Bench: Bench.Step; Py.Character.Bench: UpdateRangeWorld.Run; +2 more | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing | no |
 | `CharacterSystem.StepFor(World*, CharacterSystem*, CharacterContext*, int, float)` | instance | Py.Character.Bench: Bench.Step; Py.Character.Bench: Baseline.Run; +52 more | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing | no |
 | `CharacterSystem.UpdateRange<R>(ref World, ref R, ref CharacterContext, int, int, float)` | instance | Py.Character.Bench: UpdateRange.Run | measured | via M.Max |
@@ -755,6 +755,16 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `DefaultRules.ProjectVelocityOnHits(ref CharacterStep, ref V3, ref bool, ref BasicHit, V3)` | wrapper -> CharacterDefaults.ProjectVelocityOnHits | Py.Character.Bench: DefaultProjectVelocity.Run | measured | no |
 | `DefaultRules.ControlVelocity<W>(ref W, ref CharacterStep)` | instance | Py.Character.Bench: DefaultControl.Run | measured | no |
 | `DefaultRules.Gravity(ref CharacterStep)` | instance | Py.Character.Bench: DefaultGravity.Run | measured | no |
+
+### DynamicGrid (`src/Py.Character/DynamicGrid.cs`)
+
+| Method | Kind | Benchmark | Alloc-free | SIMD |
+|---|---|---|---|---|
+| `DynamicGrid.Create(int)` | kernel | Py.Character.Bench: GridCreate.Run | measured | no |
+| `DynamicGrid.IsCurrent(in World)` | instance | Py.Character.Bench: GridIsCurrent.Run | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterSystem.EnsureMaps | no |
+| `DynamicGrid.Build(in World)` | wrapper -> M.Max | Py.Character.Bench: GridBuild.Run | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterSystem.EnsureMaps | via M.Min |
+| `DynamicGrid.Gather(in World, in Aabb, in Filter, ref Buf<int>)` | instance | Py.Character.Bench: GridGather.Run | measured | no |
+| `DynamicGrid.Dispose()` | instance | Py.Character.Bench: GridCreate.Run | measured | no |
 
 ### IBodyQueries (`src/Py.Character/CharacterWorld.cs`)
 

@@ -59,6 +59,7 @@ namespace Py
         ulong builtStaticStamp;
         byte staticDirty;
         int dynamicVersion;
+        int broadphaseStamp;
         int builtDynamicVersion;
 
         public static World Create(int capacity = 1024)
@@ -284,8 +285,11 @@ namespace Py
                 return;
             }
             DynamicTree.Refit(Bounds.Ptr);
+            broadphaseStamp++;
             if (DynamicTree.Cost > DynamicTree.BuiltCost * RebuildRatio + 1e-3f) RebuildDynamicTree();
         }
+
+        public readonly int BroadphaseStamp => broadphaseStamp;
 
         public void RebuildBroadphase()
         {
@@ -306,6 +310,7 @@ namespace Py
                 if ((bodies[i].Flags & (BodyFlags.Alive | BodyFlags.Dynamic)) == (BodyFlags.Alive | BodyFlags.Dynamic)) DynamicIds.Add(i);
             DynamicTree.BuildIndexed(Bounds.Ptr, DynamicIds.Ptr, DynamicIds.Length);
             builtDynamicVersion = dynamicVersion;
+            broadphaseStamp++;
         }
 
         public void Dispose()

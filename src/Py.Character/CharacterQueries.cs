@@ -113,10 +113,45 @@ namespace Py.Character
             ctx.Region.max = hi;
             ctx.HasRegion = true;
             ctx.RegionGathers++;
+            ref var w = ref *s.World;
+            ref var grid = ref s.System->Neighbors;
+            ctx.Candidates.Clear();
+            if (grid.IsCurrent(w))
+            {
+                var st = new StaticCollector { Bodies = w.Bodies.Ptr, Bounds = w.Bounds.Ptr, Box = ctx.Region, Filter = s.SelfBody.Filter, Found = ctx.Candidates };
+                w.StaticTree.OverlapPruned(ctx.Region, ref st);
+                ctx.Candidates = st.Found;
+                if (!grid.Gather(w, ctx.Region, s.SelfBody.Filter, ref ctx.Candidates))
+                {
+                    ctx.Candidates.Clear();
+                    WorldGather(ref s);
+                }
+            }
+            else WorldGather(ref s);
+            CandidateBlocks.Pack(ref ctx.Candidates, ref ctx.CandidateBounds, s.World->Bounds.Ptr, s.Self);
+        }
+
+        static void WorldGather(ref CharacterStep s)
+        {
+            ref var ctx = ref *s.Context;
             var c = new BodyListCollector(ctx.Candidates);
             s.World->OverlapAabb(ctx.Region, s.SelfBody.Filter, ref c);
             ctx.Candidates = c.Bodies;
-            CandidateBlocks.Pack(ref ctx.Candidates, ref ctx.CandidateBounds, s.World->Bounds.Ptr, s.Self);
+        }
+
+        struct StaticCollector : IBodyCollector
+        {
+            public Body* Bodies;
+            public Aabb* Bounds;
+            public Aabb Box;
+            public Filter Filter;
+            public Buf<int> Found;
+
+            public bool Add(int body)
+            {
+                if (DynamicGrid.Accept(Bodies, Bounds, body, Box, Filter)) Found.Add(body);
+                return true;
+            }
         }
 
         static bool Contains(in Aabb outer, in Aabb inner) =>
