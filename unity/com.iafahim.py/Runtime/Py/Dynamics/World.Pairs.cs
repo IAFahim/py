@@ -206,6 +206,12 @@ namespace Py
         void BuildManifolds(float dt)
         {
             var s = dyn.Shared;
+            bool persist = Solver.PersistentContacts;
+            if (!persist)
+            {
+                ContactCache.Clear();
+                GapCache.Clear();
+            }
             s->Narrow = new NarrowJob
             {
                 Keys = dyn.PairKeys.Ptr,
@@ -219,21 +225,46 @@ namespace Py
                 Tolerance = CollisionTolerance,
                 Touch = Solver.TouchDistanceOr
             };
+            if (persist)
+            {
+                float d = Solver.PersistentDistanceOr;
+                float half = M.Sin(0.5f * Solver.PersistentAngleOr);
+                s->Narrow.Cache = ContactCache.Ptr;
+                s->Narrow.CacheCount = ContactCache.Length;
+                s->Narrow.Gaps = GapCache.Ptr;
+                s->Narrow.GapCount = GapCache.Length;
+                s->Narrow.PersistDistanceSq = d * d;
+                s->Narrow.PersistSinSq = half * half;
+                s->Narrow.PersistFrames = Solver.PersistentFramesOr;
+                s->Narrow.Persist = true;
+            }
             s->Count = dyn.PairKeys.Length;
             var ws = s->Scratch;
             (dyn.Manifolds, ws[0].Manifolds) = (ws[0].Manifolds, dyn.Manifolds);
             (dyn.PairInfos, ws[0].Infos) = (ws[0].Infos, dyn.PairInfos);
+            if (persist)
+            {
+                (dyn.CacheNext, ws[0].Cache) = (ws[0].Cache, dyn.CacheNext);
+                (dyn.GapNext, ws[0].Gaps) = (ws[0].Gaps, dyn.GapNext);
+            }
             StepPool.Phase(s, StepPhase.Narrow);
             Lap(6);
             (dyn.Manifolds, ws[0].Manifolds) = (ws[0].Manifolds, dyn.Manifolds);
             (dyn.PairInfos, ws[0].Infos) = (ws[0].Infos, dyn.PairInfos);
+            if (persist)
+            {
+                (dyn.CacheNext, ws[0].Cache) = (ws[0].Cache, dyn.CacheNext);
+                (dyn.GapNext, ws[0].Gaps) = (ws[0].Gaps, dyn.GapNext);
+            }
             if (s->Workers > 1)
             {
-                int mc = 0, ic = 0;
+                int mc = 0, ic = 0, cc = 0, gc = 0;
                 for (int k = 0; k < s->Workers; k++)
                 {
                     mc += ws[k].ManifoldCount;
                     ic += ws[k].InfoCount;
+                    cc += ws[k].CacheCount;
+                    gc += ws[k].GapCount;
                 }
                 dyn.Manifolds.Reserve(mc);
                 dyn.PairInfos.Reserve(ic);
@@ -241,7 +272,21 @@ namespace Py
                 dyn.PairInfos.Length = ic;
                 s->ManifoldsOut = dyn.Manifolds.Ptr;
                 s->InfosOut = dyn.PairInfos.Ptr;
+                if (persist)
+                {
+                    dyn.CacheNext.Reserve(cc);
+                    dyn.CacheNext.Length = cc;
+                    s->CacheOut = dyn.CacheNext.Ptr;
+                    dyn.GapNext.Reserve(gc);
+                    dyn.GapNext.Length = gc;
+                    s->GapsOut = dyn.GapNext.Ptr;
+                }
                 StepPool.Phase(s, StepPhase.NarrowCopy);
+            }
+            if (persist)
+            {
+                (ContactCache, dyn.CacheNext) = (dyn.CacheNext, ContactCache);
+                (GapCache, dyn.GapNext) = (dyn.GapNext, GapCache);
             }
             Lap(7);
         }

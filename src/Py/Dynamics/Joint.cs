@@ -115,6 +115,10 @@ namespace Py
         public float TouchDistance;
         public float SleepVelocity;
         public float SleepTime;
+        public float PersistentDistance;
+        public float PersistentAngle;
+        public int PersistentFrames;
+        public bool PersistentContacts;
 
         public readonly float ContactHertzOr => ContactHertz > 0f ? ContactHertz : 30f;
         public readonly float ContactDampingOr => ContactDampingRatio > 0f ? ContactDampingRatio : 10f;
@@ -126,6 +130,10 @@ namespace Py
         public readonly float SleepVelocityOr => SleepVelocity > 0f ? SleepVelocity : 0.05f;
         public readonly float SleepTimeOr => SleepTime > 0f ? SleepTime : 0.5f;
         public readonly bool SleepEnabled => SleepVelocity >= 0f;
+        public readonly float PersistentDistanceOr => PersistentDistance > 0f ? PersistentDistance : 0.005f;
+        public readonly float PersistentAngleOr => PersistentAngle > 0f ? PersistentAngle : 0.005f;
+        public readonly int PersistentFramesOr => PersistentFrames > 0 ? PersistentFrames : 32;
+        internal readonly bool PersistentSet => PersistentContacts || PersistentDistance != 0f || PersistentAngle != 0f || PersistentFrames != 0;
     }
 
     public static class ContactKind

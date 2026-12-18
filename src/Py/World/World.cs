@@ -38,6 +38,8 @@ namespace Py
         public Buf<int> Transitions;
         public Buf<WarmContact> WarmContacts;
         public Buf<TouchPair> Touching;
+        public Buf<CachedManifold> ContactCache;
+        public Buf<CachedGap> GapCache;
         public SolverSettings Solver;
         public Buf<ulong> MassDirty;
         public Buf<float> ForceX;
