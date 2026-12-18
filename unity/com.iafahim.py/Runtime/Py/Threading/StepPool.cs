@@ -29,11 +29,10 @@ namespace Py
                 }
                 return;
             }
-            for (int spins = 0; spins < 160; spins++)
+            for (int spins = 0; spins < 64; spins++)
             {
                 if (Volatile.Read(ref b->Generation) != gen) return;
-                if (spins < 64) Thread.SpinWait(16);
-                else Thread.Yield();
+                Thread.SpinWait(16);
             }
             Interlocked.Increment(ref b->Sleepers);
             lock (Sleep)

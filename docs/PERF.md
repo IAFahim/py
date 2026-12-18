@@ -685,3 +685,18 @@ What remains at 4 workers, from a probe of each job: impulse apply and write-bac
 The rebuild hitch halves (about 40 to 45 ms down to about 20 ms) and the average broadphase drops by about 1 ms. Grounded counts, both digests and all goldens are unchanged. `TreeRebuildBench` at 20k boxes, one thread: staged 4.70 ms against serial 4.92 ms, no allocation.
 
 Stage times for one rebuild at 4 workers: id gather 0.8 ms (serial), load 0.5, the single root split 2 to 2.5, the two level-1 splits 1 to 1.5, deeper levels about 0.5 each, subtrees 5 to 6.5, finish 2 to 3 (layout and slide 0.6, cost 0.4, wide nodes 1.5). The root split is one task and the subtrees are about 22 ms of work, so the next cuts are a chunked root split and a faster `SplitVector`: perf shows it at 43% of a serial rebuild and `Partition` at 19%, both bound by stores into the bin accumulators and box swaps.
+
+# Barrier: short spin, then park (`core/barrier-spin-park`)
+
+`SpinBarrier.Wait` used to spin 64 times, then call `Thread.Yield` 96 times before parking. When other processes keep the cores busy, each yield can give away a whole scheduler timeslice, and a step pays that at every phase and solver color barrier. The wait now spins the same 64 times (`SpinWait(16)`, about 32 µs) and then parks on the monitor, with no yield phase. A longer pure spin (1024, the reverted PR 41) won under busy loops but took CPU from other managed threads and made `Py.Tests` about 40% slower. A budget that adapted to recent waits had the same problem (36 to 43 s), so it was dropped.
+
+Paired runs, 4 vCPU VM, `Py.Bench solver 1000 2000 w=4` median step ms (1000 / 2000 bodies), and `dotnet test tests/Py.Tests -c Release --no-build` wall seconds:
+
+| case | main (88b4639) | spin 64 then park | adaptive 64 to 1024 |
+|---|---|---|---|
+| idle, run 1 | 1.87 / 2.99 | 1.96 / 2.91 | 2.61 / 3.18 |
+| idle, run 2 | 2.24 / 3.28 | 2.12 / 3.72 | 2.05 / 3.47 |
+| idle, run 3 | 1.91 / 3.16 | 1.85 / 3.17 | 2.35 / 2.92 |
+| 4 busy `yes` loops, run 1 | 91.96 / 91.60 | 10.91 / 14.49 | 11.52 / 17.26 |
+| 4 busy `yes` loops, run 2 | 71.53 / 110.95 | 11.04 / 16.00 | 12.84 / 16.46 |
+| Py.Tests wall, s | 24.4 / 19.1 / 21.5 | 20.6 / 20.1 / 21.3 | 42.9 / 36.4 / 40.9 |
