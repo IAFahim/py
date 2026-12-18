@@ -272,6 +272,7 @@ namespace Py
             var bodies = Bodies.Ptr;
             StaticIds.Clear();
             scratchAabb.Clear();
+            ulong stamp = 0;
             for (int i = 0; i < n; i++)
             {
                 if (!bodies[i].IsAlive || bodies[i].IsDynamic) continue;
@@ -279,9 +280,10 @@ namespace Py
                 Bounds.Ptr[i] = bb;
                 StaticIds.Add(i);
                 scratchAabb.Add(bb);
+                stamp ^= StaticKey(i, bodies[i]);
             }
             StaticTree.Build(scratchAabb.Ptr, StaticIds.Ptr, StaticIds.Length);
-            builtStaticStamp = staticStamp;
+            builtStaticStamp = staticStamp = stamp;
             staticDirty = 0;
         }
 
