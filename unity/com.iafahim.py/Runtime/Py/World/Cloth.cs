@@ -70,6 +70,7 @@ namespace Py
         public V3 InvInertia;
         public V3 Impulse;
         public V3 AngularImpulse;
+        public V3 Start;
     }
 
     public struct ClothWeld
@@ -132,13 +133,28 @@ namespace Py
         public float InvH2;
         public float Dt;
         public float Fraction;
+        public ClothBatch* Batches;
+        public int BatchCount;
+        public int Coupled;
+        public int* Couples;
+        public ClothFlags Flags;
+        public V3* ChunkWind;
+        public WindVolume* WindVolumes;
+        public int WindVolumeCount;
     }
 
-    public unsafe struct Cloth : IDisposable
+    public unsafe partial struct Cloth : IDisposable
     {
         public const int Chunk = 64;
         public const int MaxCandidates = 16;
         const uint SnapshotMagic = 0x48544C43u;
+        const uint FlagsMagic = 0x46544C43u;
+
+        struct Extra
+        {
+            public ClothFlags Flags;
+            public int Reserved;
+        }
 
         struct Header
         {
@@ -174,12 +190,19 @@ namespace Py
         public float Friction;
         public float GravityScale;
         public Filter Filter;
+        public ClothFlags Flags;
         AlignedBuf<float> w;
         Buf<ClothTarget> targets;
         Buf<ClothBody> bodies;
         Buf<ClothWeld> welds;
         Buf<ClothCandidate> candidates;
         Buf<int> counts;
+        Buf<int> couples;
+        Buf<ClothBatch> batches;
+        Buf<int> stamps;
+        Buf<V3> chunkWind;
+        int colored;
+        int coloredLength;
         int length;
 
         public static Cloth Create(int capacity = 256, int links = 512)
@@ -198,6 +221,11 @@ namespace Py
             int chunks = capacity / Chunk;
             c.candidates = new Buf<ClothCandidate>(chunks * MaxCandidates);
             c.counts = new Buf<int>(chunks);
+            c.couples = new Buf<int>(chunks * MaxCandidates);
+            c.batches = new Buf<ClothBatch>(16);
+            c.stamps = new Buf<int>(capacity);
+            c.chunkWind = new Buf<V3>(chunks);
+            c.colored = -1;
             c.Damping = 0f;
             c.Drag = 0.2f;
             c.Friction = 0.5f;
@@ -278,6 +306,7 @@ namespace Py
             Tethers.Clear();
             Pins.Clear();
             Pushes.Clear();
+            colored = -1;
         }
 
         public ClothRange Rope(V3 start, V3 end, int segments, float mass, float compliance, float radius = 0.05f)
@@ -386,7 +415,10 @@ namespace Py
                 InvH = 1f / h,
                 InvH2 = 1f / (h * h),
                 Dt = dt,
-                Fraction = 1f
+                Fraction = 1f,
+                Batches = batches.Ptr,
+                BatchCount = colored == Links.Length && coloredLength == n ? batches.Length : 0,
+                Flags = Flags
             };
         }
 
@@ -409,32 +441,7 @@ namespace Py
                 Target(i, p.Compliance, point);
                 return;
             }
-            int proxy = -1;
-            for (int k = 0; k < bodies.Length; k++)
-                if (bodies.Ptr[k].Body == p.Body)
-                {
-                    proxy = k;
-                    break;
-                }
-            if (proxy < 0)
-            {
-                var rw = b.Pose.rot * m.CenterOfMass.rot;
-                var com = b.Pose.Apply(m.CenterOfMass.pos);
-                proxy = bodies.Add(new ClothBody
-                {
-                    Body = p.Body,
-                    InvMass = m.InvMass,
-                    Gravity = (b.Mode & Modes.NoGravity) != 0 ? 0f : m.GravityFactor,
-                    Com = com,
-                    PrevCom = com,
-                    Linear = m.Linear,
-                    Angular = rw * m.Angular,
-                    Rot = Q.Identity,
-                    PrevRot = Q.Identity,
-                    InertiaRot = rw,
-                    InvInertia = m.InvInertia
-                });
-            }
+            int proxy = Proxy(world, p.Body);
             ref var pb = ref bodies.Ptr[proxy];
             var arm = point - pb.Com;
             w.Ptr[i] = -(welds.Length + 1);
@@ -444,6 +451,31 @@ namespace Py
             VelX.Ptr[i] = v.x;
             VelY.Ptr[i] = v.y;
             VelZ.Ptr[i] = v.z;
+        }
+
+        int Proxy(in World world, int body)
+        {
+            for (int k = 0; k < bodies.Length; k++)
+                if (bodies.Ptr[k].Body == body) return k;
+            ref var b = ref world.Bodies.Ptr[body];
+            ref var m = ref world.Motions.Ptr[body];
+            var rw = b.Pose.rot * m.CenterOfMass.rot;
+            var com = b.Pose.Apply(m.CenterOfMass.pos);
+            return bodies.Add(new ClothBody
+            {
+                Body = body,
+                InvMass = m.InvMass,
+                Gravity = (b.Mode & Modes.NoGravity) != 0 ? 0f : m.GravityFactor,
+                Com = com,
+                PrevCom = com,
+                Linear = m.Linear,
+                Angular = rw * m.Angular,
+                Rot = Q.Identity,
+                PrevRot = Q.Identity,
+                InertiaRot = rw,
+                InvInertia = m.InvInertia,
+                Start = com
+            });
         }
 
         void Target(int i, float compliance, V3 end)
@@ -464,6 +496,7 @@ namespace Py
                 if (M.LengthSq(pb.Impulse) == 0f && M.LengthSq(pb.AngularImpulse) == 0f) continue;
                 Pushes.Add(new Push { Body = pb.Body, Impulse = pb.Impulse, AngularImpulse = pb.AngularImpulse });
             }
+            if ((Flags & ClothFlags.Couple) != 0) SortPushes(Pushes.Ptr, Pushes.Length);
         }
 
         public readonly void ApplyPushes(ref World world)
@@ -484,15 +517,34 @@ namespace Py
             }
             if (ranges < 1) ranges = 1;
             var job = c.Begin(world, dt, substeps, wind);
+            Run(ref c, world, ref job, ranges);
+        }
+
+        public static void Step(ref Cloth c, in World world, in VolumeSet volumes, float dt, int substeps, V3 wind, int ranges)
+        {
+            if (c.length == 0)
+            {
+                c.Pushes.Clear();
+                return;
+            }
+            if (ranges < 1) ranges = 1;
+            var job = c.Begin(world, dt, substeps, wind, volumes);
+            Run(ref c, world, ref job, ranges);
+        }
+
+        static void Run(ref Cloth c, in World world, ref ClothJob job, int ranges)
+        {
             int n = job.Length, chunks = job.Chunks;
             for (int r = 0; r < ranges; r++) ClothKernels.Gather(job, world, chunks * r / ranges, chunks * (r + 1) / ranges);
+            if ((c.Flags & ClothFlags.Couple) != 0) c.Couple(ref job, world);
             for (int s = 0; s < job.Substeps; s++)
             {
                 job.Fraction = s + 1 == job.Substeps ? 1f : (float)(s + 1) / job.Substeps;
                 for (int r = 0; r < ranges; r++) ClothKernels.Integrate(job, (int)((long)n * r / ranges), (int)((long)n * (r + 1) / ranges));
                 ClothKernels.Drive(job);
-                ClothKernels.Solve(job);
+                ClothKernels.SolveColored(job, ranges);
                 for (int r = 0; r < ranges; r++) ClothKernels.Collide(job, world, (int)((long)n * r / ranges), (int)((long)n * (r + 1) / ranges));
+                if (job.Coupled > 0) ClothKernels.CollideCoupled(job, world);
                 for (int r = 0; r < ranges; r++) ClothKernels.Velocities(job, (int)((long)n * r / ranges), (int)((long)n * (r + 1) / ranges));
                 ClothKernels.Settle(job);
             }
@@ -512,7 +564,7 @@ namespace Py
             k++;
         }
 
-        readonly void Layout(World.SnapshotLayout* l, Header* h)
+        readonly void Layout(World.SnapshotLayout* l, Header* h, Extra* e)
         {
             long n = h->Length;
             l->Total = 0;
@@ -532,6 +584,7 @@ namespace Py
             Segment(l, ref k, Links.Ptr, (long)h->Links * sizeof(ClothLink));
             Segment(l, ref k, Tethers.Ptr, (long)h->Tethers * sizeof(ClothLink));
             Segment(l, ref k, Pins.Ptr, (long)h->Pins * sizeof(ClothPin));
+            if (h->Magic == FlagsMagic) Segment(l, ref k, e, sizeof(Extra));
             for (; k < World.SnapshotLayout.Segments; k++)
             {
                 l->Ptr[k] = 0;
@@ -542,7 +595,7 @@ namespace Py
 
         readonly Header Head() => new Header
         {
-            Magic = SnapshotMagic,
+            Magic = Flags != 0 ? FlagsMagic : SnapshotMagic,
             Length = length,
             Links = Links.Length,
             Tethers = Tethers.Length,
@@ -554,14 +607,15 @@ namespace Py
             Filter = Filter
         };
 
-        public readonly int SnapshotSize => (int)(Pad(sizeof(Header)) + 11 * Pad(length * 4L) + Pad((long)Links.Length * sizeof(ClothLink)) + Pad((long)Tethers.Length * sizeof(ClothLink)) + Pad((long)Pins.Length * sizeof(ClothPin)));
+        public readonly int SnapshotSize => (int)(Pad(sizeof(Header)) + 11 * Pad(length * 4L) + Pad((long)Links.Length * sizeof(ClothLink)) + Pad((long)Tethers.Length * sizeof(ClothLink)) + Pad((long)Pins.Length * sizeof(ClothPin)) + (Flags != 0 ? Pad(sizeof(Extra)) : 0));
 
         [SkipLocalsInit]
         public readonly void Capture(byte* dst)
         {
             var h = Head();
+            var e = new Extra { Flags = Flags };
             World.SnapshotLayout l;
-            Layout(&l, &h);
+            Layout(&l, &h, &e);
             World.CaptureRange(&l, dst, 0, l.Total);
         }
 
@@ -569,8 +623,9 @@ namespace Py
         public readonly ulong Digest()
         {
             var h = Head();
+            var e = new Extra { Flags = Flags };
             World.SnapshotLayout l;
-            Layout(&l, &h);
+            Layout(&l, &h, &e);
             ulong* acc = stackalloc ulong[PyHash.Lanes];
             PyHash.Start(acc);
             World.HashRange(&l, 0, l.Total >> 6, acc);
@@ -585,9 +640,12 @@ namespace Py
             Links.Resize(h.Links);
             Tethers.Resize(h.Tethers);
             Pins.Resize(h.Pins);
+            var e = default(Extra);
             World.SnapshotLayout l;
-            Layout(&l, &h);
+            Layout(&l, &h, &e);
             World.RestoreRange(&l, src, 0, l.Total);
+            Flags = e.Flags;
+            colored = -1;
             Damping = h.Damping;
             Drag = h.Drag;
             Friction = h.Friction;
@@ -619,11 +677,16 @@ namespace Py
             welds.Dispose();
             candidates.Dispose();
             counts.Dispose();
+            couples.Dispose();
+            batches.Dispose();
+            stamps.Dispose();
+            chunkWind.Dispose();
+            colored = -1;
             length = 0;
         }
     }
 
-    public static unsafe class ClothKernels
+    public static unsafe partial class ClothKernels
     {
         public const float Margin = 0.05f;
 
@@ -738,6 +801,11 @@ namespace Py
         public static void Integrate(in ClothJob j, int start, int end)
         {
             if (end <= start) return;
+            if (j.ChunkWind != null)
+            {
+                IntegrateWind(j, start, end);
+                return;
+            }
             Integrate(j.PosX + start, j.PosY + start, j.PosZ + start, j.PrevX + start, j.PrevY + start, j.PrevZ + start, j.VelX + start, j.VelY + start, j.VelZ + start, j.W + start, j.Gravity, j.Wind, j.Drag, j.Damp, j.H, end - start);
         }
 
@@ -803,8 +871,13 @@ namespace Py
 
         public static void Solve(in ClothJob j)
         {
+            Links(j, j.PosX, j.PosY, j.PosZ, j.W, j.Links, j.LinkCount, j.InvH2, false);
+            SolveRest(j);
+        }
+
+        public static void SolveRest(in ClothJob j)
+        {
             float ih2 = j.InvH2;
-            Links(j, j.PosX, j.PosY, j.PosZ, j.W, j.Links, j.LinkCount, ih2, false);
             Links(j, j.PosX, j.PosY, j.PosZ, j.W, j.Tethers, j.TetherCount, ih2, true);
             for (int k = 0; k < j.TargetCount; k++)
             {
@@ -949,6 +1022,7 @@ namespace Py
             for (int c = chunkStart; c < chunkEnd; c++)
             {
                 j.CandidateCount[c] = 0;
+                if (j.ChunkWind != null) j.ChunkWind[c] = j.Wind;
                 int i0 = c * Cloth.Chunk, i1 = M.Min(i0 + Cloth.Chunk, j.Length);
                 var lo = new V3(float.MaxValue);
                 var hi = new V3(-float.MaxValue);
@@ -965,6 +1039,7 @@ namespace Py
                     reach = M.Max(reach, j.Radius[i] + MathF.Sqrt(M.LengthSq(v)) * j.Dt);
                 }
                 if (!any) continue;
+                if (j.ChunkWind != null) j.ChunkWind[c] = SampleWind(j.WindVolumes, j.WindVolumeCount, j.Filter, (lo + hi) * 0.5f, j.Wind);
                 reach += g2 + Margin;
                 var box = new Aabb(lo - new V3(reach), hi + new V3(reach));
                 var col = new Collector { Ids = ids, Count = 0 };
@@ -1007,6 +1082,11 @@ namespace Py
         [SkipLocalsInit]
         public static void Collide(in ClothJob j, in World world, int start, int end)
         {
+            if (j.Flags != 0 || j.Coupled != 0)
+            {
+                CollideFlagged(j, world, start, end);
+                return;
+            }
             float h = j.H, mu = j.Friction;
             for (int i = start; i < end; i++)
             {
@@ -1040,6 +1120,46 @@ namespace Py
             }
         }
 
+        [SkipLocalsInit]
+        static void CollideFlagged(in ClothJob j, in World world, int start, int end)
+        {
+            float h = j.H, mu = j.Friction;
+            bool one = (j.Flags & ClothFlags.OneSided) != 0;
+            bool swept = (j.Flags & ClothFlags.Swept) != 0;
+            for (int i = start; i < end; i++)
+            {
+                if (!(j.W[i] > 0f)) continue;
+                int c = i / Cloth.Chunk;
+                int n = j.CandidateCount[c];
+                if (n == 0) continue;
+                var cand = j.Candidates + c * Cloth.MaxCandidates;
+                float r = j.Radius[i];
+                var x = new V3(j.PosX[i], j.PosY[i], j.PosZ[i]);
+                var prev = new V3(j.PrevX[i], j.PrevY[i], j.PrevZ[i]);
+                int* couples = j.Couples == null ? null : j.Couples + c * Cloth.MaxCandidates;
+                bool moved = swept && SweepParticle(world.Shapes, cand, couples, n, prev, r, one, ref x);
+                for (int k = 0; k < n; k++)
+                {
+                    ref var cd = ref cand[k];
+                    if (couples != null && couples[k] != 0) continue;
+                    if (x.x + r < cd.Bounds.min.x || x.x - r > cd.Bounds.max.x || x.y + r < cd.Bounds.min.y || x.y - r > cd.Bounds.max.y || x.z + r < cd.Bounds.min.z || x.z - r > cd.Bounds.max.z) continue;
+                    if (!Contact(world.Shapes, cd, x, r, one, out float d, out var nrm)) continue;
+                    x += nrm * -d;
+                    var dp = x - prev - (cd.Linear + M.Cross(cd.Angular, x - cd.Com)) * h;
+                    var tan = dp - nrm * M.Dot(dp, nrm);
+                    float lt2 = M.LengthSq(tan);
+                    float lim = mu * -d;
+                    if (lt2 <= lim * lim) x -= tan;
+                    else x -= tan * (lim / MathF.Sqrt(lt2));
+                    moved = true;
+                }
+                if (!moved) continue;
+                j.PosX[i] = x.x;
+                j.PosY[i] = x.y;
+                j.PosZ[i] = x.z;
+            }
+        }
+
         public static bool Contact(in ShapeStore store, in ClothCandidate cd, V3 x, float r, out float depth, out V3 normal)
         {
             if (cd.IsConvex != 0)
@@ -1057,6 +1177,23 @@ namespace Py
             return v.Hit && M.LengthSq(normal) > 0f;
         }
 
+        public static bool Contact(in ShapeStore store, in ClothCandidate cd, V3 x, float r, bool oneSided, out float depth, out V3 normal)
+        {
+            if (cd.IsConvex != 0)
+            {
+                var res = Gjk.Distance(Convex.Point(x, r), cd.Shape);
+                depth = res.Distance;
+                normal = res.Normal;
+                return depth < 0f && M.LengthSq(normal) > 0f;
+            }
+            var lp = cd.Pose.InverseApply(x);
+            var v = new Leaf { Store = store, Query = Convex.Point(lp, r), OneSided = oneSided };
+            ShapeTraverse.Nearest(store, store.Shapes.Ptr[cd.ShapeId], new Aabb(lp - new V3(r), lp + new V3(r)), 0f, ref v);
+            depth = v.Best;
+            normal = cd.Pose.Rotate(v.Normal);
+            return v.Hit && M.LengthSq(normal) > 0f;
+        }
+
         [SkipLocalsInit]
         struct Leaf : ILeafVisitor
         {
@@ -1066,9 +1203,11 @@ namespace Py
             public V3 Normal;
             public int SubKey;
             public bool Hit;
+            public bool OneSided;
 
             public bool Visit(in Convex leaf, int subKey, ref float maxFraction)
             {
+                if (OneSided && Behind(leaf, Query.P0)) return true;
                 Take(Gjk.Distance(Query, leaf), subKey);
                 return true;
             }
