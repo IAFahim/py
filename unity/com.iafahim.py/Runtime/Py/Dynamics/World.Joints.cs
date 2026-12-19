@@ -83,6 +83,11 @@ namespace Py
                         break;
                     }
                     case JointType.BallSocket:
+                        if (j.EnableLimit != 0)
+                        {
+                            jp.QA = qa;
+                            jp.QB = qb;
+                        }
                         if (j.EnableDrive != 0)
                         {
                             float k = j.Drive.Stiffness, c = j.Drive.Damping;
@@ -160,6 +165,7 @@ namespace Py
                     case JointType.BallSocket:
                         ApplyPoint(ref SA, A, ref SB, B, rA, rB, j.LinearImpulse);
                         ApplyAngular(ref SA, A, ref SB, B, j.AngularImpulse);
+                        if (j.EnableLimit != 0) WarmStartConeTwist(ref j, ref jp, ref SA, A, ref SB, B);
                         break;
                     case JointType.Hinge:
                         ApplyPoint(ref SA, A, ref SB, B, rA, rB, j.LinearImpulse);
@@ -213,17 +219,21 @@ namespace Py
                     j.AngularImpulse += l;
                     ApplyAngular(ref SA, A, ref SB, B, l);
                 }
-                else if (j.EnableDrive != 0 && useBias)
+                else
                 {
-                    var e = jp.Drive0 + SB.Th - SA.Th;
-                    var cdot = SB.W - SA.W;
-                    var l = -(jp.DriveMass * (cdot + e * jp.DriveBeta + j.AngularImpulse * jp.DriveGamma));
-                    var acc = j.AngularImpulse + l;
-                    float lim = j.Drive.MaxTorque * h;
-                    if (j.Drive.MaxTorque > 0f) acc = M.ClampLength(acc, lim);
-                    l = acc - j.AngularImpulse;
-                    j.AngularImpulse = acc;
-                    ApplyAngular(ref SA, A, ref SB, B, l);
+                    if (j.EnableDrive != 0 && useBias)
+                    {
+                        var e = jp.Drive0 + SB.Th - SA.Th;
+                        var cdot = SB.W - SA.W;
+                        var l = -(jp.DriveMass * (cdot + e * jp.DriveBeta + j.AngularImpulse * jp.DriveGamma));
+                        var acc = j.AngularImpulse + l;
+                        float lim = j.Drive.MaxTorque * h;
+                        if (j.Drive.MaxTorque > 0f) acc = M.ClampLength(acc, lim);
+                        l = acc - j.AngularImpulse;
+                        j.AngularImpulse = acc;
+                        ApplyAngular(ref SA, A, ref SB, B, l);
+                    }
+                    if (j.EnableLimit != 0) SolveConeTwist(ref j, ref jp, ref SA, A, ref SB, B, soft, useBias, invH);
                 }
                 {
                     var mass = Mat.Inverse(PointK(A, B, rA, rB));
