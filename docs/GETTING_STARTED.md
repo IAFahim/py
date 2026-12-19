@@ -1,0 +1,650 @@
+# Getting started with py
+
+This guide shows how to write game code with py, one small recipe at a time. Each recipe is a few short functions ("blocks") that do one thing: add a crate, cast a ray, hang a chain. You build a game by calling the blocks you need from your own loop. Nothing in py is a hidden system that runs on its own: if you did not call it, it did not happen.
+
+Every code block below is copied from [`tests/Py.Examples/Start.cs`](../tests/Py.Examples/Start.cs) and [`UnityScene.cs`](../tests/Py.Examples/UnityScene.cs). The gate compiles them, runs each recipe in [`StartTests.cs`](../tests/Py.Examples/StartTests.cs), and `GuideSyncTests` fails if a block here stops matching the code there. So every snippet compiles and runs against the current API.
+
+When you have the basics, [MULTIPLAYER.md](MULTIPLAYER.md) goes deeper on netcode, vehicles, ragdolls, water, projectiles and performance, and [UNITY.md](UNITY.md) explains how the Unity package is built.
+
+## Contents
+
+1. [The idea in one minute](#1-the-idea-in-one-minute)
+2. [Add py to a project](#2-add-py-to-a-project)
+3. [A first scene](#3-a-first-scene)
+4. [Bodies and shapes](#4-bodies-and-shapes)
+5. [Joints](#5-joints)
+6. [Queries and hit checks](#6-queries-and-hit-checks)
+7. [Characters, built from blocks](#7-characters-built-from-blocks)
+8. [Attaching items to bones](#8-attaching-items-to-bones)
+9. [Ropes and chains](#9-ropes-and-chains)
+10. [Rollback and multiplayer](#10-rollback-and-multiplayer)
+11. [Rules to remember](#11-rules-to-remember)
+
+## 1. The idea in one minute
+
+- A **`World`** is a plain struct that holds everything: shapes, bodies, joints. Make it with `World.Create()` and free it with `world.Dispose()`.
+- A **shape** is geometry (`world.Shapes.AddBox`, `AddSphere`, `AddCapsule`, ...). It returns an `int` id. One shape can be used by many bodies.
+- A **body** puts a shape in the world at a `Pose` (rotation `Q` plus position `V3`). It is static (never moves), dynamic (moved by physics) or kinematic (moved by you). Adding one returns an `int` id.
+- **`world.Step()`** moves time forward by one fixed tick (`world.FixedDelta`, 1/60 s by default).
+- You read results straight from the buffers: `world.Bodies[id].Pose`, `world.Motions[id].Linear`.
+
+That is the whole loop: build once, then every tick apply inputs, `Step()`, read poses.
+
+## 2. Add py to a project
+
+**Unity.** Open Package Manager, choose "Add package from git URL", and paste:
+
+```
+https://github.com/IAFahim/py.git?path=/unity/com.iafahim.py
+```
+
+That gives you the `Py`, `Py.Character` and `Py.Vehicles` assemblies (plus a bridge to Unity.Mathematics, and optional Entities and Unity Physics glue when those packages are installed). Reference `Py` (and `Py.Character` if you use characters) from your own assembly definition. Unity 2022.3 or newer; the Entities and Unity Physics parts need Unity 6000.0 or newer. See [UNITY.md](UNITY.md) for details.
+
+**Plain .NET** (a game server, a tool, tests). Reference the projects in `src/` from your `.csproj`, and allow unsafe code, because py hands out pointers to its buffers:
+
+```xml
+<PropertyGroup>
+  <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+</PropertyGroup>
+<ItemGroup>
+  <ProjectReference Include="path/to/py/src/Py/Py.csproj" />
+  <ProjectReference Include="path/to/py/src/Py.Character/Py.Character.csproj" />
+</ItemGroup>
+```
+
+Also read "Hosting on .NET" in the [README](../README.md): one runtime setting makes the first seconds of a server much faster.
+
+## 3. A first scene
+
+Start with three blocks: make a world, add a ground, add a crate. They are plain C#, so they run the same in Unity, on a server and in a test.
+
+```csharp
+public static World CreateWorld(float dt)
+{
+    var world = World.Create();
+    world.FixedDelta = dt;
+    return world;
+}
+
+public static int AddGround(ref World world)
+{
+    int slab = world.Shapes.AddBox(new V3(0f, -0.5f, 0f), new V3(50f, 0.5f, 50f), Q.Identity);
+    return world.AddStatic(slab, Pose.Identity, Filter.Default);
+}
+
+public static int AddCrate(ref World world, V3 at, float halfSize)
+{
+    int box = world.Shapes.AddBox(V3.Zero, new V3(halfSize), Q.Identity);
+    return world.AddDynamic(box, new Pose(Q.Identity, at), 1f, Filter.Default);
+}
+
+public static Pose PoseOf(in World world, int body) => world.Bodies[body].Pose;
+```
+
+Boxes take half extents: `new V3(0.5f)` is a 1 m cube. Note `ref World`: `World` is a struct, so blocks that change it take it by `ref`, and blocks that only read it take it by `in`.
+
+Run it:
+
+```csharp
+var world = CreateWorld(1f / 60f);
+try
+{
+    AddGround(ref world);
+    int crate = AddCrate(ref world, new V3(0f, 5f, 0f), 0.5f);
+    for (int t = 0; t < ticks; t++) world.Step();
+    return PoseOf(world, crate).pos.y;
+}
+finally
+{
+    world.Dispose();
+}
+```
+
+After four seconds the crate rests on the ground at `y = 0.5`.
+
+### The same scene in Unity
+
+A `MonoBehaviour` owns the world, steps it in `FixedUpdate` and copies poses onto Transforms. Put some cubes in the scene, add this component to an empty GameObject and drag the cubes into `crates`:
+
+```csharp
+public sealed class PyScene : MonoBehaviour
+{
+    public Transform[] crates = new Transform[0];
+    World world;
+    int[] bodies = new int[0];
+
+    void Awake()
+    {
+        world = FirstScene.CreateWorld(Time.fixedDeltaTime);
+        FirstScene.AddGround(ref world);
+        bodies = new int[crates.Length];
+        for (int i = 0; i < crates.Length; i++)
+        {
+            Vector3 p = crates[i].position;
+            bodies[i] = FirstScene.AddCrate(ref world, new V3(p.x, p.y, p.z), 0.5f);
+        }
+    }
+
+    void FixedUpdate()
+    {
+        world.Step();
+        for (int i = 0; i < bodies.Length; i++)
+        {
+            Py.Pose pose = FirstScene.PoseOf(world, bodies[i]);
+            crates[i].SetPositionAndRotation(
+                new Vector3(pose.pos.x, pose.pos.y, pose.pos.z),
+                new Quaternion(pose.rot.x, pose.rot.y, pose.rot.z, pose.rot.w));
+        }
+    }
+
+    void OnDestroy() => world.Dispose();
+}
+```
+
+The file starts with `using Py;`, `using UnityEngine;` and `using` the namespace of your blocks (put the three blocks above in a `public static class FirstScene`). Both `Py` and `UnityEngine` have a `Pose`, which is why the loop writes `Py.Pose`. Give the cubes no Rigidbody: py moves them now. In the plain .NET gate this file compiles against small stand-ins for `MonoBehaviour`, `Transform`, `Vector3`, `Quaternion`, `Pose` and `Time` (bottom of `UnityScene.cs`, including `UnityEngine.Pose` so that a bare `Pose` fails to compile there just as it would in Unity), and the test calls `Awake` and `FixedUpdate` the way Unity does. For many bodies, the ECS path (`PyStepSystem`, see [UNITY.md](UNITY.md)) copies poses in Burst jobs instead.
+
+## 4. Bodies and shapes
+
+Each block adds one kind of thing and returns its body id. Shapes are made in the body's local space: a capsule from its feet to its head, a hull from its points.
+
+```csharp
+public static int AddBall(ref World world, V3 at, float radius, float mass)
+{
+    int shape = world.Shapes.AddSphere(V3.Zero, radius);
+    return world.AddDynamic(shape, new Pose(Q.Identity, at), mass, Filter.Default);
+}
+
+public static int AddPill(ref World world, V3 at, float radius, float height, float mass)
+{
+    int shape = world.Shapes.AddCapsule(new V3(0f, radius, 0f), new V3(0f, height - radius, 0f), radius);
+    return world.AddDynamic(shape, new Pose(Q.Identity, at), mass, Filter.Default);
+}
+```
+
+A convex hull wraps a set of points, which is the right shape for rocks and debris:
+
+```csharp
+public static int AddRock(ref World world, V3 at, float mass)
+{
+    ReadOnlySpan<V3> points = stackalloc V3[]
+    {
+        new V3(-0.5f, 0f, -0.4f), new V3(0.6f, 0f, -0.3f), new V3(0f, 0f, 0.6f),
+        new V3(-0.3f, 0.5f, 0f), new V3(0.3f, 0.6f, 0.1f), new V3(0f, 0.9f, -0.1f),
+    };
+    int shape = world.Shapes.AddConvexHull(points);
+    return world.AddDynamic(shape, new Pose(Q.Identity, at), mass, Filter.Default);
+}
+```
+
+A compound glues shapes into one body, here a table top on four legs. Note that the leg shape is made once and used four times:
+
+```csharp
+public static int AddTable(ref World world, V3 at, float mass)
+{
+    int top = world.Shapes.AddBox(V3.Zero, new V3(1f, 0.05f, 0.6f), Q.Identity);
+    int leg = world.Shapes.AddBox(V3.Zero, new V3(0.05f, 0.4f, 0.05f), Q.Identity);
+    ReadOnlySpan<ChildShape> parts = stackalloc ChildShape[]
+    {
+        new ChildShape { Shape = top, Local = new Pose(Q.Identity, new V3(0f, 0.85f, 0f)) },
+        new ChildShape { Shape = leg, Local = new Pose(Q.Identity, new V3(-0.9f, 0.4f, -0.5f)) },
+        new ChildShape { Shape = leg, Local = new Pose(Q.Identity, new V3(0.9f, 0.4f, -0.5f)) },
+        new ChildShape { Shape = leg, Local = new Pose(Q.Identity, new V3(-0.9f, 0.4f, 0.5f)) },
+        new ChildShape { Shape = leg, Local = new Pose(Q.Identity, new V3(0.9f, 0.4f, 0.5f)) },
+    };
+    int shape = world.Shapes.AddCompound(parts);
+    return world.AddDynamic(shape, new Pose(Q.Identity, at), mass, Filter.Default);
+}
+```
+
+Other shapes: `AddCylinder`, `AddTriangle`, `AddMesh` and `AddHeightfield` for level geometry, `AddClosedMesh` for a dynamic triangle mesh (see MULTIPLAYER.md 3.8).
+
+**Materials** set friction and bounce. Add one, then give its id to a body (as the last argument of `AddDynamic`, or later through `world.BodyRef(id).Material`):
+
+```csharp
+public static ushort AddBouncy(ref World world)
+{
+    var bouncy = Material.Default;
+    bouncy.Restitution = 0.8f;
+    bouncy.Friction = 0.2f;
+    return world.AddMaterial(bouncy);
+}
+```
+
+**Kinematic bodies** are moved by you and push dynamic bodies out of the way. Give them a velocity and the step moves them; they make good platforms, doors and elevators:
+
+```csharp
+public static int AddMovingPlatform(ref World world, V3 at, V3 velocity)
+{
+    int slab = world.Shapes.AddBox(V3.Zero, new V3(2f, 0.1f, 2f), Q.Identity);
+    int platform = world.AddKinematic(slab, new Pose(Q.Identity, at), Filter.Default);
+    world.MotionRef(platform).Linear = velocity;
+    return platform;
+}
+```
+
+**Pushing things.** Don't add to velocities inside gameplay code scattered across the frame. Queue a `Push`; the next `Step` applies it once and clears it. `VelocityChange` ignores mass, `Impulse` respects it, and `Force` and `Torque` act over the step:
+
+```csharp
+public static void Kick(ref World world, int body, V3 velocityChange) =>
+    world.AddPush(new Push { Body = body, VelocityChange = velocityChange });
+
+public static void Shove(ref World world, int body, V3 impulse) =>
+    world.AddPush(new Push { Body = body, Impulse = impulse });
+```
+
+Other things you can do to a body: `world.Remove(id)`, `world.SetMass(id, mass)`, `world.SetStaticPose(id, pose)` for a static body you move rarely, `world.SetBullet(id, true)` for small fast bodies, and `world.Wake(id)` if it fell asleep.
+
+## 5. Joints
+
+A joint links two bodies, or a body and the world (`Joint.World`). Anchors and frames are in each body's local space; for `Joint.World` they are world positions. Make the joint with a `Joint.*` builder, change any field you like, then `world.AddJoint` it.
+
+A door is a **hinge** with limits. A hinge turns about its frame's X axis, so the frame is turned to point X up:
+
+```csharp
+public static int AddDoor(ref World world, V3 hingeAt, float swing)
+{
+    int panel = world.Shapes.AddBox(new V3(0.5f, 0f, 0f), new V3(0.5f, 1f, 0.05f), Q.Identity);
+    int door = world.AddDynamic(panel, new Pose(Q.Identity, hingeAt), 10f, Filter.Default);
+    var upright = new Pose(M.AxisAngle(V3.Forward, M.HalfPi), V3.Zero);
+    world.AddJoint(Joint.Hinge(door, upright, Joint.World, new Pose(upright.rot, hingeAt), -swing, swing));
+    return door;
+}
+```
+
+A hanging lamp is a **ball** joint: the point stays put, the body turns freely around it:
+
+```csharp
+public static int AddLamp(ref World world, V3 ceiling, float cord)
+{
+    int bulb = world.Shapes.AddSphere(V3.Zero, 0.15f);
+    int lamp = world.AddDynamic(bulb, new Pose(Q.Identity, ceiling - new V3(0f, cord, 0f)), 1f, Filter.Default);
+    world.AddJoint(Joint.Ball(lamp, new V3(0f, cord, 0f), Joint.World, ceiling));
+    return lamp;
+}
+```
+
+A **fixed** joint welds two bodies where they are now. With `BreakImpulse` set, it snaps when a single step pushes it harder than that, and `Broken` tells you it did:
+
+```csharp
+public static int Weld(ref World world, int body, int to, float breakImpulse)
+{
+    var at = world.Bodies[body].Pose;
+    var frameB = to == Joint.World ? at : world.Bodies[to].Pose.Inverse() * at;
+    var weld = Joint.Fixed(body, Pose.Identity, to, frameB);
+    weld.BreakImpulse = breakImpulse;
+    return world.AddJoint(weld);
+}
+
+public static bool IsBroken(in World world, int joint) => world.Joints[joint].Broken != 0;
+```
+
+The test hangs a sign on a weld that holds its weight, kicks it, and checks that it broke. Also available: `Joint.Distance` and `Joint.Rope` (section 9), `Joint.Prismatic` (slides along X, with limits and a motor), `Joint.ConeTwist` (shoulders and hips; the ragdoll uses it), a hinge motor (`EnableMotor`, `MotorSpeed`, `MaxMotorTorque`) and a ball-joint drive toward a target rotation (`EnableDrive`, `Drive`).
+
+## 6. Queries and hit checks
+
+Queries ask the world a question without changing it. They use the broadphase, which `Step` keeps up to date; if you add bodies and query before the first step, call `world.UpdateBroadphase()` first. Every query takes a `Filter` (section 11) and can ignore one body, usually yourself.
+
+**Is there ground under me?** A ray from a point downward:
+
+```csharp
+public static bool GroundBelow(in World world, V3 from, float maxDrop, out RayHit hit) =>
+    world.CastRay(new RayInput(from, from - new V3(0f, maxDrop, 0f), Filter.Default), out hit);
+```
+
+`RayHit` gives the `Body`, `Position`, `Normal`, `Fraction` (0 at the start, 1 at the end) and `Material` of the closest hit.
+
+**Can I see it?** Cast toward the target, ignoring yourself; you can see it if nothing is hit or the first thing hit is the target:
+
+```csharp
+public static bool CanSee(in World world, V3 eye, int target, int self)
+{
+    var at = world.Bodies[target].Pose.pos;
+    if (!world.CastRay(new RayInput(eye, at, Filter.Default, self), out RayHit hit)) return true;
+    return hit.Body == target;
+}
+```
+
+**Everything along a line** (a piercing shot). A collector decides which hits to keep: `ClosestCollector`, `AnyCollector` (stops at the first, cheapest for "is anything there"), or `AllCollector` into a `Buf` you own. The buffer may grow, so hand back the collector's copy:
+
+```csharp
+public static int AllAlongRay(in World world, V3 from, V3 to, ref Buf<RayHit> hits)
+{
+    var all = new AllCollector<RayHit>(1f, hits);
+    world.CastRay(new RayInput(from, to, Filter.Default), ref all);
+    hits = all.Hits;
+    return hits.Length;
+}
+```
+
+**Would a ball fit through?** Sweep a shape instead of a thin ray. Any shape id works:
+
+```csharp
+public static bool SphereCast(in World world, int sphere, V3 from, V3 move, out CastHit hit) =>
+    world.CastShape(new CastInput(sphere, new Pose(Q.Identity, from), move, Filter.Default), out hit);
+```
+
+**What is in this area?** An overlap lists the bodies whose bounds touch a box, for explosions, pickups and AI senses:
+
+```csharp
+public static int InBox(in World world, in Aabb box, ref Buf<int> bodies)
+{
+    var list = new BodyListCollector(bodies);
+    world.OverlapAabb(box, Filter.Default, ref list);
+    bodies = list.Bodies;
+    return bodies.Length;
+}
+```
+
+**What is closest to me?** A distance query finds the nearest surface within a range:
+
+```csharp
+public static bool Nearest(in World world, int shape, V3 at, float within, out DistanceHit hit) =>
+    world.Distance(new DistanceInput(shape, new Pose(Q.Identity, at), within, Filter.Default), out hit);
+```
+
+For hits on overlap *over time* (a pressure plate, a damage zone), use trigger bodies and contact events instead of querying every tick; see MULTIPLAYER.md 3.10. Queries also run on Unity Physics through `IQueries` (see UNITY.md), so the same blocks work against either world.
+
+## 7. Characters, built from blocks
+
+A character is a capsule moved by collide-and-slide: it walks, slides along walls, climbs steps, sticks to slopes and rides moving platforms. Three pieces:
+
+- `CharacterSystem` holds the characters (`characters.States[i]` has `Pose`, `RelativeVelocity`, `IsGrounded`, `GroundHit`, ...).
+- `CharacterContext` is scratch memory for one thread.
+- A **rules** struct (`ICharacterRules`) decides how the character moves. This is where your game code goes.
+
+### The quickest character
+
+`BasicRules` walks toward `Move` and jumps on `Jump`. Call `characters.Tick` before `world.Step()` every tick:
+
+```csharp
+FirstScene.AddGround(ref world);
+int capsule = world.Shapes.AddCapsule(new V3(0f, 0.5f, 0f), new V3(0f, 1.5f, 0f), 0.5f);
+int hero = characters.Add(ref world, capsule, new Pose(Q.Identity, new V3(0f, 0.01f, 0f)), Filter.Default, CharacterProperties.Default);
+inputs.Add(default);
+var rules = BasicRules.Create(inputs);
+world.UpdateBroadphase();
+for (int t = 0; t < ticks; t++)
+{
+    rules.Inputs.Ptr[hero] = new BasicInput { Move = V3.Forward, Jump = t == 30 };
+    characters.Tick(ref world, ref rules, ref ctx, world.FixedDelta);
+    world.Step();
+}
+```
+
+`inputs` is a `Buf<BasicInput>` with one entry per character, `characters` comes from `CharacterSystem.Create()` and `ctx` from `CharacterContext.Create()`; dispose all three when you are done. `CharacterProperties.Default` is a sensible start: change `MaxGroundedSlopeDotProduct` (use `CharacterProperties.SlopeDot(degrees)`), `SnapToGround`, `SimulateDynamicBody` (so it pushes crates) and the rest as needed.
+
+### Your own rules: a double jump and a sprint
+
+Write a struct that implements `ICharacterRules`. Every method but one hands its work to a ready-made block in `CharacterDefaults`; only `ControlVelocity`, the part that is really your game, is new. It uses the movement blocks from `CharacterControl`:
+
+```csharp
+public unsafe struct HeroRules : ICharacterRules
+{
+    public StepParams StepAndSlope;
+    public V3 GravityVector;
+    public float Speed;
+    public float JumpSpeed;
+    public int AirJumps;
+    public Buf<HeroInput> Inputs;
+    public Buf<int> AirJumpsUsed;
+
+    public static HeroRules Create(Buf<HeroInput> inputs, Buf<int> airJumpsUsed) => new HeroRules
+    {
+        StepAndSlope = StepParams.Default,
+        GravityVector = new V3(0f, -30f, 0f),
+        Speed = 6f,
+        JumpSpeed = 10f,
+        AirJumps = 1,
+        Inputs = inputs,
+        AirJumpsUsed = airJumpsUsed,
+    };
+
+    public readonly StepParams Steps => StepAndSlope;
+    public readonly V3 Gravity(ref CharacterStep s) => GravityVector;
+    public void UpdateGroundingUp(ref CharacterStep s) => CharacterDefaults.UpdateGroundingUp(ref s);
+    public bool CanCollideWithHit(ref CharacterStep s, in BasicHit hit) => CharacterDefaults.CanCollideWithHit(ref s, hit);
+    public bool IsGroundedOnHit<W>(ref W world, ref CharacterStep s, in BasicHit hit, GroundingEvaluation evaluation) where W : struct, ICharacterWorld =>
+        CharacterDefaults.IsGroundedOnHit(ref this, ref world, ref s, hit, evaluation, StepAndSlope);
+    public void OnMovementHit<W>(ref W world, ref CharacterStep s, ref CharacterHit hit, ref V3 remainingDirection, ref float remainingDistance, V3 originalDirection, float hitDistance) where W : struct, ICharacterWorld =>
+        CharacterDefaults.OnMovementHit(ref this, ref world, ref s, ref hit, ref remainingDirection, ref remainingDistance, originalDirection, hitDistance, StepAndSlope);
+    public void OverrideDynamicHitMasses(ref CharacterStep s, ref BodyMass self, ref BodyMass other, in BasicHit hit) { }
+    public void ProjectVelocityOnHits(ref CharacterStep s, ref V3 velocity, ref bool grounded, ref BasicHit groundHit, in V3 originalDirection) =>
+        CharacterDefaults.ProjectVelocityOnHits(ref s, ref velocity, ref grounded, ref groundHit, originalDirection, StepAndSlope);
+
+    public void ControlVelocity<W>(ref W world, ref CharacterStep s) where W : struct, ICharacterWorld
+    {
+        ref var body = ref s.Body;
+        var input = Inputs.Ptr[s.Index];
+        ref int used = ref AirJumpsUsed.Ptr[s.Index];
+        float speed = input.Sprint ? Speed * 1.6f : Speed;
+        if (body.IsGrounded)
+        {
+            used = 0;
+            CharacterControl.StandardGroundMoveInterpolated(ref body.RelativeVelocity, input.Move * speed, 15f, s.Dt, body.GroundingUp, body.GroundHit.Normal);
+            if (input.Jump) CharacterControl.StandardJump(ref body, body.GroundingUp * JumpSpeed, true, body.GroundingUp);
+            return;
+        }
+
+        CharacterControl.StandardAirMove(ref body.RelativeVelocity, input.Move * 40f, speed, body.GroundingUp, s.Dt, false);
+        if (input.Jump && used < AirJumps)
+        {
+            used++;
+            CharacterControl.StandardJump(ref body, body.GroundingUp * JumpSpeed, true, body.GroundingUp);
+        }
+
+        body.RelativeVelocity += GravityVector * s.Dt;
+    }
+}
+```
+
+Things to notice:
+
+- State your rules need per character (`AirJumpsUsed`) lives in a `Buf` indexed by `s.Index`, next to the inputs. Keep it out of statics, so snapshots and rollback can save it.
+- To change one behaviour, replace one method. For example, `CanCollideWithHit` can return false for a ghost layer, and `IsGroundedOnHit` can make ice count as not ground.
+- Other ready blocks in `CharacterControl`: `StandardGroundMoveAccelerated`, `ApplyDragToVelocity`, `SlerpRotationTowardsDirectionAroundUp` (turn to face movement), `MovementWouldHitNonGroundedObstruction`. `CharacterMath` has the vector helpers they are made of.
+
+### Your own update, block by block
+
+`characters.Tick` runs a fixed list of blocks for every character (`CharacterUpdate.UpdateCharacter`): initialise, follow the moving platform, ground check, your `ControlVelocity`, slope look-ahead, push the ground, move with collisions, detect platforms, and so on. If you want a different list, call the blocks yourself. This one keeps only the core (no platforms, no ground pushing) and walks exactly like the full update on flat ground:
+
+```csharp
+public static void TickByHand<R>(ref World world, ref CharacterSystem characters, ref CharacterContext ctx, ref R rules, float dt) where R : struct, ICharacterRules
+{
+    characters.BeginTick(world);
+    fixed (World* w = &world)
+    fixed (CharacterSystem* self = &characters)
+    fixed (CharacterContext* c = &ctx)
+    {
+        var env = new PyCharacterWorld(w, self);
+        for (int i = 0; i < characters.Count; i++)
+        {
+            var s = characters.StepFor(w, self, c, i, dt);
+            CharacterUpdate.Initialize(ref rules, ref env, ref s, dt);
+            CharacterUpdate.Grounding(ref rules, ref env, ref s);
+            rules.ControlVelocity(ref env, ref s);
+            CharacterUpdate.MovementAndDecollisions(ref rules, ref env, ref s);
+            CharacterUpdate.RecordDeferred(ref s);
+        }
+
+        characters.ApplyDeferredOrdered(ref world, c, 1);
+    }
+
+    characters.WriteBack(ref world);
+}
+```
+
+`BeginTick`, `ApplyDeferredOrdered` and `WriteBack` frame the tick: they store last tick's data, apply the pushes characters gave to bodies in a fixed order, and copy character poses onto their bodies. For platformer moves on top of this (wall run, ledges, dash, glide, swimming, ropes) use `PlatformerSystem` (MULTIPLAYER.md 3.1).
+
+## 8. Attaching items to bones
+
+A bone is just a `Pose`, so attaching something to it is one multiplication: the item's pose is the bone's pose times a fixed grip offset (the item's pose in the bone's space).
+
+```csharp
+public static Pose ItemPose(in Pose bone, in Pose grip) => bone * grip;
+```
+
+### On an animated character
+
+When animation drives the bone (in Unity, the hand's `Transform`), make the item a **kinematic** body and give it, every tick, the velocity that lands it on the target pose at the end of the step. Using velocity instead of setting the pose means the sword actually hits and pushes what it swings through:
+
+```csharp
+public static void FollowPose(ref World world, int item, in Pose target, float dt)
+{
+    var now = world.Bodies[item].Pose;
+    ref var motion = ref world.MotionRef(item);
+    motion.Linear = (target.pos - now.pos) / dt;
+    motion.Angular = M.Conjugate(now.rot) * (M.AngularDelta(now.rot, target.rot) / dt);
+}
+```
+
+The loop is: read the bone, then follow, then step.
+
+```csharp
+for (int t = 1; t <= ticks; t++)
+{
+    hand = HandAt(t);
+    FollowPose(ref world, sword, ItemPose(hand, grip), world.FixedDelta);
+    world.Step();
+    worst = MathF.Max(worst, M.Distance(world.Bodies[sword].Pose.pos, ItemPose(hand, grip).pos));
+}
+```
+
+The test swings the hand around a circle for two seconds and checks the sword is never more than 1 mm off. Angular velocity is in the body's own frame, which is why `FollowPose` turns it with `M.Conjugate(now.rot)`. Use the same block for a held shield, a hat, or a hitbox on a limb.
+
+### On a ragdoll (or any physics bone)
+
+When physics drives the bone, weld the item to the bone body with a fixed joint at the grip. Give it a `BreakImpulse` and the character drops it when hit hard enough:
+
+```csharp
+public static int Hold(ref World world, int hand, int item, in Pose grip, float breakImpulse)
+{
+    world.BodyRef(item).Pose = ItemPose(world.Bodies[hand].Pose, grip);
+    var hold = Joint.Fixed(hand, grip, item, Pose.Identity);
+    hold.BreakImpulse = breakImpulse;
+    return world.AddJoint(hold);
+}
+```
+
+In the test a ragdoll falls to the ground still holding its sword within a few centimetres of the grip:
+
+```csharp
+var body = new Filter(1u, ~0u, -1);
+Ragdoll.Create(ref world, bones, shapes, pose, body, bodies, joints);
+int blade = world.Shapes.AddBox(new V3(0f, 0f, 0.4f), new V3(0.02f, 0.02f, 0.4f), Q.Identity);
+int sword = world.AddDynamic(blade, Pose.Identity, 1.5f, body);
+var grip = new Pose(Q.Identity, new V3(0f, -0.15f, 0f));
+int hold = Hold(ref world, bodies[Ragdoll.LowerArmR], sword, grip, 1000f);
+```
+
+The sword takes the ragdoll's filter, with group index -1, so it never collides with the body that holds it (same negative group = never collide). Building the ragdoll itself (`Ragdoll.Humanoid`, `AddShapes`, `BindPose`) is in MULTIPLAYER.md 3.3; `Ragdoll.SetPoses` hands an animated pose over to the ragdoll when a character dies.
+
+## 9. Ropes and chains
+
+There are three ways, from cheapest to richest.
+
+**A rope joint** keeps a body within a length of a point, and goes slack when closer. Use it for grappling hooks and tethers:
+
+```csharp
+public static int Grapple(ref World world, int body, V3 hook, float length) =>
+    world.AddJoint(Joint.Rope(body, V3.Zero, Joint.World, hook, length));
+```
+
+**A chain of bodies** is capsules linked end to end with ball joints. The links share a negative group index, so they do not collide with each other:
+
+```csharp
+public static int AddChain(ref World world, V3 top, int links, float linkLength, Span<int> bodies)
+{
+    float half = linkLength * 0.5f;
+    float r = linkLength * 0.2f;
+    int link = world.Shapes.AddCapsule(new V3(0f, r - half, 0f), new V3(0f, half - r, 0f), r);
+    var noSelf = new Filter(~0u, ~0u, -7);
+    int above = Joint.World;
+    var hook = top;
+    for (int i = 0; i < links; i++)
+    {
+        var at = top - new V3(0f, half + i * linkLength, 0f);
+        bodies[i] = world.AddDynamic(link, new Pose(Q.Identity, at), 0.5f, noSelf);
+        world.AddJoint(Joint.Ball(above, hook, bodies[i], new V3(0f, half, 0f)));
+        above = bodies[i];
+        hook = new V3(0f, -half, 0f);
+    }
+
+    return bodies[links - 1];
+}
+```
+
+Keep a chain to about 6 links for now. A chain of 7 or more links that hangs perfectly still blows up at the default settings (a chain that swings stays stable); this is a known gap, tracked in [PLAN.md](../PLAN.md). For anything longer, use a cloth rope.
+
+**A cloth rope** is a line of particles, cheap even at 40 segments, that collides with the world and can be pinned to points or attached to bodies:
+
+```csharp
+public static ClothRange HangRope(ref Cloth cloth, V3 top, float length, int segments)
+{
+    ClothRange rope = cloth.Rope(top, top - new V3(0f, length, 0f), segments, 0.2f, 0f);
+    cloth.Pin(rope.First, top);
+    return rope;
+}
+```
+
+Step it before the world each tick:
+
+```csharp
+for (int t = 0; t < ticks; t++)
+{
+    Cloth.Step(ref cloth, world, world.FixedDelta, 8);
+    world.Step();
+}
+```
+
+`cloth.Position(i)` reads a particle (draw the rope through them). `cloth.Attach(particle, body, localPoint)` ties a particle to a body; if it is dynamic, also call `cloth.ApplyPushes(ref world)` before `world.Step()` so the rope pulls the body back (MULTIPLAYER.md 3.7). `cloth.Sheet(...)` makes flags and capes the same way.
+
+## 10. Rollback and multiplayer
+
+py gives the same bits on every machine for the same inputs, and the whole world can be saved and restored in one call. Two blocks:
+
+```csharp
+public static byte[] Save(in World world)
+{
+    var bytes = new byte[world.SnapshotSize];
+    fixed (byte* p = bytes) world.Capture(p);
+    return bytes;
+}
+
+public static void Load(ref World world, byte[] bytes)
+{
+    fixed (byte* p = bytes) world.Restore(p);
+}
+```
+
+That is enough for rollback. Here a kick at tick 40 is only learned about later: the peer saves at tick 30, plays on without the kick, then loads tick 30 and replays with it. It ends with exactly the same `Digest()` as a run that knew about the kick all along:
+
+```csharp
+Play(ref straight, 120, 40, 3);
+Play(ref mine, 30, -1, 0);
+byte[] at30 = Save(mine);
+Play(ref mine, 90, -1, 0);
+ulong guessed = mine.Digest();
+Load(ref mine, at30);
+Play(ref mine, 90, 40, 3);
+return (straight.Digest(), mine.Digest(), guessed);
+```
+
+`Play` applies the input for each tick with `Kick` (a `Push`) before `world.Step()`. Inputs are keyed by `world.Tick`. `world.Digest()` is a 64-bit hash of the world; send it to the other peers every few ticks to catch a desync.
+
+What to keep in mind:
+
+- Shapes are not in the snapshot. Build them at load time, in the same order, on every machine.
+- Stores next to the world (`CharacterSystem`, `Cloth`, `Projectiles`, your own rules' `Buf`s) have their own `Save`/`Capture` and `Restore`; save them together with the world.
+- In a real game, keep a ring of snapshots (`TickRing`) instead of allocating a `byte[]` per save.
+
+[MULTIPLAYER.md](MULTIPLAYER.md) is the next step: lockstep rollback with a snapshot ring, server-authoritative prediction, deltas and quantised state, lag compensation and interpolation, all with compiled examples.
+
+## 11. Rules to remember
+
+- **Fixed tick.** Call `Step()` once per tick with a fixed `FixedDelta`. Never pass a frame time; interpolate for rendering instead.
+- **Change the world between steps**, in a fixed order (for example players by id). Inputs become `Push`es, velocities, or rule inputs before `Step()`.
+- **Use `M` for math that feeds the simulation** (`M.Sin`, `M.Cos`, `M.Atan2`, `M.Sqrt`), not `MathF`, whose results differ between machines.
+- **Filters** decide what touches what: `new Filter(belongsTo, collidesWith, group)`. Two bodies touch when each belongs to a layer the other collides with. Equal positive groups always collide, equal negative groups never do. Queries, characters and projectiles take filters too.
+- **Dispose** everything you create (`World`, `CharacterSystem`, `CharacterContext`, `Cloth`, `Buf`). They hold native memory, not managed objects.
+- **No allocations in the loop.** Make buffers once and reuse them, as the query blocks do with their `ref Buf`.
+- **Ids are just ints.** Keep them in your own arrays next to your game data, the way `PyScene` keeps `bodies[]` next to `crates[]`.
