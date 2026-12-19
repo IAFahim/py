@@ -104,6 +104,8 @@ namespace Py
         public V3 Drive0;
         public float DriveBeta;
         public float DriveGamma;
+        public Q QA;
+        public Q QB;
         public byte Active;
     }
 
