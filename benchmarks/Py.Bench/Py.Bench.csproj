@@ -10,8 +10,11 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Py\Py.csproj" />
+    <ProjectReference Include="..\..\src\Py.Character\Py.Character.csproj" />
+    <ProjectReference Include="..\..\src\Py.Vehicles\Py.Vehicles.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\..\tools\Py.Golden\Crowd.cs" Link="Crowd.cs" />
+    <Compile Include="..\..\tools\Py.Golden\Soak.cs" Link="Soak.cs" />
   </ItemGroup>
 </Project>

@@ -10,7 +10,7 @@ namespace Py.Golden
 {
     public static unsafe class Scenarios
     {
-        public static readonly string[] Names = { "pile", "crowd", "town", "cars", "pile-persist", "town-rest" };
+        public static readonly string[] Names = { "pile", "crowd", "town", "cars", "pile-persist", "town-rest", "soak" };
 
         public static int DefaultTicks(string name) => name switch
         {
@@ -19,6 +19,7 @@ namespace Py.Golden
             "crowd" => 300,
             "town" => 300,
             "town-rest" => 300,
+            "soak" => 1200,
             _ => 300
         };
 
@@ -30,6 +31,7 @@ namespace Py.Golden
             "town" => Town(ticks, workers, false),
             "town-rest" => Town(ticks, workers, true),
             "cars" => Cars(ticks, workers),
+            "soak" => Soak.Run(ticks, workers),
             _ => throw new ArgumentException(name)
         };
 

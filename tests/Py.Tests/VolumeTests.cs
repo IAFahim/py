@@ -294,6 +294,59 @@ public unsafe class VolumeTests
     }
 
     [Fact]
+    public void SleepingBodyKeepsItsZoneGravityThroughRestoreAndSpanChanges()
+    {
+        var w = World.Create(64);
+        var v = VolumeSet.Create();
+        byte* snap = null;
+        try
+        {
+            int planet = w.Shapes.AddSphere(V3.Zero, 10f);
+            w.AddStatic(planet, Pose.Identity, Filter.Default);
+            int ball = w.Shapes.AddSphere(V3.Zero, 0.5f);
+            int id = w.AddDynamic(ball, new Pose(Q.Identity, new V3(11f, 0f, 0f)), 1f, Filter.Default);
+            int other = w.AddDynamic(ball, new Pose(Q.Identity, new V3(40f, 40f, 40f)), 1f, Filter.Default);
+            v.Gravity.Add(Planet(50f, 10f));
+            for (int t = 0; t < 900 && !w.IsSleeping(id); t++)
+            {
+                v.Apply(ref w);
+                w.Step();
+            }
+            Assert.True(w.IsSleeping(id));
+            const uint zoned = Modes.ZoneGravity | Modes.NoGravity;
+            Assert.Equal(zoned, w.Bodies[id].Mode & zoned);
+            snap = (byte*)NativeMemory.AlignedAlloc((nuint)w.SnapshotSize, 64);
+            w.Capture(snap);
+            var digests = new ulong[30];
+            for (int t = 0; t < digests.Length; t++)
+            {
+                v.Apply(ref w);
+                w.Step();
+                digests[t] = w.Digest();
+            }
+            w.Restore(snap);
+            for (int t = 0; t < digests.Length; t++)
+            {
+                v.Apply(ref w);
+                w.Step();
+                Assert.Equal(zoned, w.Bodies[id].Mode & zoned);
+                Assert.Equal(digests[t], w.Digest());
+            }
+            w.AddSpan(new ModeSpan { Body = other, StartTick = w.Tick, EndTick = w.Tick + 5, SetMode = Modes.NoQuery });
+            v.Apply(ref w);
+            w.Step();
+            Assert.True(w.IsSleeping(id));
+            Assert.Equal(zoned, w.Bodies[id].Mode & zoned);
+        }
+        finally
+        {
+            if (snap != null) NativeMemory.AlignedFree(snap);
+            v.Dispose();
+            w.Dispose();
+        }
+    }
+
+    [Fact]
     public void DirectionalZoneReplacesOrAddsToWorldGravity()
     {
         var w = World.Create(64);

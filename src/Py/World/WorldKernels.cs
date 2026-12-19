@@ -65,7 +65,8 @@ namespace Py
             for (int i = 0; i < n; i++)
             {
                 bodies[i].Filter = bodies[i].BaseFilter;
-                bodies[i].Mode = bodies[i].BaseMode;
+                uint baseMode = bodies[i].BaseMode;
+                bodies[i].Mode = (bodies[i].Mode & ~baseMode & Modes.ZoneGravity) != 0 ? baseMode | Modes.ZoneGravity | Modes.NoGravity : baseMode;
             }
             long prev = long.MinValue, next = long.MaxValue;
             for (int i = 0; i < sn; i++)
