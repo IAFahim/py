@@ -112,6 +112,9 @@ namespace Py.Micro
         public int Prioritise() => StatePacket.Prioritise(Current, in q, in near, Accum, Keys);
 
         [Benchmark]
+        public int PrioritiseAll() => StatePacket.Prioritise(Current, in q, in everything, Accum, Keys);
+
+        [Benchmark]
         public long Header()
         {
             StatePacket.ReadHeader(packet, length, tick, out long t, out long b);
@@ -262,6 +265,16 @@ namespace Py.Micro
 
         [Benchmark]
         public int WriteState() => server.SendTick(server.Tick) ? server.WriteSnapshot(1, packet, capacity) : -1;
+
+        [Benchmark]
+        public int ServerTick()
+        {
+            for (int c = 0; c < 4; c++) server.Receive(c, input, NetBenchSetup.InputPacket(input, server.Tick, c));
+            server.Step();
+            int n = 0;
+            for (int c = 0; c < 4; c++) n += server.WriteSnapshot(c, packet, capacity);
+            return n;
+        }
 
         [Benchmark]
         public int Settings() => VehicleNetSettings.Relevant(1024, NetScene.Dt, 60f, 1200).View.Budget + server.MaxSnapshotPacket;

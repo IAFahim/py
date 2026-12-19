@@ -29,6 +29,25 @@ namespace Py.Micro
             return w;
         }
 
+        public static void Bursts(ref Projectiles p, int guns, int pellets, ulong seed)
+        {
+            ulong s = seed;
+            for (int g = 0; g < guns; g++)
+            {
+                var muzzle = new V3(Data.Next(ref s) * 60f, 1.5f + 2f * (Data.Next(ref s) + 1f), Data.Next(ref s) * 60f);
+                var aim = M.Normalize(new V3(Data.Next(ref s), Data.Next(ref s) * 0.2f, Data.Next(ref s)));
+                for (int k = 0; k < pellets; k++)
+                {
+                    var dir = M.Normalize(aim + new V3(Data.Next(ref s), Data.Next(ref s), Data.Next(ref s)) * 0.08f);
+                    var d = new ProjectileDesc(muzzle, dir * (80f + 10f * Data.Next(ref s)), new Filter(4u, 0xffffffffu), -1, 60);
+                    d.Radius = 0.04f;
+                    d.Mass = 0.005f;
+                    d.User = (ulong)(g * pellets + k);
+                    p.Spawn(d);
+                }
+            }
+        }
+
         public static void Volley(ref Projectiles p, int count, ulong seed)
         {
             ulong s = seed;
@@ -63,6 +82,8 @@ namespace Py.Micro
         Buf<ProjectileHit> hits;
         Buf<ProjectileHit> impacts;
         byte* snap;
+        Projectiles shot;
+        byte* shotSnap;
         ProjectileHit* part;
         V3* origins;
         V3* deltas;
@@ -76,6 +97,10 @@ namespace Py.Micro
             hits = new Buf<ProjectileHit>(N * Projectiles.MaxHitsPerTick);
             snap = Data.Alloc<byte>(p.SnapshotSize);
             p.Capture(snap);
+            shot = Projectiles.Create(N);
+            Battlefield.Bursts(ref shot, N / 25, 25, 5);
+            shotSnap = Data.Alloc<byte>(shot.SnapshotSize);
+            shot.Capture(shotSnap);
             part = Data.Alloc<ProjectileHit>(N * Projectiles.MaxHitsPerTick);
             impacts = new Buf<ProjectileHit>(1024);
             var q = Projectiles.Create(N);
@@ -105,6 +130,8 @@ namespace Py.Micro
         public void Cleanup()
         {
             p.Dispose();
+            shot.Dispose();
+            Data.Free(shotSnap);
             hits.Dispose();
             impacts.Dispose();
             Data.Free(snap);
@@ -122,6 +149,14 @@ namespace Py.Micro
         {
             p.Restore(snap);
             p.Step(w, Dt, ref hits);
+            return hits.Length;
+        }
+
+        [Benchmark]
+        public int RestoreStepBursts()
+        {
+            shot.Restore(shotSnap);
+            shot.Step(w, Dt, ref hits);
             return hits.Length;
         }
 
