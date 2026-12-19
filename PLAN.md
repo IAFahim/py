@@ -140,8 +140,8 @@ Each is a test scene in .NET first:
 - [x] Bond.Bind in bond (`exp/bond-bind`): the binding table that moves sv lanes, tl spans and Gi fields into py's columns or struct fields, tested against slow forms and measured at 4M bodies.
 - [x] Hot columns, first part: external force and torque columns (`World.ForceX/Y/Z`, `TorqueX/Y/Z`, world space, indexed by body id, length padded to 64) read after pushes and cleared each step by `WorldKernels.ApplyForces` (8 bodies per AVX2 instruction with gathers, 4 per Vector128 on ARM, scalar on netstandard; bit-identical to `ApplyForcesScalar`, tested; no FMA in the JIT output). Mass dirty bits (`World.MassDirty`, `SetMassDirty`, `RefreshMasses`) let a binding write `Motion.InvMass` in place and have inertia follow. Measured: 4,096 bodies all with force and torque 8 to 9 ns per body vector, 12 ns scalar; force only about 5 ns; no forces 0.37 ns per body (a SIMD scan of the six columns); `RefreshMasses` with no dirty bits 59 ns at 4,096 and 0.98 µs at 65,536 bodies, 1 % dirty 0.26 µs and 6.4 µs. A whole step is unchanged (1,000 boxes settled 8.0 ms before and after, 10,000 boxes 93 ms and 92 ms).
 - [ ] Hot columns, rest: inverse mass, filter, mode and velocity as SoA columns. The force kernel is bound by reading the 64 B `Body` and 88 B `Motion` per body; columns would let it stream.
-- [ ] Py ports and contact and trigger edge kinds in bond.
-- [ ] `Py.Bond`: py as a bond host bridge, after events and snapshots.
+- [x] Py ports and contact and trigger edge kinds in bond: ports 104 to 110 (`PyImpulse`, `PySetEnable`, `PySetLayer`, `PyJointOpen`, `PyJointClose`, `PySetTimeScale`, `PyTeleport` in bond `src/Bond.Core/HostPorts.cs`) and `ContactEnter`/`ContactLeave`/`TriggerEnter`/`TriggerLeave` edges translated from py's events (`PyEdges`).
+- [x] py as a bond host bridge: `Sv.Bond.PyHostBridge` over `PyBridgeState` in bond `src/Sv.Bond/PyBondBridge.cs` (not a separate `Py.Bond` project): it steps py, translates events into edges, and captures and restores py snapshots for rewind (`PyBridgeTests`).
 
 ## 7. Scale and proof
 
