@@ -12,7 +12,9 @@ What it holds:
 - **Gameplay**: ragdolls with cone-twist joints, water, wind, gravity zones and explosions, projectiles and bullet bodies, destruction, ropes and cloth, dynamic triangle meshes, and a platformer layer (jumps, dash, wall run, ledges, swimming, ropes, gliding, rolling).
 - **Netcode**: snapshots and deltas, quantised body state with relevancy, lag compensation, render interpolation and error smoothing, and a tested client/server prediction loop for cars.
 
-Making a multiplayer game? Start with [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md), a guide with compiled examples.
+New to py? Start with [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md): short recipes for a first scene in Unity, bodies and shapes, joints, queries, characters, items on bones, ropes and chains, and rollback, with every example compiled and tested.
+
+Making a multiplayer game? Then read [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md), a guide with compiled examples.
 
 All warm paths are unmanaged structs and flat buffers with zero managed allocation.
 

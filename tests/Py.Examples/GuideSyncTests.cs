@@ -54,21 +54,23 @@ public class GuideSyncTests
         return found;
     }
 
-    [Fact]
-    public void EveryGuideSnippetIsCopiedFromTheCompiledExamples()
+    [Theory]
+    [InlineData("MULTIPLAYER.md", 15)]
+    [InlineData("GETTING_STARTED.md", 20)]
+    public void EveryGuideSnippetIsCopiedFromTheCompiledExamples(string file, int least)
     {
         string root = Root();
-        string guide = File.ReadAllText(Path.Combine(root, "docs", "MULTIPLAYER.md"));
+        string guide = File.ReadAllText(Path.Combine(root, "docs", file));
         var sources = new List<string>();
-        foreach (var file in Directory.GetFiles(Path.Combine(root, "tests", "Py.Examples"), "*.cs"))
-            sources.Add(Flatten(File.ReadAllLines(file)));
+        foreach (var path in Directory.GetFiles(Path.Combine(root, "tests", "Py.Examples"), "*.cs"))
+            sources.Add(Flatten(File.ReadAllLines(path)));
         var snippets = Snippets(guide);
-        Assert.True(snippets.Count >= 15, $"only {snippets.Count} snippets");
+        Assert.True(snippets.Count >= least, $"only {snippets.Count} snippets in {file}");
         for (int i = 0; i < snippets.Count; i++)
         {
             bool copied = false;
             foreach (var s in sources) copied |= s.Contains(snippets[i], StringComparison.Ordinal);
-            Assert.True(copied, $"snippet {i + 1} is not in tests/Py.Examples:\n{snippets[i]}");
+            Assert.True(copied, $"snippet {i + 1} of {file} is not in tests/Py.Examples:\n{snippets[i]}");
         }
     }
 }
