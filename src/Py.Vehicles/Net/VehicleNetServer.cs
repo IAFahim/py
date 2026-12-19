@@ -20,6 +20,11 @@ namespace Py.Vehicles
         public long SnapshotsSent;
         public long DeltaBytes;
         public long FullBytes;
+        public Buf<QBody> Authority;
+        public Buf<StateSender> Senders;
+        public long StatePackets;
+        public long StateBytes;
+        public long JoinPackets;
 
         public static VehicleNetServer Create(VehicleSim sim, in VehicleNetSettings settings, ReadOnlySpan<int> clientCars)
         {
@@ -52,6 +57,16 @@ namespace Py.Vehicles
             }
 
             s.Shots = new Buf<ShotResult>(clients * 4 + 4);
+            if (s.Settings.Quantised)
+            {
+                int cars = sim.CarCount;
+                s.Authority = new Buf<QBody>(cars > 0 ? cars : 1);
+                s.Authority.Resize(cars);
+                s.Senders = new Buf<StateSender>(clients > 0 ? clients : 1);
+                for (int c = 0; c < clients; c++) s.Senders.Add(StateSender.Create(cars, h));
+                s.Quantise();
+            }
+
             s.Record();
             return s;
         }
@@ -59,6 +74,10 @@ namespace Py.Vehicles
         public readonly long Tick => Sim.World.Tick;
 
         public readonly int ClientCount => ClientCars.Length;
+
+        public readonly bool SendTick(long tick) => Settings.SendInterval <= 1 || tick % Settings.SendInterval == 0;
+
+        int Quantise() => BodyStates.QuantiseWorldBodies(ref Sim.World, new ReadOnlySpan<int>(Sim.BodyIds.Ptr, Sim.CarCount), in Settings.Quant, new Span<QBody>(Authority.Ptr, Authority.Length));
 
         bool Record()
         {
@@ -76,7 +95,11 @@ namespace Py.Vehicles
             var h = (InputPacketHeader*)packet;
             if (h->Magic != InputPacketHeader.Value || h->Count < 0 || h->Count > Settings.History || length != sizeof(InputPacketHeader) + h->Count * sizeof(VehicleInput)) return false;
             long now = Tick;
-            if (h->Ack <= now && h->Ack > Acked.Ptr[client]) Acked.Ptr[client] = h->Ack;
+            if (h->Ack <= now && h->Ack > Acked.Ptr[client])
+            {
+                Acked.Ptr[client] = h->Ack;
+                if (Settings.Quantised) Senders.Ptr[client].Ack(h->Ack);
+            }
             var inputs = (VehicleInput*)(packet + sizeof(InputPacketHeader));
             int h2 = Settings.History;
             for (int i = 0; i < h->Count; i++)
@@ -143,16 +166,31 @@ namespace Py.Vehicles
             }
 
             Sim.Step();
+            if (Settings.Quantised && SendTick(Tick)) Quantise();
             return Record();
         }
 
-        public readonly int MaxSnapshotPacket => sizeof(SnapshotPacketHeader) + SnapshotDelta.MaxEncodedSize(Snapshots.Stride);
+        public readonly int MaxSnapshotPacket
+        {
+            get
+            {
+                int full = sizeof(SnapshotPacketHeader) + SnapshotDelta.MaxEncodedSize(Snapshots.Stride);
+                int state = Settings.Quantised ? StatePacket.MaxPacketBytes(Sim.CarCount, in Settings.Quant) : 0;
+                return full > state ? full : state;
+            }
+        }
 
         public int WriteSnapshot(int client, byte* dst, int capacity)
         {
             long t = Tick;
             byte* current = Snapshots.Get(t, out int length);
             if (current == null || (uint)client >= (uint)ClientCars.Length) return -1;
+            if (Settings.Quantised)
+            {
+                if (!SendTick(t)) return -1;
+                if (Acked.Ptr[client] != long.MinValue) return WriteState(client, t, length, dst, capacity);
+            }
+
             if (capacity < sizeof(SnapshotPacketHeader) + SnapshotDelta.MaxEncodedSize(length)) return -1;
             long b = Acked.Ptr[client];
             int baseLength = 0;
@@ -174,7 +212,27 @@ namespace Py.Vehicles
             SnapshotsSent++;
             DeltaBytes += sizeof(SnapshotPacketHeader) + n;
             FullBytes += length;
+            if (Settings.Quantised)
+            {
+                Senders.Ptr[client].Put(t, new ReadOnlySpan<QBody>(Authority.Ptr, Authority.Length));
+                JoinPackets++;
+            }
+
             return sizeof(SnapshotPacketHeader) + n;
+        }
+
+        int WriteState(int client, long t, int length, byte* dst, int capacity)
+        {
+            StateView view = Settings.View;
+            view.Self = ClientCars.Ptr[client];
+            int n = Senders.Ptr[client].Write(new ReadOnlySpan<QBody>(Authority.Ptr, Authority.Length), t, in Settings.Quant, in view, dst, capacity);
+            if (n < 0) return -1;
+            SnapshotsSent++;
+            StatePackets++;
+            StateBytes += n;
+            DeltaBytes += n;
+            FullBytes += length;
+            return n;
         }
 
         public void Dispose()
@@ -190,6 +248,9 @@ namespace Py.Vehicles
             NewestInput.Dispose();
             LastUsed.Dispose();
             Shots.Dispose();
+            Authority.Dispose();
+            for (int c = 0; c < Senders.Length; c++) Senders.Ptr[c].Dispose();
+            Senders.Dispose();
         }
     }
 }
