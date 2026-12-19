@@ -162,6 +162,7 @@ namespace Py.Vehicles.Bench
             Report(filter, "M.AxisAngle", "call", new AxisOp { S = two });
             Report(filter, "Q * V3", "call", new RotateOp { S = two });
             RunApi(filter, two);
+            RunRace(filter);
             Console.WriteLine($"sink {sink} {hashSink}");
             return 0;
         }

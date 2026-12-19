@@ -24,6 +24,15 @@ namespace Py
     }
 
     [Serializable]
+    public struct ClothBend
+    {
+        public int A;
+        public int B;
+        public int C;
+        public float Rest;
+        public float Compliance;
+    }
+
     public struct ClothPin
     {
         public int Particle;
@@ -108,6 +117,7 @@ namespace Py
         public float* Radius;
         public ClothLink* Links;
         public ClothLink* Tethers;
+        public ClothBend* Bends;
         public ClothTarget* Targets;
         public ClothBody* Bodies;
         public ClothWeld* Welds;
@@ -116,6 +126,7 @@ namespace Py
         public int Length;
         public int LinkCount;
         public int TetherCount;
+        public int BendCount;
         public int TargetCount;
         public int BodyCount;
         public int WeldCount;
@@ -184,6 +195,7 @@ namespace Py
         public Buf<ClothLink> Links;
         public Buf<ClothLink> Tethers;
         public Buf<ClothPin> Pins;
+        public Buf<ClothBend> Bends;
         public Buf<Push> Pushes;
         public float Damping;
         public float Drag;
@@ -214,6 +226,7 @@ namespace Py
             c.Links = new Buf<ClothLink>(links < 16 ? 16 : links);
             c.Tethers = new Buf<ClothLink>(16);
             c.Pins = new Buf<ClothPin>(16);
+            c.Bends = new Buf<ClothBend>(16);
             c.Pushes = new Buf<Push>(16);
             c.targets = new Buf<ClothTarget>(16);
             c.bodies = new Buf<ClothBody>(16);
@@ -305,6 +318,7 @@ namespace Py
             Links.Clear();
             Tethers.Clear();
             Pins.Clear();
+            Bends.Clear();
             Pushes.Clear();
             colored = -1;
         }
@@ -320,6 +334,23 @@ namespace Py
             for (int parity = 0; parity < 2; parity++)
                 for (int k = parity; k < segments; k += 2) AddLink(r.First + k, r.First + k + 1, compliance);
             return r;
+        }
+
+        public int AddBend(int a, int b, int c, float compliance)
+        {
+            var m = (Position(a) + Position(c)) * 0.5f;
+            return Bends.Add(new ClothBend { A = a, B = b, C = c, Rest = M.Distance(Position(b), m), Compliance = compliance });
+        }
+
+        public int Bend(in ClothRange range, float compliance)
+        {
+            int columns = range.Columns > 0 ? range.Columns : range.Count;
+            int rows = columns > 0 ? range.Count / columns : 0;
+            int first = Bends.Length;
+            for (int parity = 0; parity < 3; parity++)
+                for (int j = 0; j < rows; j++)
+                    for (int i = parity; i + 2 < columns; i += 3) AddBend(range.At(i, j), range.At(i + 1, j), range.At(i + 2, j), compliance);
+            return Bends.Length - first;
         }
 
         public ClothRange Sheet(V3 origin, V3 axisU, V3 axisV, float width, float height, int nx, int ny, float mass, float stretchCompliance, float bendCompliance, float radius = 0.05f)
@@ -391,6 +422,7 @@ namespace Py
                 Radius = Radius.Ptr,
                 Links = Links.Ptr,
                 Tethers = Tethers.Ptr,
+                Bends = Bends.Ptr,
                 Targets = targets.Ptr,
                 Bodies = bodies.Ptr,
                 Welds = welds.Ptr,
@@ -399,6 +431,7 @@ namespace Py
                 Length = n,
                 LinkCount = Links.Length,
                 TetherCount = Tethers.Length,
+                BendCount = Bends.Length,
                 TargetCount = targets.Length,
                 BodyCount = bodies.Length,
                 WeldCount = welds.Length,
@@ -584,7 +617,11 @@ namespace Py
             Segment(l, ref k, Links.Ptr, (long)h->Links * sizeof(ClothLink));
             Segment(l, ref k, Tethers.Ptr, (long)h->Tethers * sizeof(ClothLink));
             Segment(l, ref k, Pins.Ptr, (long)h->Pins * sizeof(ClothPin));
-            if (h->Magic == FlagsMagic) Segment(l, ref k, e, sizeof(Extra));
+            if (h->Magic == FlagsMagic)
+            {
+                Segment(l, ref k, e, sizeof(Extra));
+                Segment(l, ref k, Bends.Ptr, (long)e->Reserved * sizeof(ClothBend));
+            }
             for (; k < World.SnapshotLayout.Segments; k++)
             {
                 l->Ptr[k] = 0;
@@ -595,7 +632,7 @@ namespace Py
 
         readonly Header Head() => new Header
         {
-            Magic = Flags != 0 ? FlagsMagic : SnapshotMagic,
+            Magic = Flags != 0 || Bends.Length > 0 ? FlagsMagic : SnapshotMagic,
             Length = length,
             Links = Links.Length,
             Tethers = Tethers.Length,
@@ -607,13 +644,13 @@ namespace Py
             Filter = Filter
         };
 
-        public readonly int SnapshotSize => (int)(Pad(sizeof(Header)) + 11 * Pad(length * 4L) + Pad((long)Links.Length * sizeof(ClothLink)) + Pad((long)Tethers.Length * sizeof(ClothLink)) + Pad((long)Pins.Length * sizeof(ClothPin)) + (Flags != 0 ? Pad(sizeof(Extra)) : 0));
+        public readonly int SnapshotSize => (int)(Pad(sizeof(Header)) + 11 * Pad(length * 4L) + Pad((long)Links.Length * sizeof(ClothLink)) + Pad((long)Tethers.Length * sizeof(ClothLink)) + Pad((long)Pins.Length * sizeof(ClothPin)) + (Flags != 0 || Bends.Length > 0 ? Pad(sizeof(Extra)) + Pad((long)Bends.Length * sizeof(ClothBend)) : 0));
 
         [SkipLocalsInit]
         public readonly void Capture(byte* dst)
         {
             var h = Head();
-            var e = new Extra { Flags = Flags };
+            var e = new Extra { Flags = Flags, Reserved = Bends.Length };
             World.SnapshotLayout l;
             Layout(&l, &h, &e);
             World.CaptureRange(&l, dst, 0, l.Total);
@@ -623,7 +660,7 @@ namespace Py
         public readonly ulong Digest()
         {
             var h = Head();
-            var e = new Extra { Flags = Flags };
+            var e = new Extra { Flags = Flags, Reserved = Bends.Length };
             World.SnapshotLayout l;
             Layout(&l, &h, &e);
             ulong* acc = stackalloc ulong[PyHash.Lanes];
@@ -643,6 +680,13 @@ namespace Py
             var e = default(Extra);
             World.SnapshotLayout l;
             Layout(&l, &h, &e);
+            if (h.Magic == FlagsMagic)
+            {
+                e = *(Extra*)(src + l.Offset[15]);
+                Bends.Resize(e.Reserved);
+                Layout(&l, &h, &e);
+            }
+            else Bends.Clear();
             World.RestoreRange(&l, src, 0, l.Total);
             Flags = e.Flags;
             colored = -1;
@@ -670,6 +714,7 @@ namespace Py
             Links.Dispose();
             Tethers.Dispose();
             Pins.Dispose();
+            Bends.Dispose();
             Pushes.Dispose();
             w.Dispose();
             targets.Dispose();
@@ -879,6 +924,7 @@ namespace Py
         {
             float ih2 = j.InvH2;
             Links(j, j.PosX, j.PosY, j.PosZ, j.W, j.Tethers, j.TetherCount, ih2, true);
+            if (j.BendCount > 0) Bends(j, j.Bends, j.BendCount, ih2);
             for (int k = 0; k < j.TargetCount; k++)
             {
                 ref var t = ref j.Targets[k];
@@ -936,6 +982,26 @@ namespace Py
                 px[b] -= dx * sb;
                 py[b] -= dy * sb;
                 pz[b] -= dz * sb;
+            }
+        }
+
+        public static void Bends(in ClothJob j, ClothBend* bends, int count, float ih2)
+        {
+            for (int k = 0; k < count; k++)
+            {
+                ref var bd = ref bends[k];
+                var e = Pos(j, bd.B) - (Pos(j, bd.A) + Pos(j, bd.C)) * 0.5f;
+                float d2 = M.LengthSq(e);
+                if (!(d2 > 1e-18f)) continue;
+                float len = MathF.Sqrt(d2);
+                float c = len - bd.Rest;
+                var n = e * (1f / len);
+                float den = Inv(j, bd.B, n) + 0.25f * (Inv(j, bd.A, n) + Inv(j, bd.C, n)) + bd.Compliance * ih2;
+                if (!(den > 0f)) continue;
+                var p = n * (-c / den);
+                Apply(j, bd.B, p);
+                Apply(j, bd.A, p * -0.5f);
+                Apply(j, bd.C, p * -0.5f);
             }
         }
 

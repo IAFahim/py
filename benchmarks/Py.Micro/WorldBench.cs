@@ -392,8 +392,11 @@ namespace Py.Micro
     {
         const int Rigs = 256;
 
-        [Params(JointType.BallSocket, JointType.Hinge, JointType.Fixed, JointType.Prismatic)]
+        [Params(JointType.BallSocket, JointType.Hinge, JointType.Fixed, JointType.Prismatic, JointType.Dof)]
         public JointType Type;
+
+        [Params(false, true)]
+        public bool Servo;
 
         World w;
 
@@ -419,8 +422,10 @@ namespace Py.Micro
                     JointType.Hinge => Joint.Hinge(a, fa, b, fb, -0.5f, 0.5f),
                     JointType.Fixed => Joint.Fixed(a, fa, b, fb),
                     JointType.Prismatic => Joint.Prismatic(a, fa, b, fb, -0.2f, 0.2f),
+                    JointType.Dof => Joint.Dof(a, fa, b, fb, (byte)(JointLocks.Linear | JointLocks.AngularX | JointLocks.AngularZ)),
                     _ => Joint.Ball(a, fa.pos, b, fb.pos)
                 };
+                if (Servo && Type == JointType.Hinge) j = Joint.Servo(a, fa, b, fb, 0.3f, 50f, 5f, 20f);
                 j.EnableMotor = 1;
                 j.MotorSpeed = 0.5f;
                 j.MaxMotorTorque = 5f;
