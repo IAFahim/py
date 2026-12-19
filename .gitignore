@@ -5,3 +5,5 @@ obj/
 .idea/
 BenchmarkDotNet.Artifacts/
 TestResults/
+*.gen.csproj
+*.gen.props
