@@ -25,6 +25,17 @@ namespace Py.Vehicles
         public long StatePackets;
         public long StateBytes;
         public long JoinPackets;
+        public Buf<NetEntity> Entities;
+        public Buf<int> Extras;
+        public Buf<EntitySender> EntitySenders;
+        public Buf<NetEcho> Echoes;
+        public Buf<int> InputDepth;
+        public long EntityPackets;
+        public long EntityBytes;
+        public long JoinBytes;
+        public long InputBytes;
+        public long Spawns;
+        public long Despawns;
 
         public static VehicleNetServer Create(VehicleSim sim, in VehicleNetSettings settings, ReadOnlySpan<int> clientCars)
         {
@@ -32,6 +43,7 @@ namespace Py.Vehicles
             s.Sim = sim;
             s.Settings = settings;
             s.Settings.History = settings.History < 2 ? 2 : settings.History;
+            if (s.Settings.Lifecycle) s.Settings.Quantised = true;
             int h = s.Settings.History;
             int clients = clientCars.Length;
             s.Snapshots = TickRing.Create(h, settings.MaxStateBytes);
@@ -64,7 +76,26 @@ namespace Py.Vehicles
                 s.Authority.Resize(cars);
                 s.Senders = new Buf<StateSender>(clients > 0 ? clients : 1);
                 for (int c = 0; c < clients; c++) s.Senders.Add(StateSender.Create(cars, h));
+                if (s.Settings.Lifecycle)
+                {
+                    int k = s.Settings.ExtraCount;
+                    s.Entities = new Buf<NetEntity>(cars > 0 ? cars : 1);
+                    for (int v = 0; v < cars; v++) s.Entities.Add(new NetEntity { User = (uint)v, Generation = sim.IsActive(v) ? 1 : 0 });
+                    s.Extras = new Buf<int>(cars * k > 0 ? cars * k : 1);
+                    s.Extras.Resize(cars * k);
+                    s.EntitySenders = new Buf<EntitySender>(clients > 0 ? clients : 1);
+                    for (int c = 0; c < clients; c++) s.EntitySenders.Add(EntitySender.Create(cars, h, k));
+                }
+
                 s.Quantise();
+            }
+
+            s.Echoes = new Buf<NetEcho>(clients > 0 ? clients : 1);
+            s.InputDepth = new Buf<int>(clients > 0 ? clients : 1);
+            for (int c = 0; c < clients; c++)
+            {
+                s.Echoes.Add(NetEcho.Create());
+                s.InputDepth.Add(0);
             }
 
             s.Record();
@@ -77,11 +108,43 @@ namespace Py.Vehicles
 
         public readonly bool SendTick(long tick) => Settings.SendInterval <= 1 || tick % Settings.SendInterval == 0;
 
-        int Quantise() => BodyStates.QuantiseWorldBodies(ref Sim.World, new ReadOnlySpan<int>(Sim.BodyIds.Ptr, Sim.CarCount), in Settings.Quant, new Span<QBody>(Authority.Ptr, Authority.Length));
+        int Quantise()
+        {
+            int n = BodyStates.QuantiseWorldBodies(ref Sim.World, new ReadOnlySpan<int>(Sim.BodyIds.Ptr, Sim.CarCount), in Settings.Quant, new Span<QBody>(Authority.Ptr, Authority.Length));
+            if (Settings.ExtraCount > 0) VehicleNetState.Quantise(ref Sim, new Span<int>(Extras.Ptr, Extras.Length), true);
+            return n;
+        }
+
+        public bool SpawnCar(int car, in Pose pose, V3 linear, uint user)
+        {
+            if (!Sim.Spawn(car, in pose, linear, default)) return false;
+            Spawns++;
+            if (Settings.Lifecycle)
+            {
+                ref NetEntity e = ref Entities.Ptr[car];
+                e.Generation++;
+                e.User = user;
+            }
+
+            return true;
+        }
+
+        public bool DespawnCar(int car)
+        {
+            if (!Sim.Despawn(car)) return false;
+            Despawns++;
+            return true;
+        }
 
         bool Record()
         {
             long t = Sim.World.Tick;
+            if (Settings.Lifecycle)
+            {
+                Lag.Record(in Sim.World);
+                return true;
+            }
+
             int n = Sim.Capture(Snapshots.Begin(t), Snapshots.Stride);
             if (n < 0) return false;
             Snapshots.Commit(t, n);
@@ -91,6 +154,7 @@ namespace Py.Vehicles
 
         public bool Receive(int client, byte* packet, int length)
         {
+            if (Settings.CompactInputs && (uint)client < (uint)ClientCars.Length && length > 0 && packet[0] == VehicleInputs.Tag) return ReceiveCompact(client, packet, length);
             if ((uint)client >= (uint)ClientCars.Length || length < sizeof(InputPacketHeader)) return false;
             var h = (InputPacketHeader*)packet;
             if (h->Magic != InputPacketHeader.Value || h->Count < 0 || h->Count > Settings.History || length != sizeof(InputPacketHeader) + h->Count * sizeof(VehicleInput)) return false;
@@ -117,6 +181,40 @@ namespace Py.Vehicles
             }
 
             if (h->HasShot != 0) Shoot(client, in h->Shot);
+            return true;
+        }
+
+        bool ReceiveCompact(int client, byte* packet, int length)
+        {
+            VehicleInput* inputs = stackalloc VehicleInput[VehicleInputs.MaxCount];
+            long now = Tick;
+            if (VehicleInputs.Read(packet, length, now, out VehicleInputHeader h, new Span<VehicleInput>(inputs, VehicleInputs.MaxCount), out ShotCommand shot) < 0) return false;
+            InputBytes += length;
+            if (h.Ack != long.MinValue && h.Ack <= now && h.Ack > Acked.Ptr[client])
+            {
+                Acked.Ptr[client] = h.Ack;
+                if (Settings.Lifecycle) EntitySenders.Ptr[client].Ack(h.Ack);
+                else if (Settings.Quantised) Senders.Ptr[client].Ack(h.Ack);
+            }
+
+            Echoes.Ptr[client].OnInput(h.Stamp, now + 1);
+            int h2 = Settings.History;
+            long first = h.Last - h.Count + 1;
+            for (int i = 0; i < h.Count; i++)
+            {
+                long tick = first + i;
+                if (tick <= now - h2 || tick > now + h2) continue;
+                int row = client * h2 + Row(tick, h2);
+                InputRing.Ptr[row] = inputs[i];
+                InputTicks.Ptr[row] = tick;
+                if (tick > NewestTick.Ptr[client])
+                {
+                    NewestTick.Ptr[client] = tick;
+                    NewestInput.Ptr[client] = inputs[i];
+                }
+            }
+
+            if (h.HasShot != 0) Shoot(client, in shot);
             return true;
         }
 
@@ -160,6 +258,14 @@ namespace Py.Vehicles
             long t = Tick;
             for (int c = 0; c < ClientCars.Length; c++)
             {
+                if (Settings.Lifecycle && !Sim.IsActive(ClientCars.Ptr[c])) continue;
+                if (Settings.CompactInputs)
+                {
+                    long newest = NewestTick.Ptr[c];
+                    Echoes.Ptr[c].OnConsume(newest, t);
+                    InputDepth.Ptr[c] = newest == long.MinValue ? int.MinValue : (int)(newest - t);
+                }
+
                 VehicleInput input = InputFor(c, t);
                 LastUsed.Ptr[c] = input;
                 Sim.Inputs.Ptr[ClientCars.Ptr[c]] = input;
@@ -176,6 +282,8 @@ namespace Py.Vehicles
             {
                 int full = sizeof(SnapshotPacketHeader) + SnapshotDelta.MaxEncodedSize(Snapshots.Stride);
                 int state = Settings.Quantised ? StatePacket.MaxPacketBytes(Sim.CarCount, in Settings.Quant) : 0;
+                int entity = Settings.Lifecycle ? StatePacket.MaxEntityPacketBytes(Sim.CarCount, in Settings.Quant, Settings.ExtraCount) : 0;
+                if (entity > state) state = entity;
                 return full > state ? full : state;
             }
         }
@@ -183,6 +291,7 @@ namespace Py.Vehicles
         public int WriteSnapshot(int client, byte* dst, int capacity)
         {
             long t = Tick;
+            if (Settings.Lifecycle) return (uint)client < (uint)ClientCars.Length && SendTick(t) ? WriteEntity(client, t, dst, capacity) : -1;
             byte* current = Snapshots.Get(t, out int length);
             if (current == null || (uint)client >= (uint)ClientCars.Length) return -1;
             if (Settings.Quantised)
@@ -221,6 +330,30 @@ namespace Py.Vehicles
             return sizeof(SnapshotPacketHeader) + n;
         }
 
+        int WriteEntity(int client, long t, byte* dst, int capacity)
+        {
+            StateView view = Settings.View;
+            view.Self = ClientCars.Ptr[client];
+            NetSync sync = Settings.CompactInputs ? Echoes.Ptr[client].Report(t) : default;
+            ref EntitySender sender = ref EntitySenders.Ptr[client];
+            bool join = sender.Acked == long.MinValue || !sender.Has(sender.Acked) || t - sender.Acked >= sender.History;
+            int k = Settings.ExtraCount;
+            int n = sender.Write(new ReadOnlySpan<QBody>(Authority.Ptr, Authority.Length), new ReadOnlySpan<NetEntity>(Entities.Ptr, Entities.Length), new ReadOnlySpan<int>(Extras.Ptr, Sim.CarCount * k), t, in Settings.Quant, in view, in sync, dst, capacity);
+            if (n < 0) return -1;
+            SnapshotsSent++;
+            EntityPackets++;
+            EntityBytes += n;
+            DeltaBytes += n;
+            FullBytes += Sim.StateSize;
+            if (join)
+            {
+                JoinPackets++;
+                JoinBytes += n;
+            }
+
+            return n;
+        }
+
         int WriteState(int client, long t, int length, byte* dst, int capacity)
         {
             StateView view = Settings.View;
@@ -251,6 +384,12 @@ namespace Py.Vehicles
             Authority.Dispose();
             for (int c = 0; c < Senders.Length; c++) Senders.Ptr[c].Dispose();
             Senders.Dispose();
+            Entities.Dispose();
+            Extras.Dispose();
+            for (int c = 0; c < EntitySenders.Length; c++) EntitySenders.Ptr[c].Dispose();
+            EntitySenders.Dispose();
+            Echoes.Dispose();
+            InputDepth.Dispose();
         }
     }
 }
