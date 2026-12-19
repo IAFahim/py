@@ -1,6 +1,6 @@
 # py
 
-Engine-free, deterministic physics for games, in plain C#. It runs and tests in .NET without opening Unity, and a thin Unity adapter plugs it into Unity Physics and ECS later.
+Engine-free, deterministic physics for games, in plain C#. It runs and tests in .NET without opening Unity, and a thin Unity package (`unity/com.iafahim.py`) plugs it into Unity, Entities and Unity Physics today: see [docs/UNITY.md](docs/UNITY.md).
 
 What it holds:
 

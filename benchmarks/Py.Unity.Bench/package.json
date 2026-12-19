@@ -1,0 +1,10 @@
+{
+    "name": "com.iafahim.py.bench",
+    "version": "0.1.0",
+    "displayName": "py against Unity Physics",
+    "description": "Head-to-head step and query timings of py and Unity Physics in one player.",
+    "unity": "6000.0",
+    "author": {
+        "name": "IAFahim"
+    }
+}
