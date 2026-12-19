@@ -66,19 +66,24 @@ namespace Py.Unity.Bench
             foreach (int threads in threadCounts)
             {
                 JobsUtility.JobWorkerCount = threads - 1;
+                int pyWorkers = threads == defaultWorkers + 1 ? 0 : threads;
                 foreach (var scene in scenes)
                 {
                     if (onlyScene != null && !scene.Name.Contains(onlyScene)) continue;
                     for (int round = 0; round < rounds; round++)
                     {
                         bool pyFirst = (round & 1) == 0;
-                        if (pyFirst) report.Add(StepRun(new PyRun(scene, threads, false), scene, threads, round));
+                        if (pyFirst) report.Add(StepRun(new PyRun(scene, pyWorkers, false), scene, threads, round));
                         report.Add(StepRun(new UnityPhysicsRun(scene, threads > 1), scene, threads, round));
-                        if (!pyFirst) report.Add(StepRun(new PyRun(scene, threads, false), scene, threads, round));
-                        if (scene.PySleepRow) report.Add(StepRun(new PyRun(scene, threads, true), scene, threads, round));
+                        if (!pyFirst) report.Add(StepRun(new PyRun(scene, pyWorkers, false), scene, threads, round));
+                        if (scene.PySleepRow)
+                        {
+                            report.Add(StepRun(new PyRun(scene, pyWorkers, true), scene, threads, round));
+                            report.Add(StepRun(new UnityPhysicsRun(scene, threads > 1, true), scene, threads, round));
+                        }
                     }
                 }
-                if (onlyScene == null || "rays".Contains(onlyScene)) RayRuns(report, threads, rounds);
+                if (onlyScene == null || "rays".Contains(onlyScene)) RayRuns(report, threads, pyWorkers, rounds);
             }
             JobsUtility.JobWorkerCount = defaultWorkers;
         }
@@ -168,7 +173,7 @@ namespace Py.Unity.Bench
             return worst;
         }
 
-        static void RayRuns(List<string> report, int threads, int rounds)
+        static void RayRuns(List<string> report, int threads, int pyWorkers, int rounds)
         {
             const int rayCount = 100000;
             var scene = BenchScenes.RayField(100);
@@ -184,7 +189,7 @@ namespace Py.Unity.Bench
             }
             var pyHits = new NativeArray<RayResult>(rayCount, Allocator.Persistent);
             var unityHits = new NativeArray<RayResult>(rayCount, Allocator.Persistent);
-            using (var py = new PyRun(scene, threads, false))
+            using (var py = new PyRun(scene, pyWorkers, false))
             using (var unity = new UnityPhysicsRun(scene, threads > 1))
             {
                 py.Step();

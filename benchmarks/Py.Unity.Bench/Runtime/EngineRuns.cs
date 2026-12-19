@@ -78,7 +78,7 @@ namespace Py.Unity.Bench
         public PyRun(SceneSpec scene, int workers, bool sleeping)
         {
             this.scene = scene;
-            Engine = sleeping ? "py, sleeping on" : "py";
+            Engine = sleeping ? "py sleeping on" : "py";
             ecs = new EcsWorld("py bench");
             var entities = ecs.EntityManager;
             py = PyWorld.Create(scene.Bodies.Length + 64, workers);
@@ -175,10 +175,11 @@ namespace Py.Unity.Bench
         readonly EntityQuery physicsWorldQuery;
         double elapsed;
 
-        public string Engine => "Unity Physics";
+        public string Engine { get; }
 
-        public UnityPhysicsRun(SceneSpec scene, bool multiThreaded)
+        public UnityPhysicsRun(SceneSpec scene, bool multiThreaded, bool stabilized = false)
         {
+            Engine = stabilized ? "Unity Physics stabilized" : "Unity Physics";
             this.scene = scene;
             ecs = new EcsWorld("Unity Physics bench");
             var physicsSystems = new List<Type>();
@@ -190,6 +191,7 @@ namespace Py.Unity.Bench
             var step = PhysicsStep.Default;
             step.Gravity = scene.Gravity.ToUnity();
             step.MultiThreaded = (byte)(multiThreaded ? 1 : 0);
+            step.SolverStabilizationHeuristicSettings.EnableSolverStabilization = stabilized;
             entities.AddComponentData(entities.CreateEntity(), step);
             var colliderByShape = new Dictionary<(ShapeKind, V3, float), BlobAssetReference<UCollider>>();
             bodyEntities = new Entity[scene.Bodies.Length];
