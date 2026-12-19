@@ -17,6 +17,9 @@ public static unsafe class PlatformerBench
     static VolumeSet volumes;
     static Buf<JumpPad> pads;
     static Buf<V3> anchors;
+    static Buf<RopeAnchor> bodyAnchors;
+    static int mover;
+    static int crate;
     static PlatformerEnv Env;
     static PlatformerRules Rules;
     static PyCharacterWorld CEnv;
@@ -79,6 +82,11 @@ public static unsafe class PlatformerBench
         anchors = new Buf<V3>(64);
         for (int k = 0; k < 64; k++) anchors.Add(new V3((k % 8 - 4) * span / 8f, 8f, (k / 8 - 4) * span / 8f));
         Env = PlatformerEnv.From(volumes, pads, anchors);
+        int box = W->Shapes.AddBox(default, new V3(1f, 1f, 1f), Q.Identity);
+        mover = W->AddKinematic(box, new Pose(Q.Identity, new V3(0f, -60f, 0f)), Filter.Default);
+        crate = W->AddDynamic(box, new Pose(Q.Identity, new V3(5f, -60f, 0f)), 3f, Filter.Default);
+        bodyAnchors = new Buf<RopeAnchor>(4);
+        bodyAnchors.Add(new RopeAnchor { Body = mover, Point = new V3(0f, -1f, 0f) });
         int capsule = W->Shapes.AddCapsule(new V3(0f, 0.5f, 0f), new V3(0f, 1.5f, 0f), 0.5f);
         crouch = W->Shapes.AddCapsule(new V3(0f, 0.5f, 0f), new V3(0f, 0.7f, 0f), 0.5f);
         P->Params.ClimbTag = 1;
@@ -108,6 +116,7 @@ public static unsafe class PlatformerBench
         snapshot.Dispose();
         pads.Dispose();
         anchors.Dispose();
+        bodyAnchors.Dispose();
         volumes.Dispose();
         P->Dispose();
         for (int i = 0; i < 4; i++) Ctx[i].Dispose();
@@ -181,6 +190,11 @@ public static unsafe class PlatformerBench
     struct ApplyShapesKernel : IOp { public float Run(int i) { Platformer.ApplyShapes(W->Bodies.Ptr, Sys->Bodies.Ptr, P->States.Ptr, P->Params.StandShape, P->Params.CrouchShape, 0, count); return W->Bodies.Ptr[Sys->Bodies.Ptr[i]].Shape; } }
     struct DigestKernel : IOp { public float Run(int i) => Platformer.Digest(P->States.Ptr, 0, count) & 0xff; }
     struct EnvFrom : IOp { public float Run(int i) => PlatformerEnv.From(volumes, pads, anchors).AnchorCount; }
+    struct EnvFromBodies : IOp { public float Run(int i) => PlatformerEnv.From(volumes, pads, anchors, bodyAnchors).BodyAnchorCount; }
+    struct DetectLedge : IOp { public float Run(int i) { var s = Begin(i); bool f = Platformer.DetectLedge(ref Rules, ref CEnv, ref s, s.Position, s.Rotation * V3.Forward, V3.Up, Rules.Params, out var top, out _, out _); End(ref s); return f ? top.y : 0f; } }
+    struct SetAnchor : IOp { public float Run(int i) { ref var st = ref P->States.Ptr[i]; var keep = st; Platformer.SetAnchor(ref CEnv, ref st, Points[i], V3.Back, (i & 1) == 0 ? mover : Ground[i].Body); float x = st.LocalAnchor.x; st = keep; return x; } }
+    struct FollowAnchor : IOp { public float Run(int i) { ref var st = ref P->States.Ptr[i]; var keep = st; Platformer.SetAnchor(ref CEnv, ref st, Points[i], V3.Back, mover); st.Mode = PlatformerMode.LedgeHang; Platformer.FollowAnchor(ref CEnv, ref st, Dt, out var v); float x = st.Anchor.x + v.x; st = keep; return x; } }
+    struct RopeReaction : IOp { public float Run(int i) { var s = Begin(i); float share = Platformer.RopeReaction(ref CEnv, ref s, crate, new V3(5f, -60.5f, 0f), V3.Down, 1f + (i & 7)); End(ref s); return share; } }
     struct StateAt : IOp { public float Run(int i) => PlatformerState.At(Points[i]).Up.x; }
     struct RulesGroundingUp : IOp { public float Run(int i) { var s = Begin(i); Rules.UpdateGroundingUp(ref s); float y = s.State->GroundingUp.y; End(ref s); return y; } }
     struct RulesCanCollide : IOp { public float Run(int i) { var s = Begin(i); bool c = Rules.CanCollideWithHit(ref s, Ground[i]); End(ref s); return c ? 1f : 0f; } }
@@ -268,7 +282,7 @@ public static unsafe class PlatformerBench
         Build(n);
         for (int i = 0; i < 120; i++) Step();
         var modes = new System.Text.StringBuilder();
-        for (int m = 0; m <= (int)PlatformerMode.Rope; m++) modes.Append($"{(PlatformerMode)m} {ModeCount((PlatformerMode)m)}, ");
+        for (int m = 0; m <= (int)PlatformerMode.Roll; m++) modes.Append($"{(PlatformerMode)m} {ModeCount((PlatformerMode)m)}, ");
         Console.WriteLine($"  modes after 120 ticks: {modes}");
         long alloc0 = GC.GetAllocatedBytesForCurrentThread();
         double one = TimeTicks(1, frames);
@@ -298,6 +312,11 @@ public static unsafe class PlatformerBench
         total += Methods.Measure<ApplyShapesKernel>($"Platformer.ApplyShapes ({n} chars)", 16, 4);
         total += Methods.Measure<DigestKernel>($"Platformer.Digest ({n} states)", 16, 4);
         total += Methods.Measure<EnvFrom>("PlatformerEnv.From");
+        total += Methods.Measure<EnvFromBodies>("PlatformerEnv.From (body anchors)");
+        total += Methods.Measure<DetectLedge>("Platformer.DetectLedge");
+        total += Methods.Measure<SetAnchor>("Platformer.SetAnchor");
+        total += Methods.Measure<FollowAnchor>("Platformer.SetAnchor+FollowAnchor");
+        total += Methods.Measure<RopeReaction>("Platformer.RopeReaction");
         total += Methods.Measure<StateAt>("PlatformerState.At");
         total += Methods.Measure<RulesGroundingUp>("PlatformerRules.UpdateGroundingUp");
         total += Methods.Measure<RulesCanCollide>("PlatformerRules.CanCollideWithHit");

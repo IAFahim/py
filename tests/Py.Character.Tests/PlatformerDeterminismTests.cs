@@ -119,7 +119,7 @@ public unsafe sealed class PlatformerCourse : IDisposable
 
     static ulong Mix(ulong h, float f) => (h ^ *(uint*)&f) * 1099511628211UL;
 
-    public int[] ModesSeen = new int[11];
+    public int[] ModesSeen = new int[13];
 
     public void CountModes()
     {
