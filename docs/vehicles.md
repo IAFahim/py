@@ -117,6 +117,27 @@ Proof (`tests/Py.Tests/BandwidthTests.cs`, `tests/Py.Vehicles.Tests/BandwidthLoo
 | 16 | 7,360 | 2,504 | 263 (9.5x) | 130 (19x) | 89 (28x) |
 | 64 | 26,560 | 9,823 | 1,049 (9.4x) | 132 (74x) | 89 (111x) |
 
+### Lifecycle, clock sync, compact inputs and remote car state
+
+`VehicleNetSettings.Production(maxStateBytes, dt, radius, budget)` turns on three more options on top of `Relevant` (each can be set alone; the defaults keep every older mode byte for byte):
+
+- `Lifecycle`: the server sends entity packets (`StatePacket.EncodeEntities`, tag `0xB8`) instead of whole-world joins and body packets. Each car slot has a `NetEntity` (prefab, user data, generation). A packet holds a sync block, a despawn list (slots the acked baseline knew that are now removed, respawned with a new generation, or beyond `StateView.Exit`, 1.25 x `Radius` by default), then records in priority order: a spawn record (prefab, generation, 32-bit user data, absolute quantised state, absolute extras) for a slot the baseline did not know, or the usual delta record. Spawns and despawns are reliable because every packet is coded against the newest acked baseline: an event stays in each packet until the client acks one that carried it. A new client gets baseline-less entity packets (only the relevant cars) instead of whole-world snapshots, starts from its own copy of the level at the packet's tick and predicts on. The client creates and removes its proxy cars to match the newest table (`VehicleSim.Spawn`/`Despawn`, which revive the car's body at its own id with `World.Revive`), also when it restores an older predicted capture. The server adds and removes cars with `VehicleNetServer.SpawnCar(car, pose, velocity, user)` and `DespawnCar(car)`; a removed car's body leaves the world, so it costs nothing in the step.
+- `CompactInputs`: input packets (`VehicleInputs.Write`/`Read`, tag `0xB9`) carry the last `Redundancy` inputs (default 8, up to 32) quantised to 1/1024 and coded against each other (one bit for a repeat), the client's frame stamp, the ack and an optional shot. The client quantises its own input before predicting with it, so the server replays exactly what the client simulated; the server fills lost packets from the copies in later ones.
+- `RemoteState`: 30 extra integers per car ride with each body record, delta-coded against the baseline (`VehicleNetState.Quantise`/`Apply`): the inputs the server used, steering position, engine speed (1/2 rad/s), gear ratio, gear, engine on, and per wheel (first four) spin (1/16 rad/s) and the static friction anchor. Server and client store the quantised values back at every send tick, like the chassis, so the own car stays bit-exact. Wheel slip, suspension length, steer angle and the visual wheel angle are not sent: the first three are recomputed from the chassis in the next step, the last one is visual only.
+
+Clock sync (`NetClock` on the client, `NetEcho` per client on the server, both integer 1/256-tick fixed point): the client stamps input packets with its frame counter; the server echoes the newest stamp with the ticks it held it and the smallest input buffer depth (newest input tick received minus the tick it simulates) since its last packet. The client keeps a smoothed RTT and RTT variance (RFC 6298 gains 1/8 and 1/4), estimates the server tick as the packet's tick plus half the RTT, and targets `serverTick + RTT/2 + max(MinMargin, 2 x RTTvar) + 1 + trim`. The trim is the closed loop on the reported depth: when a report shows the buffer below `DepthLow` (1) it adds the deficit at once and waits a round trip, and when the last `Window` (48) reports stayed above `DepthHigh` (3) it removes one tick. `Advance(tick)` returns how many ticks to simulate this frame: 1 normally, 2 or 0 when the target is at least 2 ticks away (or 1 tick for 16 frames), at most once per `Interval` (4) frames, every frame beyond `BigError` (4), and a jump or pause beyond `Snap` (48). `VehicleNetClient.Step(in input)` uses it; `Step(input, serverTick)` keeps the old fixed lead.
+
+Bytes per snapshot per client (16 or 64 cars, 4 clients, after joining), join packet and input packet:
+
+| Cars, view | Relevant (before) | Lifecycle + clock | + remote car state | Join before | Join after (lean / full) | Input before / after |
+|---|---|---|---|---|---|---|
+| 16, all | 309 | 311 | 552 | 3,990 | 536 / 943 | 240 / 20 |
+| 16, 60 m | 165 | 170 | 298 | 3,990 | 239 / 416 | 240 / 20 |
+| 64, all | 1,233 | 1,231 | 2,176 | 15,325 | 2,136 / 3,783 | 240 / 20 |
+| 64, 60 m | 179 | 172 | 300 | 15,325 | 241 / 417 | 240 / 20 |
+
+Remote car state costs about 15 B per car per packet and cuts the remote car prediction error (6 cars, 6 + 0..1 ticks each way, 5 % loss) from 189 mm to 56 mm mean (p95 360 to 273 mm; the rest is input changes the client cannot know). Proof: `tests/Py.Vehicles.Tests/NetLifecycleTests.cs` and `tests/Py.Tests/EntityNetTests.cs`.
+
 ### The racing sample's car
 
 `VehiclePresets.RacingCar`, `WriteRacingTable`, `WriteRacingWheels` and `RacingCarBody` translate the sample's `CarBase` prefab (Unity Vehicles authoring on a 1,200 kg body):

@@ -11,6 +11,7 @@ namespace Py
         public float Speed;
         public int Budget;
         public int Self;
+        public float Exit;
 
         public static StateView All(int budget) => new StateView { Budget = budget, Self = -1 };
 
@@ -22,10 +23,11 @@ namespace Py
             Speed = 0.25f,
             Budget = budget,
             Self = -1,
+            Exit = radius * 1.25f,
         };
     }
 
-    public static unsafe class StatePacket
+    public static unsafe partial class StatePacket
     {
         public const byte Tag = 0xB7;
         public const int MaxHeaderBytes = 14;

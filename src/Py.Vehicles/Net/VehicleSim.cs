@@ -30,6 +30,8 @@ namespace Py.Vehicles
         public Buf<VehicleTelemetry> Telemetry;
         public Buf<float> Table;
         public Buf<float> SurfaceGrip;
+        public Buf<Body> Templates;
+        public Buf<Motion> MotionTemplates;
         public float DeltaTime;
         public int Workers;
 
@@ -49,6 +51,8 @@ namespace Py.Vehicles
             sim.Contacts = new Buf<WheelContact>(c * 4);
             sim.Table = new Buf<float>(32);
             sim.SurfaceGrip = new Buf<float>(1);
+            sim.Templates = new Buf<Body>(c);
+            sim.MotionTemplates = new Buf<Motion>(c);
             sim.DeltaTime = deltaTime;
             sim.Workers = 1;
             return sim;
@@ -79,13 +83,92 @@ namespace Py.Vehicles
             Inputs.Add(default);
             Telemetry.Add(default);
             Specs.Add(spec);
+            Templates.Add(World.Bodies[body]);
+            MotionTemplates.Add(World.MotionRef(body));
             return BodyIds.Add(body);
+        }
+
+        public readonly bool IsActive(int car) => (uint)car < (uint)BodyIds.Length && World.Bodies.Ptr[BodyIds.Ptr[car]].IsAlive;
+
+        public readonly int ActiveCount
+        {
+            get
+            {
+                int n = 0;
+                for (int v = 0; v < BodyIds.Length; v++) n += World.Bodies.Ptr[BodyIds.Ptr[v]].IsAlive ? 1 : 0;
+                return n;
+            }
+        }
+
+        public bool Despawn(int car)
+        {
+            if (!IsActive(car)) return false;
+            World.Remove(BodyIds.Ptr[car]);
+            Clear(car);
+            return true;
+        }
+
+        public bool Spawn(int car, in Pose pose, V3 linear, V3 angular)
+        {
+            if ((uint)car >= (uint)BodyIds.Length || IsActive(car)) return false;
+            int id = BodyIds.Ptr[car];
+            Body body = Templates.Ptr[car];
+            body.Pose = pose;
+            Motion motion = MotionTemplates.Ptr[car];
+            motion.Linear = linear;
+            motion.Angular = angular;
+            if (!World.Revive(id, in body, in motion)) return false;
+            Clear(car);
+            Chassis.Ptr[car] = VehicleBody.Load(pose, World.MotionRef(id));
+            return true;
+        }
+
+        void Clear(int car)
+        {
+            States.Ptr[car] = default;
+            Inputs.Ptr[car] = default;
+            Telemetry.Ptr[car] = default;
+            ref readonly VehicleSpec spec = ref Specs.Ptr[car];
+            for (int w = spec.FirstWheel; w < spec.FirstWheel + spec.WheelCount; w++)
+            {
+                Wheels.Ptr[w] = default;
+                Contacts.Ptr[w] = default;
+            }
         }
 
         public void Step()
         {
             int n = BodyIds.Length;
             World.UpdateBroadphase();
+            int start = 0;
+            while (start < n)
+            {
+                while (start < n && !World.Bodies.Ptr[BodyIds.Ptr[start]].IsAlive) Telemetry.Ptr[start++] = default;
+                int end = start;
+                while (end < n && World.Bodies.Ptr[BodyIds.Ptr[end]].IsAlive) end++;
+                if (end > start) StepRange(start, end);
+                start = end;
+            }
+
+            start = 0;
+            while (start < n)
+            {
+                while (start < n && !World.Bodies.Ptr[BodyIds.Ptr[start]].IsAlive) start++;
+                int end = start;
+                while (end < n && World.Bodies.Ptr[BodyIds.Ptr[end]].IsAlive) end++;
+                if (end > start) VehicleWorld.StoreMotions(in World, new ReadOnlySpan<int>(BodyIds.Ptr, n), new ReadOnlySpan<VehicleBody>(Chassis.Ptr, n), new ReadOnlySpan<VehicleTelemetry>(Telemetry.Ptr, n), start, end);
+                start = end;
+            }
+
+            VehicleWorld.Wake(ref World, new ReadOnlySpan<int>(BodyIds.Ptr, n), new ReadOnlySpan<VehicleTelemetry>(Telemetry.Ptr, n));
+            VehicleWorld.ApplyReactions(ref World, new ReadOnlySpan<VehicleSpec>(Specs.Ptr, n), new ReadOnlySpan<VehicleTelemetry>(Telemetry.Ptr, n), new ReadOnlySpan<WheelContact>(Contacts.Ptr, Contacts.Length));
+            World.FixedDelta = DeltaTime;
+            World.Step(Workers);
+        }
+
+        void StepRange(int start, int end)
+        {
+            int n = BodyIds.Length;
             VehicleWorld.Step(
                 in World,
                 new ReadOnlySpan<int>(BodyIds.Ptr, n),
@@ -100,13 +183,8 @@ namespace Py.Vehicles
                 new ReadOnlySpan<float>(Table.Ptr, Table.Length),
                 new ReadOnlySpan<float>(SurfaceGrip.Ptr, SurfaceGrip.Length),
                 DeltaTime,
-                0,
-                n);
-            VehicleWorld.StoreMotions(in World, new ReadOnlySpan<int>(BodyIds.Ptr, n), new ReadOnlySpan<VehicleBody>(Chassis.Ptr, n), new ReadOnlySpan<VehicleTelemetry>(Telemetry.Ptr, n), 0, n);
-            VehicleWorld.Wake(ref World, new ReadOnlySpan<int>(BodyIds.Ptr, n), new ReadOnlySpan<VehicleTelemetry>(Telemetry.Ptr, n));
-            VehicleWorld.ApplyReactions(ref World, new ReadOnlySpan<VehicleSpec>(Specs.Ptr, n), new ReadOnlySpan<VehicleTelemetry>(Telemetry.Ptr, n), new ReadOnlySpan<WheelContact>(Contacts.Ptr, Contacts.Length));
-            World.FixedDelta = DeltaTime;
-            World.Step(Workers);
+                start,
+                end);
         }
 
         public readonly int StateSize => HeaderBytes + World.SnapshotSize + BodyIds.Length * (sizeof(VehicleState) + sizeof(VehicleInput)) + Wheels.Length * sizeof(WheelState);
@@ -209,6 +287,8 @@ namespace Py.Vehicles
             Telemetry.Dispose();
             Table.Dispose();
             SurfaceGrip.Dispose();
+            Templates.Dispose();
+            MotionTemplates.Dispose();
         }
     }
 }
