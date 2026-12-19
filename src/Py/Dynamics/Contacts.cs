@@ -38,7 +38,9 @@ namespace Py
                 int start = output.Length;
                 Collide(store, shapeB, poseB, shapeA, poseA, margin, ref output, ref scratch);
                 for (int i = start; i < output.Length; i++) Flip(ref output.Ptr[i]);
+                return;
             }
+            MeshPair(store, shapeA, poseA, shapeB, poseB, margin, ref output, ref scratch);
         }
 
         static void Flip(ref Manifold m)
@@ -69,7 +71,11 @@ namespace Py
             public bool VisitChild(int childShape, in Pose childPose, int subKey, ref float maxFraction)
             {
                 ref var cs = ref Store.Shapes.Ptr[childShape];
-                if (!cs.IsConvex) return true;
+                if (!cs.IsConvex)
+                {
+                    if (TriangleSoup(cs.Type)) MeshChildA(Store, childShape, PoseA * childPose, subKey, ShapeB, PoseB, Margin, ref *Out, ref *Scratch);
+                    return true;
+                }
                 var world = PoseA * childPose;
                 int start = Out->Length;
                 ref var sb = ref Store.Shapes.Ptr[ShapeB];
@@ -104,6 +110,8 @@ namespace Py
                     Scratch = corners,
                     Store = store,
                     Query = qs,
+                    QueryShape = queryShape,
+                    QueryPose = rel,
                     QueryConvex = Convex.FromShape(store, qs, rel),
                     Margin = margin,
                     KeyA = keyA,
@@ -136,6 +144,8 @@ namespace Py
             public Buf<V3>* Scratch;
             public ShapeStore Store;
             public Shape Query;
+            public int QueryShape;
+            public Pose QueryPose;
             public Convex QueryConvex;
             public float Margin;
             public int KeyA;
@@ -161,7 +171,11 @@ namespace Py
             public bool VisitChild(int childShape, in Pose childPose, int subKey, ref float maxFraction)
             {
                 ref var cs = ref Store.Shapes.Ptr[childShape];
-                if (!cs.IsConvex) return true;
+                if (!cs.IsConvex)
+                {
+                    if (TriangleSoup(cs.Type)) MeshChildB(Store, QueryShape, QueryPose, KeyA, childShape, childPose, subKey, Margin, ref *Out, ref *Scratch);
+                    return true;
+                }
                 var cc = Convex.FromShape(Store, cs, childPose);
                 if (ConvexPair(Store, Query, QueryConvex, cs, cc, Margin, out var m))
                 {
