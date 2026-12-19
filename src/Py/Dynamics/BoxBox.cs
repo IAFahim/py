@@ -1,9 +1,11 @@
 using System;
+using System.Runtime.CompilerServices;
 
 namespace Py
 {
     public static unsafe partial class Contacts
     {
+        [SkipLocalsInit]
         public static bool BoxPair(in Convex ca, in Convex cb, float margin, out Manifold m)
         {
             m = default;
