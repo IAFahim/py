@@ -987,3 +987,11 @@ The first tick costs a little more JIT (worst tick 67.6 ms against 54.3 ms in `s
 ## Tried and dropped
 
 - `[MethodImpl(AggressiveOptimization)]` on the 221 py methods that have loops or more than 40 lines (through a `(MethodImplOptions)512` constant, since netstandard2.1 lacks the name): the first scene was fast (0.65 ms at 256 boxes), but small methods without the attribute stayed on tier 0 behind it and the warm step was about 20 % slower than with the delay at 0. Changing the host setting is simpler and loses nothing.
+
+# Tried on 19 Dec and dropped (no change merged)
+
+Each was bit-identical where it touched library code (digests checked); none was faster on the 4 vCPU Xeon VM.
+
+- **Colouring from a one-byte "moves" array** instead of reading `BodyState.InvMass` (64-byte rows, 3.2 MB at 50,000 bodies) for both bodies of every manifold: the colour phase at 50,000 boxes on 4 workers stayed at 1.9 to 3.0 ms against 2.5 to 3.0 on main. Its cost is the stream over the manifolds and the second slot pass, not the mass lookups.
+- **Prepare in block order.** Prepare walks pairs in key order and writes each manifold into a lane of a block chosen by colour, so the writes are scattered across the 40 MB of blocks. A pair pass that records each manifold's pair and warm-contact range, then a pass over slots in block order (every block filled lane after lane), gave the same bits but took 31 to 57 ms against 16 to 19 ms: reading manifolds, pair infos, bodies and materials in random order costs far more than the scattered writes.
+- **Body order for the solver (#52 item 2, first check).** Creating the 50,000-box pile column by column (each stack's boxes next to each other) instead of layer by layer moved `stages 50000 nosleep solve` by less than the run-to-run noise (10.3 to 15.6 ms against 12.0 to 14.9). A Morton-ordered solver index is not worth building on this evidence at 50,000 bodies.
