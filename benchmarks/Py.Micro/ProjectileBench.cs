@@ -249,7 +249,7 @@ namespace Py.Micro
             vx = Fill(ref s, 300f);
             vy = Fill(ref s, 300f);
             vz = Fill(ref s, 300f);
-            gf = Fill(ref s, 0f, 1f);
+            gf = Fill(ref s, 0.5f, 1f);
             kl = Fill(ref s, 0.05f, 0.05f);
             kq = Fill(ref s, 0.001f, 0.001f);
             nx = Fill(ref s, 0f);
@@ -282,9 +282,9 @@ namespace Py.Micro
         }
 
         [Benchmark(Baseline = true)]
-        public void Scalar() => ProjectileKernels.IntegrateScalar(px, py, pz, vx, vy, vz, gf, kl, kq, nx, ny, nz, new V3(0f, -9.81f, 0f), 1f / 60f, N);
+        public void Scalar() => ProjectileKernels.IntegrateScalar(px, py, pz, vx, vy, vz, gf, kl, kq, nx, ny, nz, new V3(1f, -9.81f, 0.5f), 1f / 60f, N);
 
         [Benchmark]
-        public void Simd() => ProjectileKernels.Integrate(px, py, pz, vx, vy, vz, gf, kl, kq, nx, ny, nz, new V3(0f, -9.81f, 0f), 1f / 60f, N);
+        public void Simd() => ProjectileKernels.Integrate(px, py, pz, vx, vy, vz, gf, kl, kq, nx, ny, nz, new V3(1f, -9.81f, 0.5f), 1f / 60f, N);
     }
 }
