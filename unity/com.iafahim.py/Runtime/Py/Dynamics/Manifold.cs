@@ -249,6 +249,7 @@ namespace Py
             return c > 0;
         }
 
+        [SkipLocalsInit]
         static void Clip(V3* refV, int nr, in V3 refN, int refId, V3* inc, int ni, int incId, float ra, float rb, float margin, bool refIsA, ref Manifold m)
         {
             int cap = nr + ni + 2;
@@ -269,16 +270,27 @@ namespace Py
             var nxt = buf1;
             var ct = tag0;
             var nt = tag1;
-            for (int e = 0; e < nr && count > 0; e++)
+            var sides = stackalloc V3[nr];
+            var offs = stackalloc float[nr];
+            var skip = stackalloc bool[nr];
+            for (int e = 0; e < nr; e++)
             {
                 var v0 = refV[e];
                 var v1 = refV[e + 1 == nr ? 0 : e + 1];
                 var side = M.Cross(v1 - v0, refN);
                 if (M.Dot(side, centroid - v0) > 0f) side = -side;
                 float sl = M.Length(side);
-                if (sl < 1e-12f) continue;
+                skip[e] = sl < 1e-12f;
+                if (skip[e]) continue;
                 side = side * (1f / sl);
-                float off = M.Dot(side, v0);
+                sides[e] = side;
+                offs[e] = M.Dot(side, v0);
+            }
+            for (int e = 0; e < nr && count > 0; e++)
+            {
+                if (skip[e]) continue;
+                float off = offs[e];
+                var side = sides[e];
                 int outCount = 0;
                 if (count == 1)
                 {
