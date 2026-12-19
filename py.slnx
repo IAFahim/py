@@ -17,6 +17,7 @@
     <Project Path="tests/Py.Unity.Check/Py.Character/Unity.Py.Character.csproj" />
     <Project Path="tests/Py.Unity.Check/Py.Vehicles/Unity.Py.Vehicles.csproj" />
     <Project Path="tests/Py.Unity.Check/Py.Unity/Unity.Py.Unity.csproj" />
+    <Project Path="tests/Py.Unity.Check/Samples/Unity.Py.Samples.csproj" />
   </Folder>
   <Folder Name="/tools/">
     <Project Path="tools/Py.Golden/Py.Golden.csproj" />

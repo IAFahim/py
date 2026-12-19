@@ -17,6 +17,6 @@
     <NoWarn>$(NoWarn);CS0108;CS0162;CS0164;CS0168;CS0219;CS0414;CS0660;CS0661;CS1591;CS1573;CS0618;CS1587</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="Collections.cs;Entities.cs;Physics.cs;Engine.cs" />
+    <Compile Include="Collections.cs;Entities.cs;Physics.cs;Engine.cs;Hybrid.cs" />
   </ItemGroup>
 </Project>

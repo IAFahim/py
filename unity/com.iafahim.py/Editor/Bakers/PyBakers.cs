@@ -1,0 +1,82 @@
+#if PY_ENTITIES
+using Unity.Entities;
+using UnityEngine;
+
+namespace Py.Unity
+{
+    public sealed class PyWorldBaker : Baker<PyWorldAuthoring>
+    {
+        public override void Bake(PyWorldAuthoring authoring)
+        {
+            var settings = DependsOn(authoring.Settings);
+            if (settings == null)
+            {
+                Debug.LogError("py World on '" + authoring.name + "' has no Settings. Assign a py World Settings asset (Create > py > World Settings); no py world runs until then.", authoring);
+                return;
+            }
+            AddComponent(GetEntity(TransformUsageFlags.None), settings.ToSettings());
+        }
+    }
+
+    public sealed class PyBodyBaker : Baker<PyBodyAuthoring>
+    {
+        public override void Bake(PyBodyAuthoring authoring)
+        {
+            var body = DependsOn(authoring.Body);
+            if (body == null)
+            {
+                Debug.LogError("py Body on '" + authoring.name + "' has no Body asset. Assign one (Create > py > Body); this object stays out of the py world until then.", authoring);
+                return;
+            }
+            var t = GetComponent<Transform>();
+            var definition = body.ToDefinition(t.position, t.rotation, t.lossyScale);
+            var flags = definition.Mode == PyBodyMode.Static ? TransformUsageFlags.None : TransformUsageFlags.Dynamic | TransformUsageFlags.WorldSpace;
+            AddComponent(GetEntity(flags), definition);
+        }
+    }
+
+    public sealed class PyCharacterBaker : Baker<PyCharacterAuthoring>
+    {
+        public override void Bake(PyCharacterAuthoring authoring)
+        {
+            var character = DependsOn(authoring.Character);
+            if (character == null)
+            {
+                Debug.LogError("py Character on '" + authoring.name + "' has no Character asset. Assign one (Create > py > Character); this object stays out of the py world until then.", authoring);
+                return;
+            }
+            var entity = GetEntity(TransformUsageFlags.Dynamic | TransformUsageFlags.WorldSpace);
+            AddComponent(entity, character.ToDefinition());
+            AddComponent(entity, character.ToControl());
+            AddComponent(entity, new PyCharacterInput());
+            AddComponent(entity, new PyCharacterState());
+        }
+    }
+
+    public sealed class PyVehicleBaker : Baker<PyVehicleAuthoring>
+    {
+        public override void Bake(PyVehicleAuthoring authoring)
+        {
+            var vehicle = DependsOn(authoring.Vehicle);
+            if (vehicle == null)
+            {
+                Debug.LogError("py Vehicle on '" + authoring.name + "' has no Vehicle asset. Assign one (Create > py > Vehicle); this object stays out of the py world until then.", authoring);
+                return;
+            }
+            if (vehicle.Wheels.Length == 0 || vehicle.TorqueCurve.Length == 0 || vehicle.ForwardGears.Length == 0)
+            {
+                Debug.LogError("py Vehicle asset '" + vehicle.name + "' needs at least one wheel, one torque curve point and one forward gear.", vehicle);
+                return;
+            }
+            var entity = GetEntity(TransformUsageFlags.Dynamic | TransformUsageFlags.WorldSpace);
+            AddComponent(entity, vehicle.ToDefinition());
+            AddComponent(entity, new PyVehicleInput());
+            AddComponent(entity, new PyVehicleState());
+            var wheels = AddBuffer<PyWheel>(entity);
+            for (int i = 0; i < vehicle.Wheels.Length; i++) wheels.Add(new PyWheel { Spec = vehicle.ToWheel(i) });
+            var table = AddBuffer<PyVehicleTable>(entity);
+            for (int i = 0; i < vehicle.TableLength; i++) table.Add(new PyVehicleTable { Value = vehicle.TableValue(i) });
+        }
+    }
+}
+#endif

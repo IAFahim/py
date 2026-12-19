@@ -1,0 +1,36 @@
+{
+    "name": "Py.Unity.Bakers",
+    "rootNamespace": "Py.Unity",
+    "references": [
+        "Py",
+        "Py.Character",
+        "Py.Vehicles",
+        "Py.Unity",
+        "Py.Unity.Entities",
+        "Py.Unity.Authoring",
+        "Unity.Mathematics",
+        "Unity.Collections",
+        "Unity.Entities",
+        "Unity.Entities.Hybrid",
+        "Unity.Transforms"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": true,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "PY_ENTITIES"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.unity.entities",
+            "expression": "1.0.0",
+            "define": "PY_ENTITIES"
+        }
+    ],
+    "noEngineReferences": false
+}

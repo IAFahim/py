@@ -9,6 +9,7 @@
     <Compile Include="$(UnityPackage)Runtime/Py.Unity/**/*.cs" />
     <Compile Include="$(UnityPackage)Runtime/Py.Unity.Entities/**/*.cs" />
     <Compile Include="$(UnityPackage)Runtime/Py.Unity.Physics/**/*.cs" />
+    <Compile Include="$(UnityPackage)Runtime/Py.Unity.Authoring/**/*.cs" />
     <Compile Include="$(UnityPackage)Editor/**/*.cs" />
     <Compile Include="$(UnityPackage)Tests/Runtime/**/*.cs" />
   </ItemGroup>

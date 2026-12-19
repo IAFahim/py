@@ -3,6 +3,8 @@
     "rootNamespace": "Py.Unity",
     "references": [
         "Py",
+        "Py.Character",
+        "Py.Vehicles",
         "Py.Unity",
         "Unity.Mathematics",
         "Unity.Collections",
