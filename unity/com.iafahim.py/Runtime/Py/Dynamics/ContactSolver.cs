@@ -22,7 +22,7 @@ namespace Py
         public float Pad2;
     }
 
-    [StructLayout(LayoutKind.Sequential, Size = 2624)]
+    [StructLayout(LayoutKind.Sequential, Size = 2368)]
     public unsafe struct ContactBlock
     {
         public const int Lanes = 8;
