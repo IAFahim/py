@@ -311,8 +311,40 @@ public unsafe class ProjectileTests
         Assert.Equal(1, w.Pushes.Length);
         w.Step();
         var v = w.MotionRef(target).Linear;
-        Assert.True(MathF.Abs(v.x - 400f * 0.05f / 2f) < 1e-2f);
+        Assert.True(MathF.Abs(v.x - 400f / (1f / 0.05f + 1f / 2f) / 2f) < 1e-2f);
+        Assert.True(v.x < 400f * 0.05f / 2f);
         Assert.True(MathF.Abs(v.y) < 1e-4f);
+        p.Dispose();
+        hits.Dispose();
+        w.Dispose();
+    }
+
+    [Fact]
+    public void HeavyShotIntoLightBodyCreatesNoEnergy()
+    {
+        var w = World.Create();
+        w.Gravity = default;
+        int box = w.Shapes.AddBox(V3.Zero, new V3(0.02f, 0.02f, 0.06f), Q.Identity);
+        int target = w.AddDynamic(box, new Pose(Q.Identity, new V3(5f, 0.31f, 0f)), 0.05f, Filter.Default);
+        int slab = w.Shapes.AddBox(V3.Zero, new V3(0.5f), Q.Identity);
+        int heavy = w.AddDynamic(slab, new Pose(Q.Identity, new V3(5f, 3.3f, 0f)), 200f, Filter.Default);
+        w.UpdateBroadphase();
+        var p = Projectiles.Create();
+        var hits = new Buf<ProjectileHit>(16);
+        p.Spawn(new ProjectileDesc(new V3(4f, 0.3f, 0f), new V3(60f, 0f, 0f), Filter.Default) { GravityFactor = 0f, Mass = 0.2f });
+        p.Spawn(new ProjectileDesc(new V3(4f, 3.3f, 0f), new V3(60f, 0f, 0f), Filter.Default) { GravityFactor = 0f, Mass = 0.2f });
+        p.Step(w, Dt, ref hits);
+        Assert.Equal(2, hits.Length);
+        Projectiles.ApplyImpacts(ref w, hits, 1f);
+        w.Step();
+        ref var m = ref w.MotionRef(target);
+        float shot = 0.5f * 0.2f * 60f * 60f;
+        float lin = 0.5f * 0.05f * M.Dot(m.Linear, m.Linear);
+        float rot = 0.5f * (m.Angular.x * m.Angular.x / m.InvInertia.x + m.Angular.y * m.Angular.y / m.InvInertia.y + m.Angular.z * m.Angular.z / m.InvInertia.z);
+        Assert.True(lin + rot <= shot, $"target energy {lin + rot} J from a {shot} J shot");
+        Assert.True(m.Linear.x <= 60f && m.Linear.x > 30f, $"target speed {m.Linear.x}");
+        var vh = w.MotionRef(heavy).Linear;
+        Assert.True(MathF.Abs(vh.x - 0.2f * 60f / 200f) < 1e-4f, $"heavy {vh.x}");
         p.Dispose();
         hits.Dispose();
         w.Dispose();

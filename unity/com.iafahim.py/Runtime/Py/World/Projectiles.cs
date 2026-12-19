@@ -779,20 +779,27 @@ namespace Py
             return Narrow.CastShapeTraverse(store, cs, start, translation, ts, targetPose, maxFraction, out fraction, out position, out normal, out subKey);
         }
 
+        [MethodImpl(MethodImplOptions.NoInlining)]
         public static bool Impact(in World world, in ProjectileHit hit, float impulseScale, out Push push)
         {
             push = default;
             if ((uint)hit.Body >= (uint)world.Bodies.Length) return false;
             ref var b = ref world.Bodies.Ptr[hit.Body];
             if (!b.IsAlive || !b.IsDynamic || (b.Flags & BodyFlags.Kinematic) != 0) return false;
-            float m = hit.Mass * impulseScale;
-            if (m == 0f) return false;
+            if (hit.Mass * impulseScale == 0f) return false;
             ref var mo = ref world.Motions.Ptr[hit.Body];
-            var impulse = hit.Velocity * m;
+            var frame = b.Pose.rot * mo.CenterOfMass.rot;
             var com = b.Pose.Apply(mo.CenterOfMass.pos);
+            var r = hit.Position - com;
+            var rel = hit.Velocity - (mo.Linear + M.Cross(frame * mo.Angular, r));
+            float s2 = M.Dot(rel, rel);
+            if (!(s2 > 0f)) return false;
+            var arm = M.Conjugate(frame) * M.Cross(r, rel);
+            float turn = arm.x * arm.x * mo.InvInertia.x + arm.y * arm.y * mo.InvInertia.y + arm.z * arm.z * mo.InvInertia.z;
+            var impulse = rel * (hit.Mass * s2 * impulseScale / (s2 * (1f + hit.Mass * mo.InvMass) + hit.Mass * turn));
             push.Body = hit.Body;
             push.Impulse = impulse;
-            push.AngularImpulse = M.Cross(hit.Position - com, impulse);
+            push.AngularImpulse = M.Cross(r, impulse);
             return true;
         }
     }
