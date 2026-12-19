@@ -171,7 +171,7 @@ namespace Py
             float hz = M.Min(Solver.ContactHertzOr, 0.25f / h);
             var contactSoft = Soft.Make(hz, Solver.ContactDampingOr, h);
             var staticSoft = Soft.Make(2f * hz, Solver.ContactDampingOr, h);
-            var jointSoft = Soft.Make(M.Min(Solver.JointHertzOr, 0.5f / h), Solver.JointDampingOr, h);
+            var jointSoft = Soft.Make(M.Min(Solver.JointHertzOr, 0.25f / h), Solver.JointDampingOr, h);
             PrepareContacts();
             PrepareJoints(h);
             Lap(9);

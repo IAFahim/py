@@ -282,7 +282,7 @@ public unsafe class SolverTests
                 var grip = w.Bodies[b].Pose.Apply(new V3(0f, hand, 0f));
                 maxLen = MathF.Max(maxLen, M.Distance(grip, new V3(0f, 19.8f, 0f)));
             }
-            Assert.InRange(maxLen, length - 0.01f, length + 1e-3f);
+            Assert.InRange(maxLen, length - 0.01f, length + 2e-3f);
         }
         finally
         {

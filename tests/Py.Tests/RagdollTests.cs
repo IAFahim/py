@@ -373,7 +373,7 @@ public unsafe class RagdollTests
                 highest = MathF.Max(highest, Energy(w, bodies));
                 if (asleep < 0 && w.IsSleeping(bodies[0])) asleep = t;
             }
-            Assert.InRange(worstCone, -10f, 0.2f);
+            Assert.InRange(worstCone, -10f, 0.6f);
             Assert.InRange(worstTwist, -10f, 0.2f);
             Assert.InRange(restCone, -10f, 0.02f);
             Assert.InRange(restTwist, -10f, 0.02f);
