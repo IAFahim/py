@@ -39,6 +39,9 @@ namespace Py.Vehicles
         public static M4 Ge(F4 a, F4 b) => Vector128.GreaterThanOrEqual(a, b);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static M4 Not(M4 mask) => mask ^ M4.AllBitsSet;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static F4 Select(M4 mask, F4 yes, F4 no) => Vector128.ConditionalSelect(mask, yes, no);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -73,9 +76,6 @@ namespace Py.Vehicles
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Mask4 operator |(Mask4 x, Mask4 y) => new Mask4(x.A | y.A, x.B | y.B, x.C | y.C, x.D | y.D);
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static Mask4 operator ~(Mask4 x) => new Mask4(!x.A, !x.B, !x.C, !x.D);
     }
 
     internal readonly struct Scalar4
@@ -135,6 +135,9 @@ namespace Py.Vehicles
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static M4 Ge(F4 x, F4 y) => new M4(x.A >= y.A, x.B >= y.B, x.C >= y.C, x.D >= y.D);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static M4 Not(M4 mask) => new M4(!mask.A, !mask.B, !mask.C, !mask.D);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static F4 Select(M4 mask, F4 yes, F4 no) =>
@@ -214,7 +217,7 @@ namespace Py.Vehicles
             F4 one = Wide.Splat(1f);
             F4 a = Wide.Abs(x);
             M4 big = Wide.Gt(a, Wide.Splat(2.414213562373095f));
-            M4 mid = ~big & Wide.Gt(a, Wide.Splat(0.4142135623730950f));
+            M4 mid = Wide.Not(big) & Wide.Gt(a, Wide.Splat(0.4142135623730950f));
             F4 y0 = Wide.Select(big, Wide.Splat(M.HalfPi), Wide.Select(mid, Wide.Splat(0.785398163397448f), zero));
             a = Wide.Select(big, Wide.Splat(-1f) / a, Wide.Select(mid, (a - one) / (a + one), a));
             F4 z = a * a;

@@ -26,7 +26,7 @@ public unsafe class StepPoolEndTests
             try
             {
                 w.Step(4);
-                Assert.Equal(3, w.StepWorkersOut);
+                Assert.Equal(0, w.StepWorkersOut);
             }
             finally
             {

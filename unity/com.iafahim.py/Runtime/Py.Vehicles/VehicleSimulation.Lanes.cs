@@ -514,7 +514,7 @@ namespace Py.Vehicles
             F4 fall = lane.PeakGrip + (slip - lane.PeakSlip) * lane.FallGrip;
             F4 upper = Wide.Select(Wide.Ge(slip, lane.TailSlip), lane.TailGrip, fall);
             F4 curve = Wide.Select(Wide.Le(slip, lane.PeakSlip), slip * lane.RiseGrip, upper);
-            return Wide.Select(~lane.CurveValid | Wide.Le(slip, zero), zero, curve);
+            return Wide.Select(Wide.Not(lane.CurveValid) | Wide.Le(slip, zero), zero, curve);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]

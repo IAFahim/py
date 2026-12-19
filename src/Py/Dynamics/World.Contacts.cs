@@ -155,7 +155,7 @@ namespace Py
                 WarmCount = WarmContacts.Length
             };
             s->Count = dyn.PairInfos.Length;
-            StepPool.Phase(s, StepPhase.Prepare);
+            StepTeam.Phase(s, StepPhase.Prepare);
             int points = 0, track = 0;
             for (int k = 0; k < s->Workers; k++)
             {
@@ -244,12 +244,12 @@ namespace Py
             Pushout = pushout
         };
 
-        void WarmStartContacts() => StepPool.Phase(dyn.Shared, StepPhase.WarmStart);
+        void WarmStartContacts() => StepShared.Colors(dyn.Shared, StepPhase.WarmStart);
 
         void SolveContacts(in SoftParams sp, bool useBias)
         {
             dyn.Shared->Soft = sp;
-            StepPool.Phase(dyn.Shared, useBias ? StepPhase.Solve : StepPhase.Relax);
+            StepShared.Colors(dyn.Shared, useBias ? StepPhase.Solve : StepPhase.Relax);
         }
 
         void ApplyRestitution(float threshold)
@@ -291,7 +291,7 @@ namespace Py
                 NextCount = dyn.PointCount
             };
             s->Count = dyn.PairInfos.Length;
-            StepPool.Phase(s, StepPhase.StoreWarm);
+            StepTeam.Phase(s, StepPhase.StoreWarm);
             if (dyn.Sleeping > 0) KeepSleepingWarm();
             (WarmContacts, dyn.WarmNext) = (dyn.WarmNext, WarmContacts);
         }
@@ -300,7 +300,7 @@ namespace Py
         {
             var s = dyn.Shared;
             s->Count = WarmContacts.Length;
-            StepPool.Phase(s, StepPhase.KeepWarm);
+            StepTeam.Phase(s, StepPhase.KeepWarm);
             dyn.WarmKept.Clear();
             for (int k = 0; k < s->Workers; k++) dyn.WarmKept.AddRange(s->Scratch[k].Kept.Ptr, s->Scratch[k].Kept.Length);
             if (dyn.WarmKept.Length == 0) return;
@@ -309,7 +309,7 @@ namespace Py
             s->Warm.KeptCount = dyn.WarmKept.Length;
             s->Warm.Merged = dyn.WarmMerge.Ptr;
             s->Count = dyn.WarmNext.Length;
-            StepPool.Phase(s, StepPhase.MergeWarm);
+            StepTeam.Phase(s, StepPhase.MergeWarm);
             (dyn.WarmNext, dyn.WarmMerge) = (dyn.WarmMerge, dyn.WarmNext);
         }
 

@@ -1,48 +1,9 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Threading;
-using Unity.Scripting.LifecycleManagement;
 
 namespace Py
 {
-    [NoAutoStaticsCleanup]
-    [StructLayout(LayoutKind.Explicit, Size = 128)]
-    public struct SpinBarrier
-    {
-        [FieldOffset(0)] public int Count;
-        [FieldOffset(4)] public int Total;
-        [FieldOffset(64)] public int Generation;
-        [FieldOffset(68)] public int Sleepers;
-
-        static readonly object Sleep = new object();
-
-        public static unsafe void Wait(SpinBarrier* b)
-        {
-            int gen = Volatile.Read(ref b->Generation);
-            if (Interlocked.Decrement(ref b->Count) == 0)
-            {
-                b->Count = b->Total;
-                Interlocked.Increment(ref b->Generation);
-                if (Volatile.Read(ref b->Sleepers) > 0)
-                {
-                    lock (Sleep) Monitor.PulseAll(Sleep);
-                }
-                return;
-            }
-            for (int spins = 0; spins < 64; spins++)
-            {
-                if (Volatile.Read(ref b->Generation) != gen) return;
-                Thread.SpinWait(16);
-            }
-            Interlocked.Increment(ref b->Sleepers);
-            lock (Sleep)
-            {
-                while (Volatile.Read(ref b->Generation) == gen) Monitor.Wait(Sleep);
-            }
-            Interlocked.Decrement(ref b->Sleepers);
-        }
-    }
-
     [StructLayout(LayoutKind.Sequential, Size = 256)]
     public struct WorkerScratch : IDisposable
     {
@@ -129,7 +90,8 @@ namespace Py
 
     public unsafe struct StepShared
     {
-        public SpinBarrier Barrier;
+        public StepTeam Team;
+        internal fixed long Host[4];
         public int Phase;
         public int Workers;
         public WorkerScratch* Scratch;
@@ -142,7 +104,6 @@ namespace Py
         public TreePairJob Tree;
         public byte* Roles;
         internal Line TaskNext;
-        internal Line Departed;
         public SweepJob Sweep;
         public GatherJob Gather;
         public SleepJob Sleep;
@@ -165,6 +126,7 @@ namespace Py
         public int* ColorLanes;
         public int ColorCount;
         public int Tail;
+        public int ColorAt;
         public int* ColorSplit;
         public int SplitWidth;
         public int Track;
@@ -330,12 +292,13 @@ namespace Py
                 case StepPhase.WarmStart:
                 case StepPhase.Solve:
                 case StepPhase.Relax:
-                    Colors(s, phase, id, w);
+                    if (w == 1) Colors(s, phase);
+                    else Color(s, phase, s->ColorAt, id, w, phase == StepPhase.Solve);
                     break;
             }
         }
 
-        static void Colors(StepShared* s, int phase, int id, int w)
+        public static void Colors(StepShared* s, int phase)
         {
             var blocks = s->Blocks;
             var impulses = s->Impulses;
@@ -343,13 +306,12 @@ namespace Py
             var start = s->ColorStart;
             var lanes = s->ColorLanes;
             bool bias = phase == StepPhase.Solve;
-            int tail = w > 1 ? s->Tail : 0;
+            int tail = s->Workers > 1 ? s->Tail : 0;
             for (int c = 0; c < tail; c++)
             {
-                Color(s, phase, c, id, w, bias);
-                SpinBarrier.Wait(&s->Barrier);
+                s->ColorAt = c;
+                StepTeam.Phase(s, phase);
             }
-            if (id != 0) return;
             for (int c = tail; c < s->ColorCount; c++) Color(s, phase, c, 0, 1, bias);
             if (phase == StepPhase.WarmStart) ContactSolver.WarmStartLanes(blocks + start[World.MaxColors], impulses + start[World.MaxColors], 0, lanes[World.MaxColors], st, s->Track);
             else ContactSolver.SolveLanes(blocks + start[World.MaxColors], impulses + start[World.MaxColors], 0, lanes[World.MaxColors], st, s->Soft, bias, s->Track);
@@ -390,92 +352,6 @@ namespace Py
             int ll = (int)((long)nl * id / w), lh = (int)((long)nl * (id + 1) / w);
             if (phase == StepPhase.WarmStart) ContactSolver.WarmStartLanes(blocks + start[c], impulses + start[c], ll, lh, st, s->Track);
             else ContactSolver.SolveLanes(blocks + start[c], impulses + start[c], ll, lh, st, s->Soft, bias, s->Track);
-        }
-    }
-
-    [NoAutoStaticsCleanup]
-    static unsafe class StepPool
-    {
-        static readonly object Gate = new object();
-        static Thread[] threads = new Thread[0];
-        static SemaphoreSlim[] signals = new SemaphoreSlim[0];
-        static StepShared* current;
-
-        public static void Begin(StepShared* s, int workers)
-        {
-            Monitor.Enter(Gate);
-            if (threads.Length < workers - 1) Grow(workers - 1);
-            s->Barrier.Count = workers;
-            s->Barrier.Total = workers;
-            current = s;
-            for (int t = 0; t < workers - 1; t++) signals[t].Release();
-        }
-
-        public static void End(StepShared* s)
-        {
-            s->Phase = StepPhase.Done;
-            s->Departed.Value = 0;
-            SpinBarrier.Wait(&s->Barrier);
-            int others = s->Barrier.Total - 1;
-            for (int spins = 0; Volatile.Read(ref s->Departed.Value) < others; spins++)
-            {
-                if (spins < 64) Thread.SpinWait(16);
-                else if (spins < 4096) Thread.Yield();
-                else Thread.Sleep(1);
-            }
-            current = null;
-            Monitor.Exit(Gate);
-        }
-
-        public static void Phase(StepShared* s, int phase)
-        {
-            s->Phase = phase;
-            if (s->Workers > 1) SpinBarrier.Wait(&s->Barrier);
-            StepShared.Run(s, phase, 0);
-            if (s->Workers > 1) SpinBarrier.Wait(&s->Barrier);
-        }
-
-        static void Grow(int count)
-        {
-            var t = new Thread[count];
-            var sg = new SemaphoreSlim[count];
-            for (int i = 0; i < threads.Length; i++)
-            {
-                t[i] = threads[i];
-                sg[i] = signals[i];
-            }
-            for (int i = threads.Length; i < count; i++)
-            {
-                sg[i] = new SemaphoreSlim(0);
-                int id = i + 1;
-                var signal = sg[i];
-                t[i] = new Thread(() => Loop(signal, id)) { IsBackground = true, Name = "py step " + id };
-            }
-            int old = threads.Length;
-            threads = t;
-            signals = sg;
-            for (int i = old; i < count; i++) t[i].Start();
-        }
-
-        static void Loop(SemaphoreSlim signal, int id)
-        {
-            while (true)
-            {
-                signal.Wait();
-                var s = current;
-                while (true)
-                {
-                    SpinBarrier.Wait(&s->Barrier);
-                    int phase = s->Phase;
-                    if (phase == StepPhase.Done)
-                    {
-                        Interlocked.Increment(ref s->Departed.Value);
-                        break;
-                    }
-                    StepShared.Run(s, phase, id);
-                    SpinBarrier.Wait(&s->Barrier);
-                }
-            }
         }
     }
 }
