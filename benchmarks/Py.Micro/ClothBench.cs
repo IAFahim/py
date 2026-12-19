@@ -70,7 +70,7 @@ namespace Py.Micro
             sheetSnap = Data.Alloc<byte>(sheet.SnapshotSize);
             ropes.Capture(ropeSnap);
             sheet.Capture(sheetSnap);
-            job = sheet.Begin(w, Dt, 4, new V3(2f, 0f, 0f));
+            job = sheet.Begin(w, Dt, 4, new V3(2f, 0f, 1f));
             ClothKernels.Gather(job, w, 0, job.Chunks);
             ballCandidate = new ClothCandidate { Shape = Convex.Point(new V3(0f, 1.5f, 0f), 1.5f), Pose = new Pose(Q.Identity, new V3(0f, 1.5f, 0f)), IsConvex = 1, Body = 1, ShapeId = 1 };
         }

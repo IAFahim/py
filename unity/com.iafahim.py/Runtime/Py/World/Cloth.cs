@@ -288,7 +288,8 @@ namespace Py
             var r = new ClothRange { First = length, Count = n, FirstLink = Links.Length, LinkCount = segments, Columns = n };
             var d = end - start;
             for (int k = 0; k < n; k++) AddParticle(start + d * ((float)k / segments), m, radius);
-            for (int k = 0; k < segments; k++) AddLink(r.First + k, r.First + k + 1, compliance);
+            for (int parity = 0; parity < 2; parity++)
+                for (int k = parity; k < segments; k += 2) AddLink(r.First + k, r.First + k + 1, compliance);
             return r;
         }
 
@@ -304,22 +305,28 @@ namespace Py
             for (int j = 0; j < ny; j++)
                 for (int i = 0; i < nx; i++)
                     AddParticle(origin + u * (i * dx) + v * (j * dy), m, radius);
-            for (int j = 0; j < ny; j++)
-                for (int i = 0; i + 1 < nx; i++) AddLink(r.At(i, j), r.At(i + 1, j), stretchCompliance);
-            for (int j = 0; j + 1 < ny; j++)
-                for (int i = 0; i < nx; i++) AddLink(r.At(i, j), r.At(i, j + 1), stretchCompliance);
-            for (int j = 0; j + 1 < ny; j++)
-                for (int i = 0; i + 1 < nx; i++)
-                {
-                    AddLink(r.At(i, j), r.At(i + 1, j + 1), stretchCompliance);
-                    AddLink(r.At(i + 1, j), r.At(i, j + 1), stretchCompliance);
-                }
+            for (int parity = 0; parity < 2; parity++)
+                for (int j = 0; j < ny; j++)
+                    for (int i = parity; i + 1 < nx; i += 2) AddLink(r.At(i, j), r.At(i + 1, j), stretchCompliance);
+            for (int parity = 0; parity < 2; parity++)
+                for (int j = parity; j + 1 < ny; j += 2)
+                    for (int i = 0; i < nx; i++) AddLink(r.At(i, j), r.At(i, j + 1), stretchCompliance);
+            for (int parity = 0; parity < 2; parity++)
+                for (int j = parity; j + 1 < ny; j += 2)
+                    for (int i = 0; i + 1 < nx; i++) AddLink(r.At(i, j), r.At(i + 1, j + 1), stretchCompliance);
+            for (int parity = 0; parity < 2; parity++)
+                for (int j = parity; j + 1 < ny; j += 2)
+                    for (int i = 0; i + 1 < nx; i++) AddLink(r.At(i + 1, j), r.At(i, j + 1), stretchCompliance);
             if (bendCompliance >= 0f)
             {
-                for (int j = 0; j < ny; j++)
-                    for (int i = 0; i + 2 < nx; i++) AddLink(r.At(i, j), r.At(i + 2, j), bendCompliance);
-                for (int j = 0; j + 2 < ny; j++)
-                    for (int i = 0; i < nx; i++) AddLink(r.At(i, j), r.At(i, j + 2), bendCompliance);
+                for (int parity = 0; parity < 2; parity++)
+                    for (int j = 0; j < ny; j++)
+                        for (int i = 0; i + 2 < nx; i++)
+                            if (((i >> 1) & 1) == parity) AddLink(r.At(i, j), r.At(i + 2, j), bendCompliance);
+                for (int parity = 0; parity < 2; parity++)
+                    for (int j = 0; j + 2 < ny; j++)
+                        if (((j >> 1) & 1) == parity)
+                            for (int i = 0; i < nx; i++) AddLink(r.At(i, j), r.At(i, j + 2), bendCompliance);
             }
             r.LinkCount = Links.Length - r.FirstLink;
             return r;
@@ -797,8 +804,8 @@ namespace Py
         public static void Solve(in ClothJob j)
         {
             float ih2 = j.InvH2;
-            for (int k = 0; k < j.LinkCount; k++) Link(j, j.Links[k], ih2, false);
-            for (int k = 0; k < j.TetherCount; k++) Link(j, j.Tethers[k], ih2, true);
+            Links(j, j.PosX, j.PosY, j.PosZ, j.W, j.Links, j.LinkCount, ih2, false);
+            Links(j, j.PosX, j.PosY, j.PosZ, j.W, j.Tethers, j.TetherCount, ih2, true);
             for (int k = 0; k < j.TargetCount; k++)
             {
                 ref var t = ref j.Targets[k];
@@ -825,34 +832,38 @@ namespace Py
             }
         }
 
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static void Link(in ClothJob j, in ClothLink l, float ih2, bool tether)
+        [SkipLocalsInit]
+        static void Links(in ClothJob j, float* px, float* py, float* pz, float* w, ClothLink* links, int count, float ih2, bool tether)
         {
-            int a = l.A, b = l.B;
-            float wa = j.W[a], wb = j.W[b];
-            if (wa < 0f || wb < 0f)
+            for (int k = 0; k < count; k++)
             {
-                LinkWeld(j, l, ih2, tether);
-                return;
+                var l = links + k;
+                int a = l->A, b = l->B;
+                float wa = w[a], wb = w[b];
+                if (wa < 0f || wb < 0f)
+                {
+                    LinkWeld(j, *l, ih2, tether);
+                    continue;
+                }
+                float dx = px[a] - px[b];
+                float dy = py[a] - py[b];
+                float dz = pz[a] - pz[b];
+                float d2 = dx * dx + dy * dy + dz * dz;
+                if (!(d2 > 1e-18f)) continue;
+                float len = MathF.Sqrt(d2);
+                float c = len - l->Rest;
+                if (tether && c <= 0f) continue;
+                float den = wa + wb + l->Compliance * ih2;
+                if (!(den > 0f)) continue;
+                float s = -c / (den * len);
+                float sa = wa * s, sb = wb * s;
+                px[a] += dx * sa;
+                py[a] += dy * sa;
+                pz[a] += dz * sa;
+                px[b] -= dx * sb;
+                py[b] -= dy * sb;
+                pz[b] -= dz * sb;
             }
-            float dx = j.PosX[a] - j.PosX[b];
-            float dy = j.PosY[a] - j.PosY[b];
-            float dz = j.PosZ[a] - j.PosZ[b];
-            float d2 = dx * dx + dy * dy + dz * dz;
-            if (!(d2 > 1e-18f)) return;
-            float len = MathF.Sqrt(d2);
-            float c = len - l.Rest;
-            if (tether && c <= 0f) return;
-            float den = wa + wb + l.Compliance * ih2;
-            if (!(den > 0f)) return;
-            float s = -c / (den * len);
-            float sa = wa * s, sb = wb * s;
-            j.PosX[a] += dx * sa;
-            j.PosY[a] += dy * sa;
-            j.PosZ[a] += dz * sa;
-            j.PosX[b] -= dx * sb;
-            j.PosY[b] -= dy * sb;
-            j.PosZ[b] -= dz * sb;
         }
 
         static void LinkWeld(in ClothJob j, in ClothLink l, float ih2, bool tether)
