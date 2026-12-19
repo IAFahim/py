@@ -91,18 +91,18 @@ namespace Py
             ny = e1z * e2x - e1x * e2z;
             nz = e1x * e2y - e1y * e2x;
             den = -(dx * nx + dy * ny + dz * nz);
-            var ok = ~Vector128.LessThan(Vector128.Abs(den), Vector128.Create(1e-20f));
+            var ok = Wide.Not(Vector128.LessThan(Vector128.Abs(den), Vector128.Create(1e-20f)));
             var aox = ox - ax;
             var aoy = oy - ay;
             var aoz = oz - az;
             t = (aox * nx + aoy * ny + aoz * nz) / den;
-            ok &= ~(Vector128.LessThan(t, zero) | Vector128.GreaterThan(t, max));
+            ok &= Wide.Not(Vector128.LessThan(t, zero) | Vector128.GreaterThan(t, max));
             var ex = dy * aoz - dz * aoy;
             var ey = dz * aox - dx * aoz;
             var ez = dx * aoy - dy * aox;
             var v = -(e2x * ex + e2y * ey + e2z * ez) / den;
             var w = (e1x * ex + e1y * ey + e1z * ez) / den;
-            ok &= ~(Vector128.LessThan(v, zero) | Vector128.LessThan(w, zero) | Vector128.GreaterThan(v + w, Vector128.Create(1f)));
+            ok &= Wide.Not(Vector128.LessThan(v, zero) | Vector128.LessThan(w, zero) | Vector128.GreaterThan(v + w, Vector128.Create(1f)));
             return ok;
         }
 
@@ -168,7 +168,7 @@ namespace Py
             var col = Vector128.ConvertToSingle(ci);
             var x0 = col * scx;
             var x1 = (col + Vector128.Create(1f)) * scx;
-            var inside = ~(Vector128.LessThan(ox, x0 - zero) | Vector128.GreaterThan(ox, x1 + zero));
+            var inside = Wide.Not(Vector128.LessThan(ox, x0 - zero) | Vector128.GreaterThan(ox, x1 + zero));
             var va = oz + dz * zero;
             var vb = oz + dz * max;
             var ya = oy + dy * zero;
@@ -179,7 +179,7 @@ namespace Py
             var ri = Vector128.ConvertToInt32(rowRaw);
             var row = Vector128.ConvertToSingle(ri);
             var live = fast & validX & singleX & inside & validZ & singleZ;
-            var fallback = ~fast | (fast & validX & ~singleX) | (fast & validX & singleX & inside & validZ & ~singleZ);
+            var fallback = Wide.Not(fast) | (fast & validX & Wide.Not(singleX)) | (fast & validX & singleX & inside & validZ & Wide.Not(singleZ));
             int liveMask = (int)Vector128.ExtractMostSignificantBits(live);
             int fallMask = (int)Vector128.ExtractMostSignificantBits(fallback);
             if (n < 4)
@@ -212,7 +212,7 @@ namespace Py
                 var h11 = Vector128.Load(g + 12);
                 var lo = VMin(VMin(h00, h10), VMin(h01, h11)) * scy - rad;
                 var hi = VMax(VMax(h00, h10), VMax(h01, h11)) * scy + rad;
-                live &= ~(Vector128.LessThan(hi, ylo) | Vector128.GreaterThan(lo, yhi));
+                live &= Wide.Not(Vector128.LessThan(hi, ylo) | Vector128.GreaterThan(lo, yhi));
                 var y00 = h00 * scy;
                 var y10 = h10 * scy;
                 var y01 = h01 * scy;
@@ -222,7 +222,7 @@ namespace Py
                 var hit1 = live & Triangle(ox, oy, oz, dx, dy, dz, x0, y00, z0, x0, y01, z1, x1, y11, z1, max, out var t1, out var n1x, out var n1y, out var n1z, out var den1);
                 var max2 = Vector128.ConditionalSelect(hit1, t1, max);
                 var hit2 = live & Triangle(ox, oy, oz, dx, dy, dz, x0, y00, z0, x1, y11, z1, x1, y10, z0, max2, out var t2, out var n2x, out var n2y, out var n2z, out var den2);
-                var take2 = hit2 & (~hit1 | Vector128.LessThan(t2, t1));
+                var take2 = hit2 & (Wide.Not(hit1) | Vector128.LessThan(t2, t1));
                 var any = hit1 | take2;
                 int hitMask = (int)Vector128.ExtractMostSignificantBits(any) & liveMask;
                 if (hitMask != 0)

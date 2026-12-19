@@ -7,15 +7,22 @@ namespace Py
         internal int PlanRefit(int target)
         {
             if (refitBuilds == Builds + 1 && refitTarget == target) return refitPieces.Length >> 1;
+            refitBuilds = 0;
+            CutRefit(target);
             refitBuilds = Builds + 1;
             refitTarget = target;
+            return refitPieces.Length >> 1;
+        }
+
+        void CutRefit(int target)
+        {
             refitPieces.Clear();
             refitTop.Clear();
             int n = Nodes.Length;
             var nodes = Nodes.Ptr;
-            if (n < MinParallelRefit || nodes[0].Count > 0) return 0;
+            if (n < MinParallelRefit || nodes[0].Count > 0) return;
             for (int i = 0; i < n; i++)
-                if (nodes[i].Count == 0 && nodes[i].Right != nodes[i].Left + 1) return 0;
+                if (nodes[i].Count == 0 && nodes[i].Right != nodes[i].Left + 1) return;
             refitPieces.Add(0);
             refitPieces.Add(DescendantEnd(nodes, 0));
             while ((refitPieces.Length >> 1) < target)
@@ -51,9 +58,7 @@ namespace Py
             {
                 refitPieces.Clear();
                 refitTop.Clear();
-                return 0;
             }
-            return refitPieces.Length >> 1;
         }
 
         static int DescendantEnd(TreeNode* nodes, int r)

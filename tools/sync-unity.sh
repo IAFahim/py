@@ -6,7 +6,7 @@ pkg="$root/unity/com.iafahim.py"
 version="$(sed -n 's:.*<PyVersion>\(.*\)</PyVersion>.*:\1:p' "$root/Directory.Build.props")"
 
 asmdef() {
-  local name="$1" refs="$2"
+  local name="$1" refs="$2" free="$3"
   cat <<JSON
 {
     "name": "$name",
@@ -20,27 +20,27 @@ asmdef() {
     "autoReferenced": true,
     "defineConstraints": [],
     "versionDefines": [],
-    "noEngineReferences": true
+    "noEngineReferences": $free
 }
 JSON
 }
 
 sync() {
-  local name="$1" refs="$2"
+  local name="$1" refs="$2" free="$3"
   local src="$root/src/$name" dst="$pkg/Runtime/$name"
-  rm -rf "$dst" "$dst.meta"
   mkdir -p "$dst"
-  (cd "$src" && find . -name '*.cs' -not -path './bin/*' -not -path './obj/*' | sort) | while read -r f; do
+  find "$dst" -mindepth 1 -maxdepth 1 -not -name Host -exec rm -rf {} +
+  (cd "$src" && find . -name '*.cs' -not -path './bin/*' -not -path './obj/*' -not -path './Host/*' | sort) | while read -r f; do
     mkdir -p "$dst/$(dirname "$f")"
     cp "$src/$f" "$dst/$f"
   done
-  asmdef "$name" "$refs" > "$dst/$name.asmdef"
+  asmdef "$name" "$refs" "$free" > "$dst/$name.asmdef"
   printf -- '-nullable:enable\n' > "$dst/csc.rsp"
 }
 
-sync Py ""
-sync Py.Character '"Py"'
-sync Py.Vehicles '"Py"'
+sync Py '"Unity.Burst", "Unity.Collections"' false
+sync Py.Character '"Py"' true
+sync Py.Vehicles '"Py"' true
 
 sed -i "s/\"version\": \"[^\"]*\"/\"version\": \"$version\"/" "$pkg/package.json"
 

@@ -10,13 +10,13 @@ namespace Py
             int cap = Bodies.Capacity;
             Motions.Reserve(cap);
             Bounds.Reserve(cap);
-            ForceX.Resize(cap);
             ForceY.Resize(cap);
             ForceZ.Resize(cap);
             TorqueX.Resize(cap);
             TorqueY.Resize(cap);
             TorqueZ.Resize(cap);
             MassDirty.Resize(cap >> 6);
+            ForceX.Resize(cap);
         }
 
         public void SetMassDirty(int id) => MassDirty.Ptr[id >> 6] |= 1UL << (id & 63);

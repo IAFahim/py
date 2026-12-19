@@ -141,13 +141,20 @@ namespace Py.Micro
         public void RunBoundsPhase() => StepShared.Run(s, StepPhase.Bounds, 0);
 
         [Benchmark]
-        public void SpinBarrierAlone()
+        public void SolveColors() => StepShared.Colors(s, StepPhase.Solve);
+
+        [Benchmark]
+        public void OpenAndJoin()
         {
-            var b = default(SpinBarrier);
-            b.Count = 1;
-            b.Total = 1;
-            SpinBarrier.Wait(&b);
+            fixed (World* world = &w)
+            {
+                World.Open(world, 4);
+                for (int i = 0; i < 4; i++) World.Join(world);
+            }
         }
+
+        [Benchmark]
+        public int WorkersFor() => w.WorkersFor(12);
 
         [Benchmark]
         public void WorkerScratchDispose()

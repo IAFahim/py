@@ -1,7 +1,7 @@
 {
     "name": "Py",
     "rootNamespace": "Py",
-    "references": [],
+    "references": ["Unity.Burst", "Unity.Collections"],
     "includePlatforms": [],
     "excludePlatforms": [],
     "allowUnsafeCode": true,
@@ -10,5 +10,5 @@
     "autoReferenced": true,
     "defineConstraints": [],
     "versionDefines": [],
-    "noEngineReferences": true
+    "noEngineReferences": false
 }

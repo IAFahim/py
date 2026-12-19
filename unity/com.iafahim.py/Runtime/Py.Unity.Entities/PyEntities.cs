@@ -4,7 +4,6 @@ using Unity.Burst.Intrinsics;
 using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
 using Unity.Entities;
-using Unity.Jobs;
 using Unity.Transforms;
 
 namespace Py.Unity
@@ -21,12 +20,13 @@ namespace Py.Unity
     public unsafe struct PyWorld : IComponentData
     {
         public World* Value;
+        public int Workers;
 
-        public static PyWorld Create(int capacity)
+        public static PyWorld Create(int capacity, int workers = 0)
         {
             var p = (World*)UnsafeUtility.Malloc(sizeof(World), 64, Allocator.Persistent);
             *p = World.Create(capacity);
-            return new PyWorld { Value = p };
+            return new PyWorld { Value = p, Workers = workers };
         }
 
         public void Dispose()
@@ -83,16 +83,6 @@ namespace Py.Unity
             PyTransforms.CopyOut(World->Bodies.Ptr, chunk.GetComponentDataPtrRO(ref Ids), chunk.GetComponentDataPtrRW(ref Transforms), chunk.Count);
     }
 
-#if PY_BURST_STEP
-    [BurstCompile]
-#endif
-    public unsafe struct PyStepJob : IJob
-    {
-        [NativeDisableUnsafePtrRestriction] public World* World;
-
-        public void Execute() => World->Step();
-    }
-
     [UpdateInGroup(typeof(FixedStepSimulationSystemGroup))]
     public unsafe partial struct PyStepSystem : ISystem
     {
@@ -116,13 +106,14 @@ namespace Py.Unity
 
         public void OnUpdate(ref SystemState state)
         {
-            var world = worldQuery.GetSingleton<PyWorld>().Value;
+            var py = worldQuery.GetSingleton<PyWorld>();
+            var world = py.Value;
             if (world == null) return;
             ids.Update(ref state);
             readTransforms.Update(ref state);
             writeTransforms.Update(ref state);
             var dep = new PyCopyInJob { World = world, Ids = ids, Transforms = readTransforms }.ScheduleParallel(drivenQuery, state.Dependency);
-            dep = new PyStepJob { World = world }.Schedule(dep);
+            dep = PyJobs.ScheduleStep(world, py.Workers, dep);
             state.Dependency = new PyCopyOutJob { World = world, Ids = ids, Transforms = writeTransforms }.ScheduleParallel(bodyQuery, dep);
         }
     }
