@@ -14,10 +14,10 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Module | Types | Methods | Kernels | Wrappers | Benchmarked | Missing | Alloc yes | Alloc no | Alloc measured | Alloc unknown | SIMD |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Py | 74 | 563 | 319 | 64 | 563 | 0 | 414 | 0 | 148 | 1 | 167 |
-| Py.Character | 32 | 229 | 103 | 37 | 229 | 0 | 93 | 0 | 136 | 0 | 49 |
-| Py.Vehicles | 21 | 104 | 60 | 18 | 104 | 0 | 83 | 0 | 20 | 1 | 18 |
-| all | 127 | 896 | 482 | 119 | 896 | 0 | 590 | 0 | 304 | 2 | 234 |
+| Py | 76 | 594 | 341 | 67 | 594 | 0 | 434 | 0 | 159 | 1 | 181 |
+| Py.Character | 33 | 235 | 109 | 37 | 235 | 0 | 93 | 0 | 142 | 0 | 49 |
+| Py.Vehicles | 22 | 112 | 68 | 18 | 112 | 0 | 83 | 0 | 20 | 9 | 18 |
+| all | 131 | 941 | 518 | 122 | 941 | 0 | 610 | 0 | 321 | 10 | 248 |
 
 ## Py
 
@@ -29,7 +29,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `Aabb.Include(V3)` | wrapper -> M.Min | Py.Micro: GeometryBench.AabbInclude | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | via M.Max |
 | `Aabb.Expanded(float)` | instance | Py.Micro: GeometryBench.AabbExpanded | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `Aabb.Overlaps(in Aabb)` | instance | Py.Micro: GeometryBench.AabbOverlaps | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
-| `Aabb.Contains(V3)` | instance | Py.Micro: GeometryBench.AabbContains | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing via VolumeSet.Apply | no |
+| `Aabb.Contains(V3)` | instance | Py.Micro: GeometryBench.AabbContains | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | no |
 | `Aabb.Transform(Pose, Aabb)` | kernel | Py.Micro: GeometryBench.AabbTransform | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `Aabb.RayAbove(V3, V3)` | kernel | Py.Micro: GeometryBench.AabbRayAboveBelow; Py.Micro: WideBench.RayMaskAboveBelow | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | via M.Max |
 | `Aabb.RayBelow(V3, V3)` | kernel | Py.Micro: GeometryBench.AabbRayAboveBelow; Py.Micro: WideBench.RayMaskAboveBelow | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | via M.Max |
@@ -57,6 +57,16 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 |---|---|---|---|---|
 | `AnyCollector.Add(in T)` | instance | Py.Micro: MemoryBench.AnyCollectorAdd | measured | no |
 
+### Attach (`src/Py/Dynamics/Attach.cs`)
+
+| Method | Kind | Benchmark | Alloc-free | SIMD |
+|---|---|---|---|---|
+| `Attach.At(in Pose, in Pose)` | kernel | Py.Micro: BlocksBench.At | measured | no |
+| `Attach.Offset(in Pose, in Pose)` | kernel | Py.Micro: BlocksBench.Offset | measured | no |
+| `Attach.Velocity(in Pose, in Pose, V3, float, out V3, out V3)` | kernel | Py.Micro: BlocksBench.Velocity | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via World.Follow | no |
+| `Attach.Reach(in Aabb, V3)` | kernel | Py.Micro: BlocksBench.Reach | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via World.Follow | no |
+| `Attach.PointVelocity(V3, V3, V3, V3)` | kernel | Py.Micro: BlocksBench.PointVelocity | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via World.VelocityAt | no |
+
 ### BitMath (`src/Py/Net/BitStream.cs`)
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
@@ -64,31 +74,31 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `BitMath.ZigZag(int)` | kernel | Py.Micro: BandwidthBench.BitStream | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via StateSender.Write | no |
 | `BitMath.UnZigZag(uint)` | kernel | Py.Micro: BandwidthBench.BitStream | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via StateReceiver.Receive | no |
 | `BitMath.Log2(ulong)` | kernel | Py.Micro: BandwidthBench.BitStream | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via StateSender.Write | no |
-| `BitMath.GammaBits(uint)` | kernel | Py.Micro: BandwidthBench.BitStream | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via StateSender.Write | no |
+| `BitMath.GammaBits(uint)` | kernel | Py.Micro: BandwidthBench.BitStream | measured | no |
 | `BitMath.BitsFor(int)` | kernel | Py.Micro: BandwidthBench.BitStream | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via StateSender.Write | no |
 
 ### BitReader (`src/Py/Net/BitStream.cs`)
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `BitReader.Create(byte*, int)` | kernel | Py.Micro: BandwidthBench.BitStream | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via StateReceiver.Receive | no |
-| `BitReader.Read(int, out uint)` | instance | Py.Micro: BandwidthBench.BitStream | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via StateReceiver.Receive | no |
-| `BitReader.ReadBit(out bool)` | instance | Py.Micro: BandwidthBench.BitStream | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via StateReceiver.Receive | no |
-| `BitReader.ReadGamma(out uint)` | wrapper -> M.TrailingZeros | Py.Micro: BandwidthBench.BitStream | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via StateReceiver.Receive | no |
-| `BitReader.ReadSigned(out int)` | wrapper -> BitMath.UnZigZag | Py.Micro: BandwidthBench.BitStream | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via StateReceiver.Receive | no |
+| `BitReader.Create(byte*, int)` | kernel | Py.Micro: BandwidthBench.BitStream | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetServer.Receive | no |
+| `BitReader.Read(int, out uint)` | instance | Py.Micro: BandwidthBench.BitStream | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetServer.Receive | no |
+| `BitReader.ReadBit(out bool)` | instance | Py.Micro: BandwidthBench.BitStream | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetServer.Receive | no |
+| `BitReader.ReadGamma(out uint)` | wrapper -> M.TrailingZeros | Py.Micro: BandwidthBench.BitStream | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetServer.Receive | no |
+| `BitReader.ReadSigned(out int)` | wrapper -> BitMath.UnZigZag | Py.Micro: BandwidthBench.BitStream | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetServer.Receive | no |
 
 ### BitWriter (`src/Py/Net/BitStream.cs`)
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `BitWriter.Create(byte*, int)` | kernel | Py.Micro: BandwidthBench.BitStream | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via StateSender.Write | no |
-| `BitWriter.Write(uint, int)` | instance | Py.Micro: BandwidthBench.BitStream | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via StateSender.Write | no |
-| `BitWriter.WriteBit(bool)` | instance | Py.Micro: BandwidthBench.BitStream | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via StateSender.Write | no |
-| `BitWriter.WriteGamma(uint)` | wrapper -> BitMath.Log2 | Py.Micro: BandwidthBench.BitStream | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via StateSender.Write | no |
-| `BitWriter.WriteSigned(int)` | wrapper -> BitMath.ZigZag | Py.Micro: BandwidthBench.BitStream | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via StateSender.Write | no |
-| `BitWriter.Mark()` | instance | Py.Micro: BandwidthBench.BitStream | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via StateSender.Write | no |
-| `BitWriter.Rewind(in BitMark)` | instance | Py.Micro: BandwidthBench.BitStream | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via StateSender.Write | no |
-| `BitWriter.Flush()` | instance | Py.Micro: BandwidthBench.BitStream | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via StateSender.Write | no |
+| `BitWriter.Create(byte*, int)` | kernel | Py.Micro: BandwidthBench.BitStream | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.WriteInput | no |
+| `BitWriter.Write(uint, int)` | instance | Py.Micro: BandwidthBench.BitStream | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.WriteInput | no |
+| `BitWriter.WriteBit(bool)` | instance | Py.Micro: BandwidthBench.BitStream | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.WriteInput | no |
+| `BitWriter.WriteGamma(uint)` | wrapper -> BitMath.Log2 | Py.Micro: BandwidthBench.BitStream | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.WriteInput | no |
+| `BitWriter.WriteSigned(int)` | wrapper -> BitMath.ZigZag | Py.Micro: BandwidthBench.BitStream | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.WriteInput | no |
+| `BitWriter.Mark()` | instance | Py.Micro: BandwidthBench.BitStream | measured | no |
+| `BitWriter.Rewind(in BitMark)` | instance | Py.Micro: BandwidthBench.BitStream | measured | no |
+| `BitWriter.Flush()` | instance | Py.Micro: BandwidthBench.BitStream | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.WriteInput | no |
 
 ### BodyListCollector (`src/Py/Queries/Queries.cs`)
 
@@ -111,7 +121,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `BodyStates.DequantiseRotation(int, int, int, int, int)` | kernel | Py.Micro: BandwidthBench.QuantiseOne | measured | no |
 | `BodyStates.Quantise(in Pose, V3, V3, in BodyQuant, long)` | kernel | Py.Micro: BandwidthBench.QuantiseOne | measured | no |
 | `BodyStates.Dequantise(in QBody, in BodyQuant, out Pose, out V3, out V3)` | kernel | Py.Micro: BandwidthBench.QuantiseOne | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.Step | no |
-| `BodyStates.Same(in QBody, in QBody)` | kernel | Py.Micro: BandwidthBench.QuantiseOne; Py.Bench: SoakBench.Run; +1 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via StateSender.Write | no |
+| `BodyStates.Same(in QBody, in QBody)` | kernel | Py.Micro: BandwidthBench.QuantiseOne; Py.Bench: SoakBench.Run; +1 more | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing | no |
 | `BodyStates.Capture(in World, ReadOnlySpan<int>, in BodyQuant, Span<QBody>)` | kernel | Py.Micro: BandwidthBench.Capture; Py.Bench: SoakBench.Run; +1 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing | no |
 | `BodyStates.QuantiseWorldBodies(ref World, ReadOnlySpan<int>, in BodyQuant, Span<QBody>)` | kernel | Py.Micro: BandwidthBench.QuantiseWorldBodies | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing | no |
 | `BodyStates.Apply(ref World, ReadOnlySpan<int>, ReadOnlySpan<QBody>, long, in BodyQuant)` | kernel | Py.Micro: BandwidthBench.Apply | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing | no |
@@ -132,7 +142,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `Buf.Resize(int)` | instance | Py.Micro: MemoryBench.BufResize; Py.Micro: ShapeBuildBench.AddSphere; +7 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `Buf.AddRange(T*, int)` | instance | Py.Micro: MemoryBench.BufAddRange; Py.Micro: MemoryBench.BufRemoveAtSwapBack | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `Buf.Add(in T)` | instance | Py.Micro: MemoryBench.BufAdd; Py.Bench: SoakBench.Run; +11 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
-| `Buf.Clear()` | instance | Py.Micro: BulletBench.GatherThousand; Py.Micro: ClothBench.ApplyPushes; +105 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
+| `Buf.Clear()` | instance | Py.Micro: BulletBench.GatherThousand; Py.Micro: ClothBench.ApplyPushes; +106 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `Buf.RemoveAtSwapBack(int)` | instance | Py.Micro: MemoryBench.BufRemoveAtSwapBack | measured | no |
 | `Buf.CopyFrom(in Buf<T>)` | instance | Py.Micro: MemoryBench.BufCopyFrom | measured | no |
 | `Buf.Dispose()` | wrapper -> PyMemory.Free | Py.Micro: MemoryBench.BufGrowAndDispose | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
@@ -172,14 +182,21 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 |---|---|---|---|---|
 | `ClosestCollector.Add(in T)` | instance | Py.Micro: MemoryBench.ClosestCollectorAdd | measured | no |
 
-### Cloth (`src/Py/World/Cloth.cs`)
+### Cloth (`src/Py/World/Cloth.Coupling.cs`, `src/Py/World/Cloth.cs`)
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `Cloth.Create(int, int)` | kernel | Py.Micro: ClothBench.CreateDispose | measured | no |
-| `Cloth.Position(int)` | instance | Py.Micro: ClothBench.BuildRopes; Py.Micro: ClothBench.Read | yes: Py.Tests: ClothTests.WarmStepAllocatesNothing via Cloth.Step | no |
+| `Cloth.Batch(int)` | instance | Py.Micro: ClothCouplingBench.Batches | measured | no |
+| `Cloth.Color()` | instance | Py.Micro: ClothCouplingBench.Color | yes: Py.Tests: ClothCouplingTests.WarmCoupledStepAllocatesNothing via Cloth.Recolor | no |
+| `Cloth.Recolor()` | instance | Py.Micro: ClothCouplingBench.Recolor | yes: Py.Tests: ClothCouplingTests.WarmCoupledStepAllocatesNothing | no |
+| `Cloth.ColorLinks(ClothLink*, int, int*, int, ref Buf<ClothBatch>)` | kernel | Py.Micro: ClothCouplingBench.ColorLinks | yes: Py.Tests: ClothCouplingTests.WarmCoupledStepAllocatesNothing via Cloth.Recolor | no |
+| `Cloth.Begin(in World, float, int, V3, in VolumeSet)` | instance | Py.Micro: ClothCouplingBench.BeginVolumes | yes: Py.Tests: ClothCouplingTests.WarmCoupledStepAllocatesNothing via Cloth.Step | no |
+| `Cloth.Couple(ref ClothJob, in World)` | instance | Py.Micro: ClothCouplingBench.Couple | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | no |
+| `Cloth.SortPushes(Push*, int)` | kernel | Py.Micro: ClothCouplingBench.SortPushes | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | no |
+| `Cloth.Create(int, int)` | kernel | Py.Micro: BlocksBench.BendRope; Py.Micro: ClothBench.CreateDispose | measured | no |
+| `Cloth.Position(int)` | instance | Py.Micro: ClothBench.BuildRopes; Py.Micro: ClothBench.Read | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | no |
 | `Cloth.Velocity(int)` | instance | Py.Micro: ClothBench.Read | measured | no |
-| `Cloth.SetPosition(int, V3)` | instance | Py.Micro: ClothBench.BuildParticles | yes: Py.Tests: ClothTests.WarmStepAllocatesNothing via Cloth.Step | no |
+| `Cloth.SetPosition(int, V3)` | instance | Py.Micro: ClothBench.BuildParticles | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | no |
 | `Cloth.AddParticle(V3, float, float)` | instance | Py.Micro: ClothBench.BuildParticles | measured | no |
 | `Cloth.AddLink(int, int, float)` | wrapper -> M.Distance | Py.Micro: ClothBench.BuildParticles | measured | no |
 | `Cloth.AddLink(int, int, float, float)` | instance | Py.Micro: ClothBench.BuildParticles | measured | no |
@@ -188,33 +205,45 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `Cloth.Attach(int, int, V3, float, bool)` | instance | Py.Micro: ClothBench.BuildRopes | measured | no |
 | `Cloth.Unpin(int)` | instance | Py.Micro: ClothBench.BuildRopes | measured | no |
 | `Cloth.Clear()` | instance | Py.Micro: ClothBench.BuildRopes; Py.Micro: ClothBench.BuildSheet; +1 more | measured | no |
-| `Cloth.Rope(V3, V3, int, float, float, float)` | instance | Py.Micro: ClothBench.BuildRopes | measured | no |
+| `Cloth.Rope(V3, V3, int, float, float, float)` | instance | Py.Micro: BlocksBench.BendRope; Py.Micro: ClothBench.BuildRopes | measured | no |
+| `Cloth.AddBend(int, int, int, float)` | wrapper -> M.Distance | Py.Micro: BlocksBench.BendRope | measured | no |
+| `Cloth.Bend(in ClothRange, float)` | instance | Py.Micro: BlocksBench.BendRope | measured | no |
 | `Cloth.Sheet(V3, V3, V3, float, float, int, int, float, float, float, float)` | wrapper -> M.NormalizeSafe | Py.Micro: ClothBench.BuildSheet | measured | no |
-| `Cloth.Begin(in World, float, int, V3)` | instance | Py.Micro: ClothBench.BeginEnd | yes: Py.Tests: ClothTests.WarmStepAllocatesNothing via Cloth.Step | no |
-| `Cloth.End(in ClothJob)` | wrapper -> M.LengthSq | Py.Micro: ClothBench.BeginEnd | yes: Py.Tests: ClothTests.WarmStepAllocatesNothing via Cloth.Step | no |
-| `Cloth.ApplyPushes(ref World)` | instance | Py.Micro: ClothBench.ApplyPushes; Py.Bench: SoakBench.Run; +1 more | yes: Py.Tests: ClothTests.WarmStepAllocatesNothing | no |
-| `Cloth.Step(ref Cloth, in World, float, int)` | kernel | Py.Micro: ClothBench.StepRopes | measured | via ClothKernels.Velocities |
+| `Cloth.Begin(in World, float, int, V3)` | instance | Py.Micro: ClothBench.BeginEnd | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | no |
+| `Cloth.End(in ClothJob)` | wrapper -> M.LengthSq | Py.Micro: ClothBench.BeginEnd; Py.Micro: ClothCouplingBench.BeginVolumes | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | no |
+| `Cloth.ApplyPushes(ref World)` | instance | Py.Micro: ClothBench.ApplyPushes; Py.Bench: SoakBench.Run; +1 more | yes: Py.Tests: ClothCouplingTests.WarmCoupledStepAllocatesNothing | no |
+| `Cloth.Step(ref Cloth, in World, float, int)` | kernel | Py.Micro: ClothBench.StepRopes; Py.Micro: ClothCouplingBench.StepSheetPlain; +2 more | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing | via ClothKernels.Velocities |
 | `Cloth.Step(ref Cloth, in World, float, int, V3)` | kernel | Py.Micro: ClothBench.StepSheet | measured | via ClothKernels.Velocities |
-| `Cloth.Step(ref Cloth, in World, float, int, V3, int)` | kernel | Py.Micro: ClothBench.StepRopesRanges4; Py.Bench: SoakBench.Run; +1 more | yes: Py.Tests: ClothTests.WarmStepAllocatesNothing | via ClothKernels.Velocities |
-| `Cloth.Capture(byte*)` | instance | Py.Micro: ClothBench.CaptureSheet | yes: Py.Tests: ClothTests.WarmStepAllocatesNothing | no |
-| `Cloth.Digest()` | wrapper -> PyHash.Start | Py.Micro: ClothBench.DigestSheet; Py.Bench: SoakBench.Run; +1 more | yes: Py.Tests: ClothTests.WarmStepAllocatesNothing | via PyHash.Blocks |
-| `Cloth.Restore(byte*)` | instance | Py.Micro: ClothBench.StepRopes; Py.Micro: ClothBench.StepRopesRanges4; +3 more | yes: Py.Tests: ClothTests.WarmStepAllocatesNothing | no |
-| `Cloth.Dispose()` | instance | Py.Micro: ClothBench.CreateDispose | measured | no |
+| `Cloth.Step(ref Cloth, in World, float, int, V3, int)` | kernel | Py.Micro: ClothBench.StepRopesRanges4; Py.Micro: ClothCouplingBench.StepSheetCoupledRanges4; +2 more | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | via ClothKernels.Velocities |
+| `Cloth.Step(ref Cloth, in World, in VolumeSet, float, int, V3, int)` | kernel | Py.Micro: ClothCouplingBench.StepSheetVolumes | yes: Py.Tests: ClothCouplingTests.WarmCoupledStepAllocatesNothing | via ClothKernels.Velocities |
+| `Cloth.Capture(byte*)` | instance | Py.Micro: ClothBench.CaptureSheet | yes: Py.Tests: ClothCouplingTests.WarmCoupledStepAllocatesNothing | no |
+| `Cloth.Digest()` | wrapper -> PyHash.Start | Py.Micro: ClothBench.DigestSheet; Py.Bench: SoakBench.Run; +1 more | yes: Py.Tests: ClothCouplingTests.WarmCoupledStepAllocatesNothing | via PyHash.Blocks |
+| `Cloth.Restore(byte*)` | instance | Py.Micro: ClothBench.StepRopes; Py.Micro: ClothBench.StepRopesRanges4; +8 more | yes: Py.Tests: ClothCouplingTests.WarmCoupledStepAllocatesNothing | no |
+| `Cloth.Dispose()` | instance | Py.Micro: BlocksBench.BendRope; Py.Micro: ClothBench.CreateDispose | measured | no |
 
-### ClothKernels (`src/Py/World/Cloth.cs`)
+### ClothKernels (`src/Py/World/Cloth.Coupling.cs`, `src/Py/World/Cloth.cs`)
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
+| `ClothKernels.SampleWind(WindVolume*, int, in Filter, V3, V3)` | kernel | Py.Micro: ClothCouplingBench.SampleWind | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | no |
+| `ClothKernels.SolveColored(in ClothJob, int)` | kernel | Py.Micro: ClothCouplingBench.SolveColored | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | no |
+| `ClothKernels.SolveLinks(in ClothJob, int, int)` | kernel | Py.Micro: ClothCouplingBench.SolveLinks | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | no |
+| `ClothKernels.SolveWeldLinks(in ClothJob, int, int)` | kernel | Py.Micro: ClothCouplingBench.SolveWeldLinks | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | no |
+| `ClothKernels.CollideCoupled(in ClothJob, in World)` | kernel | Py.Micro: ClothCouplingBench.CollideCoupled | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | via M.Max |
+| `ClothKernels.Sweep(in ShapeStore, in ClothCandidate, V3, V3, float, bool, float, out float, out V3)` | kernel | Py.Micro: ClothCouplingBench.SweepBox; Py.Micro: ClothCouplingBench.SweepMeshOneSided | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | via M.Max |
 | `ClothKernels.IntegrateScalar(float*, float*, float*, float*, float*, float*, float*, float*, float*, float*, V3, V3, float, float, float, int)` | kernel | Py.Micro: ClothIntegrateBench.Scalar | measured | no |
-| `ClothKernels.Integrate(float*, float*, float*, float*, float*, float*, float*, float*, float*, float*, V3, V3, float, float, float, int)` | kernel | Py.Micro: ClothIntegrateBench.Simd | yes: Py.Tests: ClothTests.WarmStepAllocatesNothing via Cloth.Step | yes |
-| `ClothKernels.Integrate(in ClothJob, int, int)` | kernel | Py.Micro: ClothBench.IntegrateSheet | yes: Py.Tests: ClothTests.WarmStepAllocatesNothing via Cloth.Step | via ClothKernels.Integrate |
-| `ClothKernels.Velocities(in ClothJob, int, int)` | kernel | Py.Micro: ClothBench.VelocitiesSheet | yes: Py.Tests: ClothTests.WarmStepAllocatesNothing via Cloth.Step | yes |
-| `ClothKernels.Drive(in ClothJob)` | kernel | Py.Micro: ClothBench.DriveSettle | yes: Py.Tests: ClothTests.WarmStepAllocatesNothing via Cloth.Step | no |
-| `ClothKernels.Settle(in ClothJob)` | kernel | Py.Micro: ClothBench.DriveSettle | yes: Py.Tests: ClothTests.WarmStepAllocatesNothing via Cloth.Step | no |
-| `ClothKernels.Solve(in ClothJob)` | kernel | Py.Micro: ClothBench.SolveSheet | yes: Py.Tests: ClothTests.WarmStepAllocatesNothing via Cloth.Step | no |
-| `ClothKernels.Gather(in ClothJob, in World, int, int)` | kernel | Py.Micro: ClothBench.Gather | yes: Py.Tests: ClothTests.WarmStepAllocatesNothing via Cloth.Step | via Wide.OverlapMask |
-| `ClothKernels.Collide(in ClothJob, in World, int, int)` | kernel | Py.Micro: ClothBench.CollideSheet | yes: Py.Tests: ClothTests.WarmStepAllocatesNothing via Cloth.Step | via M.Max |
-| `ClothKernels.Contact(in ShapeStore, in ClothCandidate, V3, float, out float, out V3)` | kernel | Py.Micro: ClothBench.Contact | yes: Py.Tests: ClothTests.WarmStepAllocatesNothing via Cloth.Step | via M.Max |
+| `ClothKernels.Integrate(float*, float*, float*, float*, float*, float*, float*, float*, float*, float*, V3, V3, float, float, float, int)` | kernel | Py.Micro: ClothIntegrateBench.Simd | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | yes |
+| `ClothKernels.Integrate(in ClothJob, int, int)` | kernel | Py.Micro: ClothBench.IntegrateSheet | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | via ClothKernels.Integrate |
+| `ClothKernels.Velocities(in ClothJob, int, int)` | kernel | Py.Micro: ClothBench.VelocitiesSheet | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | yes |
+| `ClothKernels.Drive(in ClothJob)` | kernel | Py.Micro: ClothBench.DriveSettle | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | no |
+| `ClothKernels.Settle(in ClothJob)` | kernel | Py.Micro: ClothBench.DriveSettle | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | no |
+| `ClothKernels.Solve(in ClothJob)` | kernel | Py.Micro: ClothBench.SolveSheet | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | no |
+| `ClothKernels.SolveRest(in ClothJob)` | kernel | Py.Micro: ClothCouplingBench.SolveRest | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | no |
+| `ClothKernels.Bends(in ClothJob, ClothBend*, int, float)` | kernel | Py.Micro: BlocksBench.Bends | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | no |
+| `ClothKernels.Gather(in ClothJob, in World, int, int)` | kernel | Py.Micro: ClothBench.Gather | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | via Wide.OverlapMask |
+| `ClothKernels.Collide(in ClothJob, in World, int, int)` | kernel | Py.Micro: ClothBench.CollideSheet | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | via M.Max |
+| `ClothKernels.Contact(in ShapeStore, in ClothCandidate, V3, float, out float, out V3)` | kernel | Py.Micro: ClothBench.Contact | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | via M.Max |
+| `ClothKernels.Contact(in ShapeStore, in ClothCandidate, V3, float, bool, out float, out V3)` | kernel | Py.Micro: ClothCouplingBench.ContactMeshOneSided | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | via M.Max |
 
 ### ClothRange (`src/Py/World/Cloth.cs`)
 
@@ -262,7 +291,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 |---|---|---|---|---|
 | `Convex.FromShape(in ShapeStore, in Shape, in Pose)` | kernel | Py.Micro: NarrowBench.FromShapeBoxOnly; Py.Micro: NarrowBench.SnapFaceNormalBox; +2 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `Convex.Triangle(V3, V3, V3, float)` | kernel | Py.Bench: Program.CapsuleDistance | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
-| `Convex.Point(V3, float)` | kernel | Py.Micro: GeometryBench.ConvexPoint; Py.Micro: QueryBench.CastConvexSphereBox | yes: Py.Tests: ClothTests.WarmStepAllocatesNothing via Cloth.Step | no |
+| `Convex.Point(V3, float)` | kernel | Py.Micro: GeometryBench.ConvexPoint; Py.Micro: QueryBench.CastConvexSphereBox | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | no |
 | `Convex.Support(V3)` | wrapper -> M.Dot | Py.Micro: GeometryBench.ConvexSupportBox; Py.Micro: GeometryBench.ConvexSupportHull | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 
 ### DestructibleDesc (`src/Py/World/Destructibles.cs`)
@@ -307,7 +336,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `EntityReceiver.Table(long)` | instance | Py.Micro: EntityPacketBench.ReceiverReceive; Py.Micro: ProductionNetBench.ApplyRemoteState | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.Step | no |
 | `EntityReceiver.EntitiesAt(long)` | instance | Py.Micro: EntityPacketBench.ReceiverReceive | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.Step | no |
 | `EntityReceiver.ExtrasAt(long)` | instance | Py.Micro: EntityPacketBench.ReceiverReceive; Py.Micro: ProductionNetBench.ApplyRemoteState | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.Step | no |
-| `EntityReceiver.Receive(byte*, int, in BodyQuant, long, out long, out NetSync)` | wrapper -> StatePacket.ReadEntityHeader | Py.Micro: EntityPacketBench.ReceiverReceive | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.Receive | no |
+| `EntityReceiver.Receive(byte*, int, in BodyQuant, long, out long, out NetSync)` | wrapper -> StatePacket.ReadEntityHeader | Py.Micro: EntityPacketBench.ReceiverReceive | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.Receive | via StatePacket.Lead |
 | `EntityReceiver.Dispose()` | instance | Py.Micro: EntityPacketBench.ChannelCreate | measured | no |
 
 ### EntitySender (`src/Py/Net/EntityChannel.cs`)
@@ -321,7 +350,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `EntitySender.View(long)` | instance | Py.Micro: EntityPacketBench.SenderWrite | measured | no |
 | `EntitySender.EntitiesAt(long)` | instance | Py.Micro: EntityPacketBench.SenderWrite | measured | no |
 | `EntitySender.ExtrasAt(long)` | instance | Py.Micro: EntityPacketBench.SenderWrite | measured | no |
-| `EntitySender.Write(ReadOnlySpan<QBody>, ReadOnlySpan<NetEntity>, ReadOnlySpan<int>, long, in BodyQuant, in StateView, in NetSync, byte*, int)` | wrapper -> StatePacket.EncodeEntities | Py.Micro: EntityPacketBench.SenderWrite; Py.Micro: EntityPacketBench.ReceiverReceive | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetServer.WriteSnapshot | no |
+| `EntitySender.Write(ReadOnlySpan<QBody>, ReadOnlySpan<NetEntity>, ReadOnlySpan<int>, long, in BodyQuant, in StateView, in NetSync, byte*, int)` | wrapper -> StatePacket.EncodeEntities | Py.Micro: EntityPacketBench.SenderWrite; Py.Micro: EntityPacketBench.ReceiverReceive | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetServer.WriteSnapshot | via StatePacket.Lead |
 | `EntitySender.Dispose()` | instance | Py.Micro: EntityPacketBench.ChannelCreate | measured | no |
 
 ### Filter (`src/Py/Collision/Filter.cs`)
@@ -347,7 +376,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
 | `Gjk.ClosedForm(in Convex, in Convex, out ConvexDistance)` | kernel | Py.Micro: QueryBench.ClosedFormSphereCapsule; Py.Micro: QueryBench.ClosedFormCapsuleBox | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | via M.Max |
-| `Gjk.HasClosedForm(ShapeType, ShapeType)` | kernel | Py.Micro: QueryBench.HasClosedForm | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | no |
+| `Gjk.HasClosedForm(ShapeType, ShapeType)` | kernel | Py.Micro: QueryBench.HasClosedForm | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | no |
 | `Gjk.SphereSphere(V3, float, V3, float)` | kernel | Py.Micro: QueryBench.SphereSphere | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `Gjk.SphereCapsule(V3, float, V3, V3, float)` | kernel | Py.Micro: QueryBench.SphereCapsule | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `Gjk.CapsuleCapsule(V3, V3, float, V3, V3, float)` | kernel | Py.Micro: QueryBench.CapsuleCapsule | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
@@ -358,7 +387,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `Gjk.ClosestOnSegment(V3, V3, V3)` | kernel | Py.Micro: QueryBench.ClosestOnSegment | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `Gjk.SegmentSegment(in V3, in V3, in V3, in V3, out float, out float, out V3, out V3)` | kernel | Py.Micro: QueryBench.SegmentSegment | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `Gjk.ClosestOnTriangle(V3, V3, V3, V3)` | kernel | Py.Micro: QueryBench.ClosestOnTriangle | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
-| `Gjk.Distance(in Convex, in Convex)` | kernel | Py.Bench: Program.CapsuleDistance; Py.Bench: Program.SphereSphere | yes: Py.Tests: ClothTests.WarmStepAllocatesNothing via Cloth.Step | via M.Min |
+| `Gjk.Distance(in Convex, in Convex)` | kernel | Py.Bench: Program.CapsuleDistance; Py.Bench: Program.SphereSphere | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | via M.Min |
 | `Gjk.GjkDistance(in Convex, in Convex)` | kernel | Py.Bench: Program.CapsuleDistance | measured | via M.Min |
 | `Gjk.CoreDistance(in Convex, in Convex)` | kernel | Py.Micro: QueryBench.CoreDistanceBoxHull; Py.Micro: QueryBench.CoreDistanceSphereHull | measured | via M.Min |
 
@@ -409,6 +438,14 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 |---|---|---|---|---|
 | `ISweepVisitor.Visit(int, ref float)` | interface | not counted | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 
+### InputEvent (`src/Py/Net/InputEvent.cs`)
+
+| Method | Kind | Benchmark | Alloc-free | SIMD |
+|---|---|---|---|---|
+| `InputEvent.Press(byte)` | kernel | Py.Micro: BlocksBench.InputEvents | measured | no |
+| `InputEvent.Presses(byte, byte)` | kernel | Py.Micro: BlocksBench.InputEvents | measured | no |
+| `InputEvent.Consume(byte, ref byte)` | kernel | Py.Micro: BlocksBench.InputEvents | measured | no |
+
 ### Joint (`src/Py/Dynamics/Joint.cs`)
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
@@ -421,6 +458,8 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `Joint.ConeTwist(int, Pose, int, Pose, float, float, float)` | kernel | Py.Micro: RagdollBench.ConeTwistFactory | yes: Py.Tests: RagdollTests.WarmPathsAllocateNothing | no |
 | `Joint.ConeTwist(int, Pose, int, Pose, float, float, float, float)` | kernel | Py.Micro: RagdollBench.ConeTwistFactory | yes: Py.Tests: RagdollTests.WarmPathsAllocateNothing via Joint.ConeTwist | no |
 | `Joint.SwingTwist(Q, Q)` | kernel | Py.Micro: RagdollBench.SwingTwist | yes: Py.Tests: RagdollTests.WarmPathsAllocateNothing | no |
+| `Joint.Servo(int, Pose, int, Pose, float, float, float, float)` | kernel | Py.Micro: BlocksBench.Builders | measured | no |
+| `Joint.Dof(int, Pose, int, Pose, byte)` | kernel | Py.Micro: BlocksBench.Builders | measured | no |
 | `Joint.Fixed(int, Pose, int, Pose)` | kernel | Py.Micro: GeometryBench.JointFixed | yes: Py.Tests: DestructionTests.UpdateAllocatesNothingWarmWithAndWithoutBreaks via Destructibles.Update | no |
 | `Joint.Prismatic(int, Pose, int, Pose)` | kernel | Py.Micro: GeometryBench.JointPrismatic | yes: Py.Tests: PrismaticJointTests.JointFactoriesAllocateNothing | no |
 | `Joint.Prismatic(int, Pose, int, Pose, float, float)` | kernel | Py.Micro: GeometryBench.JointPrismaticLimited | yes: Py.Tests: PrismaticJointTests.JointFactoriesAllocateNothing | no |
@@ -443,7 +482,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `M.Min(float, float)` | kernel | Py.Micro: MathBench.MinFloat | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | yes |
 | `M.TrailingZeros(ulong)` | kernel | Py.Micro: MathBench.TrailingZeros | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `M.Max(float, float)` | kernel | Py.Micro: MathBench.MaxFloat; Py.Bench: SoakBench.Run; +1 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | yes |
-| `M.Min(int, int)` | kernel | Py.Micro: MathBench.MinInt | yes: Py.Tests: ClothTests.WarmStepAllocatesNothing via Cloth.Step | no |
+| `M.Min(int, int)` | kernel | Py.Micro: MathBench.MinInt | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | no |
 | `M.Max(int, int)` | kernel | Py.Micro: MathBench.MaxInt | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `M.Clamp(float, float, float)` | kernel | Py.Micro: MathBench.Clamp | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `M.Saturate(float)` | kernel | Py.Micro: MathBench.Saturate | yes: Py.Tests: PoseInterpTests.SmoothingAllocatesNothing via PoseInterp.Decay | no |
@@ -505,7 +544,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `Narrow.CastConvex(in Convex, in V3, in Convex, float, out float, out V3, out V3)` | kernel | Py.Micro: QueryBench.CastConvexSphereBox; Py.Micro: QueryBench.CastConvexCapsuleBox; +1 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | via M.Min |
+| `Narrow.CastConvex(in Convex, in V3, in Convex, float, out float, out V3, out V3)` | kernel | Py.Micro: QueryBench.CastConvexSphereBox; Py.Micro: QueryBench.CastConvexCapsuleBox; +1 more | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | via M.Min |
 | `Narrow.RayConvex(in V3, in V3, in Convex, float, out float, out V3)` | kernel | Py.Micro: QueryBench.RayConvexBox; Py.Micro: QueryBench.RayConvexHull | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | via M.Min |
 | `Narrow.RaySphere(V3, V3, V3, float, float, out float, out V3)` | kernel | Py.Micro: QueryBench.RaySphere | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | via M.Max |
 | `Narrow.RayCapsule(V3, V3, V3, V3, float, float, out float, out V3)` | kernel | Py.Micro: QueryBench.RayCapsule | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | via M.Max |
@@ -562,8 +601,8 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 |---|---|---|---|---|
 | `Pose.Apply(V3)` | instance | Py.Micro: NarrowBench.CastSphereBox; Py.Micro: NarrowBench.DistanceSphereBox; +6 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `Pose.Rotate(V3)` | instance | Py.Micro: NarrowBench.CastSphereBox; Py.Micro: NarrowBench.SnapFaceNormalBox; +2 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
-| `Pose.InverseApply(V3)` | wrapper -> M.Conjugate | Py.Micro: GeometryBench.PoseInverseApply | yes: Py.Tests: ClothTests.WarmStepAllocatesNothing via Cloth.Step | no |
-| `Pose.InverseRotate(V3)` | wrapper -> M.Conjugate | Py.Micro: GeometryBench.PoseInverseRotate | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | no |
+| `Pose.InverseApply(V3)` | wrapper -> M.Conjugate | Py.Micro: GeometryBench.PoseInverseApply | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | no |
+| `Pose.InverseRotate(V3)` | wrapper -> M.Conjugate | Py.Micro: GeometryBench.PoseInverseRotate | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | no |
 | `Pose.Inverse()` | wrapper -> M.Conjugate | Py.Micro: GeometryBench.PoseInverse | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `Pose.operator Multiply(Pose, Pose)` | kernel | Py.Micro: GeometryBench.PoseTimesPose | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `Pose.Equals(Pose)` | instance | Py.Micro: GeometryBench.PoseEquals | measured | no |
@@ -597,11 +636,11 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `PoseInterp.Nlerp(Q, Q, float)` | kernel | Py.Micro: PoseInterpBench.Nlerp | yes: Py.Tests: LagCompTests.WarmQueriesAllocateNothing via PoseHistory.TryGetPose | no |
 | `PoseInterp.Lerp(in Pose, in Pose, float)` | kernel | Py.Micro: PoseInterpBench.Lerp | yes: Py.Tests: LagCompTests.WarmQueriesAllocateNothing via PoseHistory.TryGetPose | no |
 | `PoseInterp.Slerp(in Pose, in Pose, float)` | kernel | Py.Micro: PoseInterpBench.Slerp | yes: Py.Tests: PoseInterpTests.SmoothingAllocatesNothing | no |
-| `PoseInterp.LerpAll(Pose*, Pose*, float, Pose*, int)` | kernel | Py.Micro: PoseInterpBench.LerpAll | yes: Py.Tests: PoseInterpTests.SmoothingAllocatesNothing | no |
+| `PoseInterp.LerpAll(Pose*, Pose*, float, Pose*, int)` | kernel | Py.Micro: PoseInterpBench.LerpAll | yes: Py.Tests: PoseInterpTests.SmoothingAllocatesNothing | yes |
 | `PoseInterp.Correct(in Pose, in Pose)` | kernel | Py.Micro: PoseInterpBench.Correct | yes: Py.Tests: PoseInterpTests.SmoothingAllocatesNothing | no |
-| `PoseInterp.Decay(PoseOffset*, int, float)` | kernel | Py.Micro: PoseInterpBench.Decay | yes: Py.Tests: PoseInterpTests.SmoothingAllocatesNothing | no |
+| `PoseInterp.Decay(PoseOffset*, int, float)` | kernel | Py.Micro: PoseInterpBench.Decay | yes: Py.Tests: PoseInterpTests.SmoothingAllocatesNothing | yes |
 | `PoseInterp.Apply(in Pose, in PoseOffset)` | kernel | Py.Micro: PoseInterpBench.Apply | yes: Py.Tests: PoseInterpTests.SmoothingAllocatesNothing via PoseInterp.ApplyAll | via M.Max |
-| `PoseInterp.ApplyAll(Pose*, PoseOffset*, Pose*, int)` | kernel | Py.Micro: PoseInterpBench.ApplyAll | yes: Py.Tests: PoseInterpTests.SmoothingAllocatesNothing | via M.Max |
+| `PoseInterp.ApplyAll(Pose*, PoseOffset*, Pose*, int)` | kernel | Py.Micro: PoseInterpBench.ApplyAll | yes: Py.Tests: PoseInterpTests.SmoothingAllocatesNothing | yes |
 
 ### ProjectileKernels (`src/Py/World/Projectiles.cs`)
 
@@ -625,23 +664,23 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `Projectiles.Kill(int)` | wrapper -> ProjectileKernels.Clear | Py.Micro: ProjectileStoreBench.SpawnKill | measured | no |
 | `Projectiles.Clear()` | wrapper -> ProjectileKernels.Clear | Py.Micro: ProjectileStoreBench.SpawnClear | measured | no |
 | `Projectiles.Job(V3, float)` | instance | Py.Micro: ProjectileBench.RestoreStepRanges; Py.Micro: ProjectileBench.Job; +2 more | yes: Py.Tests: ProjectileTests.WarmStepAllocatesNothing via Projectiles.Step | no |
-| `Projectiles.Step(in World, float, ref Buf<ProjectileHit>)` | wrapper -> ProjectileKernels.StepRange | Py.Micro: ProjectileBench.RestoreStep | yes: Py.Tests: ProjectileTests.WarmStepAllocatesNothing | via Wide.RayMask |
+| `Projectiles.Step(in World, float, ref Buf<ProjectileHit>)` | wrapper -> ProjectileKernels.StepRange | Py.Micro: ProjectileBench.RestoreStep; Py.Micro: ProjectileBench.RestoreStepBursts | yes: Py.Tests: ProjectileTests.WarmStepAllocatesNothing | via Wide.RayMask |
 | `Projectiles.Finish(int)` | instance | Py.Micro: ProjectileBench.RestoreStepRanges; Py.Bench: SoakBench.Run; +1 more | yes: Py.Tests: ProjectileTests.WarmStepAllocatesNothing via Projectiles.Step | no |
 | `Projectiles.ApplyImpacts(ref World, in Buf<ProjectileHit>, float)` | kernel | Py.Micro: ProjectileBench.ApplyImpacts; Py.Bench: SoakBench.Run; +1 more | yes: Py.Tests: ProjectileTests.WarmStepAllocatesNothing | no |
 | `Projectiles.Capture(byte*)` | instance | Py.Micro: ProjectileBench.Capture | yes: Py.Tests: ProjectileTests.WarmStepAllocatesNothing | no |
 | `Projectiles.Digest()` | wrapper -> PyHash.Start | Py.Micro: ProjectileBench.Digest; Py.Bench: SoakBench.Run; +1 more | yes: Py.Tests: ProjectileTests.WarmStepAllocatesNothing | via PyHash.Blocks |
-| `Projectiles.Restore(byte*)` | instance | Py.Micro: ProjectileBench.Restore; Py.Micro: ProjectileBench.RestoreStep; +1 more | yes: Py.Tests: ProjectileTests.WarmStepAllocatesNothing | no |
+| `Projectiles.Restore(byte*)` | instance | Py.Micro: ProjectileBench.Restore; Py.Micro: ProjectileBench.RestoreStep; +2 more | yes: Py.Tests: ProjectileTests.WarmStepAllocatesNothing | no |
 | `Projectiles.Dispose()` | instance | Py.Micro: ProjectileStoreBench.CreateDispose | measured | no |
 
 ### PyHash (`src/Py/World/PyHash.cs`)
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `PyHash.Init(int)` | kernel | Py.Micro: HashBench.SmallHash | yes: Py.Tests: ClothTests.WarmStepAllocatesNothing via Cloth.Digest | no |
+| `PyHash.Init(int)` | kernel | Py.Micro: HashBench.SmallHash | yes: Py.Tests: ClothCouplingTests.WarmCoupledStepAllocatesNothing via Cloth.Digest | no |
 | `PyHash.Secret(int)` | kernel | Py.Micro: HashBench.SmallHash | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
-| `PyHash.Start(ulong*)` | kernel | Py.Micro: HashBench.BlocksScalarPerByte; Py.Micro: HashBench.Blocks128PerByte; +4 more | yes: Py.Tests: ClothTests.WarmStepAllocatesNothing via Cloth.Digest | no |
+| `PyHash.Start(ulong*)` | kernel | Py.Micro: HashBench.BlocksScalarPerByte; Py.Micro: HashBench.Blocks128PerByte; +4 more | yes: Py.Tests: ClothCouplingTests.WarmCoupledStepAllocatesNothing via Cloth.Digest | no |
 | `PyHash.Mix(ulong)` | kernel | Py.Micro: HashBench.SmallHash; Py.Bench: ScaleBench.Agents; +3 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
-| `PyHash.Finish(ulong*, long)` | kernel | Py.Micro: HashBench.SmallHash | yes: Py.Tests: ClothTests.WarmStepAllocatesNothing via Cloth.Digest | no |
+| `PyHash.Finish(ulong*, long)` | kernel | Py.Micro: HashBench.SmallHash | yes: Py.Tests: ClothCouplingTests.WarmCoupledStepAllocatesNothing via Cloth.Digest | no |
 | `PyHash.Of(byte*, long)` | kernel | Py.Micro: HashBench.HashPerByte; Py.Bench: ScaleBench.Agents; +1 more | yes: Py.Tests: DestructionTests.UpdateAllocatesNothingWarmWithAndWithoutBreaks via Destructibles.Digest | via PyHash.Blocks |
 | `PyHash.Tail(ulong*, byte*, long, ulong)` | kernel | Py.Micro: HashBench.SmallHash | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | via PyHash.Blocks |
 | `PyHash.Blocks(ulong*, byte*, long, ulong)` | kernel | Py.Micro: HashBench.BlocksScalarPerByte; Py.Micro: HashBench.Blocks128PerByte; +3 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | yes |
@@ -707,9 +746,9 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `ShapeTraverse.Sweep<V>(in ShapeStore, in Shape, in V3, in V3, in V3, float, ref V)` | kernel | Py.Micro: QueryBench.SweepMesh; Py.Micro: QueryBench.SweepHeightfield | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | via M.Max |
+| `ShapeTraverse.Sweep<V>(in ShapeStore, in Shape, in V3, in V3, in V3, float, ref V)` | kernel | Py.Micro: QueryBench.SweepMesh; Py.Micro: QueryBench.SweepHeightfield | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | via M.Max |
 | `ShapeTraverse.Overlap<V>(in ShapeStore, in Shape, in Aabb, ref V)` | kernel | Py.Micro: QueryBench.OverlapMesh | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | via M.Max |
-| `ShapeTraverse.Nearest<V>(in ShapeStore, in Shape, in Aabb, float, ref V)` | kernel | Py.Micro: QueryBench.NearestMesh | yes: Py.Tests: ClothTests.WarmStepAllocatesNothing via Cloth.Step | via M.Max |
+| `ShapeTraverse.Nearest<V>(in ShapeStore, in Shape, in Aabb, float, ref V)` | kernel | Py.Micro: QueryBench.NearestMesh | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | via M.Max |
 
 ### SnapshotDelta (`src/Py/World/SnapshotDelta.cs`)
 
@@ -728,17 +767,17 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 |---|---|---|---|---|
 | `StatePacket.MaxEntityBits(in BodyQuant, int)` | kernel | Py.Micro: EntityPacketBench.EntityHeader | measured | no |
 | `StatePacket.MaxEntityPacketBytes(int, in BodyQuant, int)` | kernel | Py.Micro: EntityPacketBench.EntityHeader | measured | no |
-| `StatePacket.PrioritiseEntities(ReadOnlySpan<QBody>, ReadOnlySpan<QBody>, in BodyQuant, in StateView, Span<float>, Span<ulong>)` | kernel | Py.Micro: EntityPacketBench.PrioritiseEntities | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetServer.WriteSnapshot | no |
-| `StatePacket.EncodeEntities(ReadOnlySpan<QBody>, ReadOnlySpan<NetEntity>, ReadOnlySpan<int>, ReadOnlySpan<QBody>, ReadOnlySpan<NetEntity>, ReadOnlySpan<int>, long, long, int, in BodyQuant, in StateView, in NetSync, Span<float>, Span<ulong>, Span<QBody>, Span<NetEntity>, Span<int>, byte*, int)` | kernel | Py.Micro: EntityPacketBench.EncodeEntities; Py.Micro: EntityPacketBench.EncodeEntitiesJoin | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetServer.WriteSnapshot | no |
+| `StatePacket.PrioritiseEntities(ReadOnlySpan<QBody>, ReadOnlySpan<QBody>, in BodyQuant, in StateView, Span<float>, Span<ulong>)` | kernel | Py.Micro: EntityPacketBench.PrioritiseEntities | yes: Py.Tests: NetPackTests.WarmEntityEncodeAndDecodeAllocateNothing via StatePacket.EncodeEntities | no |
+| `StatePacket.EncodeEntities(ReadOnlySpan<QBody>, ReadOnlySpan<NetEntity>, ReadOnlySpan<int>, ReadOnlySpan<QBody>, ReadOnlySpan<NetEntity>, ReadOnlySpan<int>, long, long, int, in BodyQuant, in StateView, in NetSync, Span<float>, Span<ulong>, Span<QBody>, Span<NetEntity>, Span<int>, byte*, int)` | kernel | Py.Micro: EntityPacketBench.EncodeEntities; Py.Micro: EntityPacketBench.EncodeEntitiesJoin | yes: Py.Tests: NetPackTests.WarmEntityEncodeAndDecodeAllocateNothing | via StatePacket.Lead |
 | `StatePacket.ReadEntityHeader(byte*, int, long, out long, out long, out NetSync)` | kernel | Py.Micro: EntityPacketBench.EntityHeader | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.Receive | no |
-| `StatePacket.DecodeEntities(byte*, int, long, ReadOnlySpan<QBody>, ReadOnlySpan<NetEntity>, ReadOnlySpan<int>, int, in BodyQuant, Span<QBody>, Span<NetEntity>, Span<int>, out NetSync)` | kernel | Py.Micro: EntityPacketBench.DecodeEntities | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.Receive | no |
-| `StatePacket.MaxBodyBits(in BodyQuant)` | kernel | Py.Micro: BandwidthBench.Header | measured | no |
+| `StatePacket.DecodeEntities(byte*, int, long, ReadOnlySpan<QBody>, ReadOnlySpan<NetEntity>, ReadOnlySpan<int>, int, in BodyQuant, Span<QBody>, Span<NetEntity>, Span<int>, out NetSync)` | kernel | Py.Micro: EntityPacketBench.DecodeEntities | yes: Py.Tests: NetPackTests.WarmEntityEncodeAndDecodeAllocateNothing | via StatePacket.Lead |
+| `StatePacket.MaxBodyBits(in BodyQuant)` | kernel | Py.Micro: BandwidthBench.Header | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via StateSender.Write | no |
 | `StatePacket.MaxPacketBytes(int, in BodyQuant)` | kernel | Py.Micro: BandwidthBench.Header | measured | no |
 | `StatePacket.Unwrap(uint, long)` | kernel | Py.Micro: BandwidthBench.Header | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via StateReceiver.Receive | no |
-| `StatePacket.Prioritise(ReadOnlySpan<QBody>, in BodyQuant, in StateView, Span<float>, Span<ulong>)` | kernel | Py.Micro: BandwidthBench.Prioritise | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via StateSender.Write | no |
-| `StatePacket.Encode(ReadOnlySpan<QBody>, ReadOnlySpan<QBody>, long, long, in BodyQuant, in StateView, Span<float>, Span<ulong>, Span<QBody>, byte*, int)` | kernel | Py.Micro: BandwidthBench.Encode; Py.Micro: BandwidthBench.EncodeRelevant | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via StateSender.Write | no |
+| `StatePacket.Prioritise(ReadOnlySpan<QBody>, in BodyQuant, in StateView, Span<float>, Span<ulong>)` | kernel | Py.Micro: BandwidthBench.Prioritise; Py.Micro: BandwidthBench.PrioritiseAll | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via StateSender.Write | no |
+| `StatePacket.Encode(ReadOnlySpan<QBody>, ReadOnlySpan<QBody>, long, long, in BodyQuant, in StateView, Span<float>, Span<ulong>, Span<QBody>, byte*, int)` | kernel | Py.Micro: BandwidthBench.Encode; Py.Micro: BandwidthBench.EncodeRelevant | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via StateSender.Write | via StatePacket.Lead |
 | `StatePacket.ReadHeader(byte*, int, long, out long, out long)` | kernel | Py.Micro: BandwidthBench.Header | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via StateReceiver.Receive | no |
-| `StatePacket.Decode(byte*, int, long, ReadOnlySpan<QBody>, in BodyQuant, Span<QBody>)` | kernel | Py.Micro: BandwidthBench.Decode | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via StateReceiver.Receive | no |
+| `StatePacket.Decode(byte*, int, long, ReadOnlySpan<QBody>, in BodyQuant, Span<QBody>)` | kernel | Py.Micro: BandwidthBench.Decode | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via StateReceiver.Receive | via StatePacket.Lead |
 
 ### StateReceiver (`src/Py/Net/StateChannel.cs`)
 
@@ -748,7 +787,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `StateReceiver.Reset()` | instance | Py.Micro: BandwidthBench.ChannelCreate | measured | no |
 | `StateReceiver.Table(long)` | instance | Py.Micro: BandwidthBench.ReceiverReceive; Py.Bench: SoakBench.Run; +1 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via StateReceiver.Receive | no |
 | `StateReceiver.Put(long, ReadOnlySpan<QBody>)` | instance | Py.Micro: BandwidthBench.ChannelPut | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.Step | no |
-| `StateReceiver.Receive(byte*, int, in BodyQuant, long, out long)` | wrapper -> StatePacket.ReadHeader | Py.Micro: BandwidthBench.ReceiverReceive; Py.Bench: SoakBench.Run; +1 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing | no |
+| `StateReceiver.Receive(byte*, int, in BodyQuant, long, out long)` | wrapper -> StatePacket.ReadHeader | Py.Micro: BandwidthBench.ReceiverReceive; Py.Bench: SoakBench.Run; +1 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing | via StatePacket.Lead |
 | `StateReceiver.Dispose()` | instance | Py.Micro: BandwidthBench.ChannelCreate | measured | no |
 
 ### StateSender (`src/Py/Net/StateChannel.cs`)
@@ -760,7 +799,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `StateSender.Ack(long)` | instance | Py.Micro: BandwidthBench.SenderWrite; Py.Bench: SoakBench.Run; +1 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing | no |
 | `StateSender.View(long)` | instance | Py.Micro: BandwidthBench.SenderWrite; Py.Micro: BandwidthBench.ChannelPut; +2 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via StateSender.Write | no |
 | `StateSender.Put(long, ReadOnlySpan<QBody>)` | instance | Py.Micro: BandwidthBench.ChannelPut | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetServer.WriteSnapshot | no |
-| `StateSender.Write(ReadOnlySpan<QBody>, long, in BodyQuant, in StateView, byte*, int)` | wrapper -> StatePacket.Encode | Py.Micro: BandwidthBench.SenderWrite; Py.Bench: SoakBench.Run; +1 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing | no |
+| `StateSender.Write(ReadOnlySpan<QBody>, long, in BodyQuant, in StateView, byte*, int)` | wrapper -> StatePacket.Encode | Py.Micro: BandwidthBench.SenderWrite; Py.Bench: SoakBench.Run; +1 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing | via StatePacket.Lead |
 | `StateSender.Dispose()` | instance | Py.Micro: BandwidthBench.ChannelCreate | measured | no |
 
 ### StateView (`src/Py/Net/StatePacket.cs`)
@@ -841,9 +880,9 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `V3.operator Addition(V3, V3)` | kernel | Py.Micro: GeometryBench.AabbExpanded; Py.Micro: GeometryBench.AabbTransform; +57 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
+| `V3.operator Addition(V3, V3)` | kernel | Py.Micro: BlocksBench.Reach; Py.Micro: GeometryBench.AabbExpanded; +58 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `V3.operator Subtraction(V3, V3)` | kernel | Py.Micro: GeometryBench.AabbUnion; Py.Micro: GeometryBench.AabbInclude; +25 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
-| `V3.operator UnaryNegation(V3)` | kernel | Py.Micro: MathBench.Negate; Py.Character.Bench: Raycast.Run | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
+| `V3.operator UnaryNegation(V3)` | kernel | Py.Micro: BlocksBench.Reach; Py.Micro: MathBench.Negate; +1 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `V3.operator Multiply(V3, float)` | kernel | Py.Micro: GeometryBench.AabbRayHit; Py.Micro: GeometryBench.AabbRayHitAboveBelow; +43 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `V3.operator Multiply(float, V3)` | kernel | Py.Micro: MathBench.ScaleLeft | measured | no |
 | `V3.operator Multiply(V3, V3)` | kernel | Py.Vehicles.Bench: Program.MeasureWorld | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
@@ -858,8 +897,8 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `VolumeKernels.ApplyRange(in VolumeJob, int, int)` | kernel | Py.Micro: VolumeBench.WaterRangeKernel | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing via VolumeSet.Apply | via M.Max |
-| `VolumeKernels.ApplyMarked(in VolumeJob, ulong*, int, int)` | kernel | Py.Micro: VolumeBench.WaterHalfMarked | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing via VolumeSet.Apply | via M.Max |
+| `VolumeKernels.ApplyRange(in VolumeJob, int, int)` | kernel | Py.Micro: VolumeBench.WaterRangeKernel | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing via VolumeSet.Apply | via VolumeKernels.get_Wide |
+| `VolumeKernels.ApplyMarked(in VolumeJob, ulong*, int, int)` | kernel | Py.Micro: VolumeBench.WaterHalfMarked | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing via VolumeSet.Apply | via VolumeKernels.get_Wide |
 | `VolumeKernels.Explode(in World, in Explosion, int, int, Push*)` | kernel | Py.Micro: VolumeBench.ExplosionRangeKernel | yes: Py.Tests: VolumeTests.WarmVolumesAllocateNothing | via Wide.RayMask |
 
 ### VolumeSet (`src/Py/World/Volumes.cs`)
@@ -868,7 +907,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 |---|---|---|---|---|
 | `VolumeSet.Create(int)` | kernel | Py.Micro: VolumeBench.CreateDispose | measured | no |
 | `VolumeSet.Job(in World)` | instance | Py.Micro: VolumeBench.Job | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing via VolumeSet.Apply | no |
-| `VolumeSet.Apply(ref World)` | wrapper -> VolumeKernels.ApplyRange | Py.Micro: VolumeBench.WaterAll; Py.Micro: VolumeBench.WaterSmallPool; +4 more | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing | via M.Max |
+| `VolumeSet.Apply(ref World)` | wrapper -> VolumeKernels.ApplyRange | Py.Micro: VolumeBench.WaterAll; Py.Micro: VolumeBench.WaterSmallPool; +4 more | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing | via VolumeKernels.get_Wide |
 | `VolumeSet.Explode(ref World, in Explosion)` | wrapper -> VolumeKernels.ExplodeOne | Py.Micro: VolumeBench.ExplosionAll; Py.Micro: VolumeBench.ExplosionSmall; +2 more | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing | via Wide.OverlapMask |
 | `VolumeSet.Dispose()` | instance | Py.Micro: VolumeBench.CreateDispose | measured | no |
 
@@ -881,9 +920,9 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `Wide.RayMask(WideNode*, V3, V3, V3, float, float*)` | kernel | Py.Micro: WideBench.RayMask | measured | via Wide.RayMask |
 | `Wide.RayMask(WideNode*, V3, V3, V3, V3, float, float*)` | kernel | Py.Micro: WideBench.RayMaskAboveBelow | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | yes |
 | `Wide.OverlapMask(WideNode*, in Aabb)` | kernel | Py.Micro: WideBench.OverlapMask | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | yes |
-| `Wide.GapMask(WideNode*, in Aabb, float, float*)` | kernel | Py.Micro: WideBench.GapMask | yes: Py.Tests: ClothTests.WarmStepAllocatesNothing via Cloth.Step | yes |
+| `Wide.GapMask(WideNode*, in Aabb, float, float*)` | kernel | Py.Micro: WideBench.GapMask | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | yes |
 | `Wide.Code(WideNode*, int)` | kernel | Py.Micro: WideBench.Code | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
-| `Wide.PushNear(WideNode*, int, float*, int*, int*, float*, int)` | kernel | Py.Micro: WideBench.PushNear | yes: Py.Tests: ClothTests.WarmStepAllocatesNothing via Cloth.Step | no |
+| `Wide.PushNear(WideNode*, int, float*, int*, int*, float*, int)` | kernel | Py.Micro: WideBench.PushNear | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | no |
 | `Wide.PushOrdered(WideNode*, int, float*, int*, float*, int)` | kernel | Py.Micro: WideBench.PushOrdered | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 
 ### WorkerScratch (`src/Py/Threading/StepShared.cs`)
@@ -892,10 +931,12 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 |---|---|---|---|---|
 | `WorkerScratch.Dispose()` | instance | Py.Micro: StepStageBench.WorkerScratchDispose | measured | no |
 
-### World (`src/Py/Dynamics/World.Bullets.cs`, `src/Py/Dynamics/World.Contacts.cs`, `src/Py/Dynamics/World.Sleep.cs`, `src/Py/Dynamics/World.Step.cs`, `src/Py/World/World.Delta.cs`, `src/Py/World/World.Hooks.cs`, `src/Py/World/World.Queries.cs`, `src/Py/World/World.Rays.cs`, `src/Py/World/World.Revive.cs`, `src/Py/World/World.Snapshot.cs`, `src/Py/World/World.cs`)
+### World (`src/Py/Dynamics/Attach.cs`, `src/Py/Dynamics/World.Bullets.cs`, `src/Py/Dynamics/World.Contacts.cs`, `src/Py/Dynamics/World.Sleep.cs`, `src/Py/Dynamics/World.Step.cs`, `src/Py/World/World.Delta.cs`, `src/Py/World/World.Hooks.cs`, `src/Py/World/World.Queries.cs`, `src/Py/World/World.Rays.cs`, `src/Py/World/World.Revive.cs`, `src/Py/World/World.Snapshot.cs`, `src/Py/World/World.cs`)
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
+| `World.Follow(int, in Pose, float)` | wrapper -> Attach.Velocity | Py.Micro: BlocksBench.Follow | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing | no |
+| `World.VelocityAt(int, V3)` | wrapper -> Attach.PointVelocity | Py.Micro: BlocksBench.VelocityAt | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing | no |
 | `World.IsBullet(int)` | instance | Py.Micro: BulletBench.ToggleBullet | measured | no |
 | `World.SetBullet(int, bool)` | instance | Py.Micro: BulletBench.ToggleBullet | measured | no |
 | `World.RecountBullets()` | wrapper -> Bullets.Count | Py.Micro: BulletBench.RecountBullets | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
@@ -921,7 +962,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `World.CastShape(in CastInput, out CastHit)` | instance | Py.Micro: WorldQueryBench.CastShapeClosest; Py.Bench: ScaleBench.Rays; +2 more | measured | via Wide.RayMask |
 | `World.Distance<C>(in DistanceInput, ref C)` | wrapper -> M.Max | Py.Micro: WorldQueryBench.DistanceAll | measured | via Wide.OverlapMask |
 | `World.Distance(in DistanceInput, out DistanceHit)` | instance | Py.Micro: WorldQueryBench.DistanceClosest | measured | via Wide.OverlapMask |
-| `World.OverlapAabb<C>(in Aabb, in Filter, ref C)` | instance | Py.Micro: WorldQueryBench.OverlapAabb | yes: Py.Tests: ClothTests.WarmStepAllocatesNothing via Cloth.Step | via Wide.OverlapMask |
+| `World.OverlapAabb<C>(in Aabb, in Filter, ref C)` | instance | Py.Micro: WorldQueryBench.OverlapAabb | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | via Wide.OverlapMask |
 | `World.CastRays(RayCastInput*, RayCastHit*, int, int)` | wrapper -> M.Cross | Py.Micro: RayBench.CastRays; Py.Micro: LayeredRayBench.CastRays; +4 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing | via Wide.RayMask |
 | `World.IsFree(int)` | instance | Py.Micro: ProductionNetBench.SimSpawnDespawn | measured | no |
 | `World.Revive(int, in Body, in Motion)` | instance | Py.Micro: ProductionNetBench.WorldRevive | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.Step | no |
@@ -945,7 +986,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `World.Remove(int)` | instance | Py.Micro: ProductionNetBench.WorldRevive; Py.Micro: WorldEditBench.AddDynamicRemove; +3 more | yes: Py.Tests: DestructionTests.UpdateAllocatesNothingWarmWithAndWithoutBreaks via Destructibles.Update | via Wide.OverlapMask |
 | `World.SetStaticPose(int, Pose)` | instance | Py.Micro: WorldEditBench.SetStaticPose | measured | via Wide.OverlapMask |
 | `World.SetMass(int, float)` | instance | Py.Micro: WorldEditBench.SetMass | measured | no |
-| `World.AddPush(in Push)` | instance | Py.Micro: WorldEditBench.AddPush | yes: Py.Tests: ClothTests.WarmStepAllocatesNothing via Cloth.ApplyPushes | no |
+| `World.AddPush(in Push)` | instance | Py.Micro: WorldEditBench.AddPush | yes: Py.Tests: ClothCouplingTests.WarmCoupledStepAllocatesNothing via Cloth.ApplyPushes | no |
 | `World.AddSpan(in ModeSpan)` | instance | Py.Micro: WorldEditBench.AddPruneSpan | measured | no |
 | `World.MarkSpansDirty()` | instance | Py.Micro: SpanBench.ApplySpansWalk | measured | no |
 | `World.ApplySpans(long)` | wrapper -> WorldKernels.ApplySpans | Py.Micro: SpanBench.ApplySpansUnchanged; Py.Micro: SpanBench.ApplySpansWalk | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
@@ -1266,6 +1307,17 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `ICharacterWorld.BodyPose(int, out Pose)` | interface | not counted | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing via PlatformerSystem.UpdateRange | no |
 | `ICharacterWorld.CharacterOf(int)` | interface | not counted | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing via PlatformerSystem.UpdateRange | no |
 
+### OrbitCameras (`src/Py.Character/OrbitCamera.cs`)
+
+| Method | Kind | Benchmark | Alloc-free | SIMD |
+|---|---|---|---|---|
+| `OrbitCameras.Turn(ref OrbitCamera, in OrbitSettings, float, float, float)` | kernel | Py.Character.Bench: OrbitTurn.Run | measured | no |
+| `OrbitCameras.Rotation(V3, V3, float, float)` | kernel | Py.Character.Bench: OrbitRotation.Run | measured | no |
+| `OrbitCameras.Obstruct<TQ>(in TQ, int, V3, V3, float, Filter, int)` | kernel | Py.Character.Bench: OrbitObstruct.Run | measured | no |
+| `OrbitCameras.Smooth(float, float, float, float)` | kernel | Py.Character.Bench: OrbitSmooth.Run | measured | no |
+| `OrbitCameras.Place(V3, Q, float)` | kernel | Py.Character.Bench: OrbitPlace.Run | measured | no |
+| `OrbitCameras.Update<TQ>(ref OrbitCamera, in OrbitSettings, in TQ, int, V3, V3, V3, Filter, int, float)` | kernel | Py.Character.Bench: OrbitUpdate.Run | measured | no |
+
 ### Platformer (`src/Py.Character/Platformer.cs`)
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
@@ -1410,6 +1462,19 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 |---|---|---|---|---|
 | `IWheelGround.CastWheel(in WheelCast, out WheelGroundHit)` | interface | not counted | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing via VehicleWorld.Step | no |
 
+### Race (`src/Py.Vehicles/Race.cs`)
+
+| Method | Kind | Benchmark | Alloc-free | SIMD |
+|---|---|---|---|---|
+| `Race.Crossed(in Gate, V3, V3)` | kernel | Py.Vehicles.Bench: RaceAdvanceOp.Run | unknown | no |
+| `Race.Advance(ReadOnlySpan<Gate>, ref RaceProgress, V3, V3, long)` | kernel | Py.Vehicles.Bench: RaceAdvanceOp.Run | unknown | no |
+| `Race.Score(in RaceProgress, int)` | kernel | Py.Vehicles.Bench: RaceQueriesOp.Run | unknown | no |
+| `Race.Finished(in RaceProgress, int)` | kernel | Py.Vehicles.Bench: RaceQueriesOp.Run | unknown | no |
+| `Race.Remaining(ReadOnlySpan<Gate>, in RaceProgress, V3)` | kernel | Py.Vehicles.Bench: RaceQueriesOp.Run | unknown | no |
+| `Race.Respawn(ReadOnlySpan<Gate>, in RaceProgress)` | kernel | Py.Vehicles.Bench: RaceQueriesOp.Run | unknown | no |
+| `Race.OutOfBounds(in Aabb, V3)` | kernel | Py.Vehicles.Bench: RaceQueriesOp.Run | unknown | no |
+| `Race.Rank(ReadOnlySpan<Gate>, ReadOnlySpan<RaceProgress>, ReadOnlySpan<V3>, int, Span<int>)` | kernel | Py.Vehicles.Bench: RaceRankOp.Run | unknown | no |
+
 ### SolidCastCollector (`src/Py.Vehicles/VehicleWorld.cs`)
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
@@ -1504,11 +1569,11 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `VehicleNetServer.SendTick(long)` | instance | Py.Micro: QuantisedNetServerBench.WriteState | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetServer.WriteSnapshot | no |
 | `VehicleNetServer.SpawnCar(int, in Pose, V3, uint)` | instance | Py.Micro: ProductionNetBench.SpawnDespawnCar | yes: Py.Vehicles.Tests: NetLifecycleTests.WarmProductionTicksAllocateNothing | no |
 | `VehicleNetServer.DespawnCar(int)` | instance | Py.Micro: ProductionNetBench.SpawnDespawnCar | yes: Py.Vehicles.Tests: NetLifecycleTests.WarmProductionTicksAllocateNothing | via Wide.OverlapMask |
-| `VehicleNetServer.Receive(int, byte*, int)` | instance | Py.Micro: NetServerBench.ServerTick16Clients; Py.Micro: NetServerBench.ReceivePerClient; +2 more | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing | via M.Max |
+| `VehicleNetServer.Receive(int, byte*, int)` | instance | Py.Micro: QuantisedNetServerBench.ServerTick; Py.Micro: NetServerBench.ServerTick16Clients; +3 more | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing | via M.Max |
 | `VehicleNetServer.Shoot(int, in ShotCommand)` | instance | Py.Micro: NetServerBench.Shoot | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetServer.Receive | via M.Max |
 | `VehicleNetServer.InputFor(int, long)` | instance | Py.Micro: NetServerBench.InputFor | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetServer.Step | no |
-| `VehicleNetServer.Step()` | instance | Py.Micro: NetServerBench.ServerTick16Clients; Py.Micro: NetServerBench.RestoreAndStep; +1 more | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing (allocates in StepPool.Grow on another path) | via M.Max |
-| `VehicleNetServer.WriteSnapshot(int, byte*, int)` | wrapper -> SnapshotDelta.MaxEncodedSize | Py.Micro: QuantisedNetServerBench.WriteState; Py.Micro: NetServerBench.ServerTick16Clients; +4 more | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing | via SnapshotDelta.Pack |
+| `VehicleNetServer.Step()` | instance | Py.Micro: QuantisedNetServerBench.ServerTick; Py.Micro: NetServerBench.ServerTick16Clients; +2 more | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing (allocates in StepPool.Grow on another path) | via M.Max |
+| `VehicleNetServer.WriteSnapshot(int, byte*, int)` | wrapper -> SnapshotDelta.MaxEncodedSize | Py.Micro: QuantisedNetServerBench.WriteState; Py.Micro: QuantisedNetServerBench.ServerTick; +5 more | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing | via SnapshotDelta.Pack |
 | `VehicleNetServer.Dispose()` | instance | Py.Micro: NetPartsBench.CreateServerAndClientDispose | measured | no |
 
 ### VehicleNetSettings (`src/Py.Vehicles/Net/VehicleNetPackets.cs`)

@@ -9,7 +9,22 @@ namespace Py
         Distance,
         Hinge,
         Fixed,
-        Prismatic
+        Prismatic,
+        Dof
+    }
+
+    public static class JointLocks
+    {
+        public const byte LinearX = 1;
+        public const byte LinearY = 2;
+        public const byte LinearZ = 4;
+        public const byte AngularX = 8;
+        public const byte AngularY = 16;
+        public const byte AngularZ = 32;
+        public const byte Linear = LinearX | LinearY | LinearZ;
+        public const byte Angular = AngularX | AngularY | AngularZ;
+        public const byte All = Linear | Angular;
+        public const byte Planar = LinearZ | AngularX | AngularY;
     }
 
     [Serializable]
@@ -33,6 +48,7 @@ namespace Py
         public byte EnableLimit;
         public byte EnableMotor;
         public byte EnableDrive;
+        public byte Locks;
         public int BodyA;
         public int BodyB;
         public Pose FrameA;
@@ -115,6 +131,24 @@ namespace Py
             if (s <= 1e-6f) return new V3(twist, 0f, 0f);
             float k = M.Atan2(s, lx) / s;
             return new V3(twist, -lz * k, ly * k);
+        }
+
+        public static Joint Servo(int bodyA, Pose frameA, int bodyB, Pose frameB, float targetAngle, float stiffness, float damping, float maxTorque)
+        {
+            var j = Make(JointType.Hinge, bodyA, bodyB, frameA, frameB);
+            j.EnableDrive = 1;
+            j.Drive.TargetPosition = targetAngle;
+            j.Drive.Stiffness = stiffness;
+            j.Drive.Damping = damping;
+            j.Drive.MaxTorque = maxTorque;
+            return j;
+        }
+
+        public static Joint Dof(int bodyA, Pose frameA, int bodyB, Pose frameB, byte locks)
+        {
+            var j = Make(JointType.Dof, bodyA, bodyB, frameA, frameB);
+            j.Locks = locks;
+            return j;
         }
 
         public static Joint Fixed(int bodyA, Pose frameA, int bodyB, Pose frameB) => Make(JointType.Fixed, bodyA, bodyB, frameA, frameB);

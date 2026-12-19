@@ -194,6 +194,22 @@ public static class Methods
     struct SlerpDirection : IOp { public float Run(int i) { var q = R[i]; CharacterControl.SlerpRotationTowardsDirection(ref q, 1f / 60f, U[i], 8f); return q.x; } }
     struct SlerpAroundUp : IOp { public float Run(int i) { var q = R[i]; CharacterControl.SlerpRotationTowardsDirectionAroundUp(ref q, 1f / 60f, U[i], V3.Up, 8f); return q.x; } }
     struct SlerpUp : IOp { public float Run(int i) { var q = R[i]; CharacterControl.SlerpCharacterUpTowardsDirection(ref q, 1f / 60f, U[i], 8f); return q.x; } }
+    struct OrbitTurn : IOp { public float Run(int i) { var c = new OrbitCamera { Yaw = F[i], Distance = 5f }; OrbitCameras.Turn(ref c, OrbitSettings.Default, A[i].x, A[i].y, A[i].z); return c.Yaw + c.Pitch + c.Distance; } }
+    struct OrbitRotation : IOp { public float Run(int i) => OrbitCameras.Rotation(Nn[i], U[i], F[i], A[i].y * 0.3f).x; }
+    struct OrbitSmooth : IOp { public float Run(int i) => OrbitCameras.Smooth(F[i], F[(i + 1) & (N - 1)], 10f, 1f / 60f); }
+    static World camWorld = CamWorld();
+    static World CamWorld()
+    {
+        var w = World.Create(64);
+        int box = w.Shapes.AddBox(V3.Zero, new V3(1f), Q.Identity);
+        for (int k = 0; k < 32; k++) w.AddStatic(box, new Pose(Q.Identity, new V3((k % 8) * 3f - 12f, 1f, (k / 8) * 3f - 6f)), Filter.Default);
+        w.Shapes.AddSphere(V3.Zero, 0.2f);
+        w.UpdateBroadphase();
+        return w;
+    }
+    struct OrbitObstruct : IOp { public float Run(int i) => OrbitCameras.Obstruct(camWorld, 1, new V3(0f, 1f, 0f), U[i], 8f, Filter.Default, -1); }
+    struct OrbitUpdate : IOp { public float Run(int i) { var c = new OrbitCamera { Yaw = F[i] * 3f, Pitch = 0.3f, Distance = 8f, Free = 4f }; return OrbitCameras.Update(ref c, OrbitSettings.Default, camWorld, 1, new V3(0f, 1f, 0f), V3.Up, V3.Forward, Filter.Default, -1, 1f / 60f).pos.x; } }
+    struct OrbitPlace : IOp { public float Run(int i) => OrbitCameras.Place(A[i], R[i], 4f).pos.x; }
     struct PointVelocity : IOp { public float Run(int i) => BodyMath.PointVelocity(VA[i], MA[i], P0[i], C[i]).x; }
     struct ApplyImpulse : IOp { public float Run(int i) { var v = VA[i]; BodyMath.ApplyImpulse(ref v, MA[i], P0[i], B[i], C[i]); return v.Angular.x; } }
     struct SolveImpulses : IOp { public float Run(int i) { BodyMath.SolveCollisionImpulses(VA[i], VB[i], MA[i], MB[i], P0[i], P1[i], C[i], U[i], out var a, out var b); return a.x + b.y; } }
@@ -287,6 +303,12 @@ public static class Methods
         }
         Console.WriteLine($"  all outputs verified; {"method",-44} {"ns/op",8} {"ops/s",16} {"alloc",8}");
         Measure<ProjectOnVector>("CharacterMath.ProjectOnVector");
+        Measure<OrbitTurn>("OrbitCameras.Turn");
+        Measure<OrbitRotation>("OrbitCameras.Rotation");
+        Measure<OrbitSmooth>("OrbitCameras.Smooth");
+        Measure<OrbitPlace>("OrbitCameras.Place");
+        Measure<OrbitObstruct>("OrbitCameras.Obstruct");
+        Measure<OrbitUpdate>("OrbitCameras.Update");
         Measure<Reorient>("CharacterMath.ReorientVectorOnPlaneAlongDirection");
         Measure<ReverseProject>("CharacterMath.ReverseProjectOnVector");
         Measure<AngleRadians>("CharacterMath.AngleRadians");

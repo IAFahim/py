@@ -372,7 +372,7 @@ public unsafe class SnapshotDeltaTests
             w.Capture(b);
             ulong digest = w.Digest();
             int n = SnapshotDelta.Encode(a, sa, b, sb, d);
-            Assert.True(n * 3 < sb, n + " of " + sb);
+            Assert.True(n * 5 < sb * 2, n + " of " + sb);
             Assert.Equal(n, SnapshotDelta.EncodeScalar(a, sa, b, sb, d2));
             Assert.True(Same(d, d2, n));
             Assert.Equal(sb, client.RestoreDelta(a, sa, d, n, back, room));

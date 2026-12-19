@@ -573,7 +573,7 @@ public static int AddChain(ref World world, V3 top, int links, float linkLength,
 }
 ```
 
-Keep a chain to about 6 links for now. A chain of 7 or more links that hangs perfectly still blows up at the default settings (a chain that swings stays stable); this is a known gap, tracked in [PLAN.md](../PLAN.md). For anything longer, use a cloth rope.
+A chain can be as long as you like: chains of 7, 12 and 30 links hang perfectly still and swing without blowing up (`BlockTests.ALongChainHangingPerfectlyStillStaysStill`). For a rope with hundreds of segments a cloth rope is still cheaper.
 
 **A cloth rope** is a line of particles, cheap even at 40 segments, that collides with the world and can be pinned to points or attached to bodies:
 
