@@ -87,9 +87,11 @@ namespace Py.Character
             s.Props->EvaluateGrounding = Grounds(st.Mode);
         }
 
-        static bool Grounds(PlatformerMode m) => m == PlatformerMode.Ground || m == PlatformerMode.Air || m == PlatformerMode.Crouch || m == PlatformerMode.Dash || m == PlatformerMode.WallRun || m == PlatformerMode.Rope;
+        static bool Grounds(PlatformerMode m) => m == PlatformerMode.Ground || m == PlatformerMode.Air || m == PlatformerMode.Crouch || m == PlatformerMode.Dash || m == PlatformerMode.WallRun || m == PlatformerMode.Rope || m == PlatformerMode.Glide || m == PlatformerMode.Roll;
 
-        static bool Free(PlatformerMode m) => m == PlatformerMode.Ground || m == PlatformerMode.Air || m == PlatformerMode.Crouch;
+        static bool Free(PlatformerMode m) => m == PlatformerMode.Ground || m == PlatformerMode.Air || m == PlatformerMode.Crouch || m == PlatformerMode.Glide;
+
+        static bool Hangs(PlatformerMode m) => m == PlatformerMode.LedgeHang || m == PlatformerMode.LedgeClimb || m == PlatformerMode.Rope;
 
         public static void Update<R, W>(ref R rules, ref W world, ref CharacterStep s, ref PlatformerState st, in PlatformerInput input, in PlatformerParams p, in PlatformerEnv env) where R : struct, ICharacterRules where W : struct, ICharacterWorld
         {
@@ -114,6 +116,7 @@ namespace Py.Character
             st.JumpBuffer = (pressed & PlatformerButtons.Jump) != 0 ? p.JumpBufferTime : M.Max(0f, st.JumpBuffer - dt);
             st.DashCooldown = M.Max(0f, st.DashCooldown - dt);
             st.WallCooldown = M.Max(0f, st.WallCooldown - dt);
+            st.RollCooldown = M.Max(0f, st.RollCooldown - dt);
             if ((st.Flags & PlatformerFlags.Launched) != 0 && M.Dot(b.RelativeVelocity, up) <= 0f) st.Flags &= ~PlatformerFlags.Launched;
 
             var can = p.Abilities;
@@ -123,6 +126,8 @@ namespace Py.Character
             else st.Flags &= ~PlatformerFlags.InWater;
 
             var mode = st.Mode;
+            var anchorVelocity = default(V3);
+            if (st.Anchored && !FollowAnchor(ref world, ref st, dt, out anchorVelocity)) mode = PlatformerMode.Air;
             if ((pressed & PlatformerButtons.Fly) != 0 && ((can & PlatformerAbilities.Fly) != 0 || mode == PlatformerMode.Fly)) mode = mode == PlatformerMode.Fly ? PlatformerMode.Air : PlatformerMode.Fly;
             if (mode != PlatformerMode.Fly && mode != PlatformerMode.LedgeClimb)
             {
@@ -143,10 +148,16 @@ namespace Py.Character
                     StartDash(ref b, ref st, planar, p);
                     mode = PlatformerMode.Dash;
                 }
-                else if ((pressed & PlatformerButtons.Interact) != 0 && (can & PlatformerAbilities.Rope) != 0 && !b.IsGrounded && FindAnchor(env, b.Pose.pos + up * p.CenterHeight, up, p.RopeRange, out var anchor))
+                else if ((pressed & PlatformerButtons.Roll) != 0 && (can & PlatformerAbilities.Roll) != 0 && b.IsGrounded && st.RollCooldown <= 0f)
+                {
+                    StartRoll(ref b, ref st, planar, p);
+                    mode = PlatformerMode.Roll;
+                }
+                else if ((pressed & PlatformerButtons.Interact) != 0 && (can & PlatformerAbilities.Rope) != 0 && !b.IsGrounded && FindAnchor(ref world, env, b.Pose.pos + up * p.CenterHeight, up, p.RopeRange, out var anchor, out int anchorBody, out var local))
                 {
                     st.Anchor = anchor;
                     st.RopeLength = M.Length(anchor - (b.Pose.pos + up * p.CenterHeight));
+                    AnchorTo(ref st, anchorBody, local, default);
                     mode = PlatformerMode.Rope;
                 }
                 else if ((can & PlatformerAbilities.Climb) != 0 && st.WallCooldown <= 0f && FindClimb(ref rules, ref world, ref s, up, planar, p, out var cn))
@@ -154,16 +165,20 @@ namespace Py.Character
                     st.Normal = cn;
                     mode = PlatformerMode.Climb;
                 }
-                else if ((can & PlatformerAbilities.LedgeGrab) != 0 && !b.IsGrounded && st.WallCooldown <= 0f && FindLedge(ref rules, ref world, ref s, up, planar, p, out var top, out var ln))
+                else if ((can & PlatformerAbilities.LedgeGrab) != 0 && !b.IsGrounded && st.WallCooldown <= 0f && FindLedge(ref rules, ref world, ref s, up, planar, p, out var top, out var ln, out int lb))
                 {
-                    st.Anchor = top;
-                    st.Normal = ln;
+                    SetAnchor(ref world, ref st, top, ln, lb);
                     mode = PlatformerMode.LedgeHang;
                 }
                 else if ((can & PlatformerAbilities.WallRun) != 0 && !b.IsGrounded && st.WallCooldown <= 0f && FindWall(ref rules, ref world, ref s, up, planar, p, out var wn))
                 {
                     st.Normal = wn;
                     mode = PlatformerMode.WallRun;
+                }
+                if (mode == PlatformerMode.Air && (can & PlatformerAbilities.Glide) != 0 && (held & PlatformerButtons.Jump) != 0 && (st.Mode == PlatformerMode.Glide || ((pressed & PlatformerButtons.Jump) == 0 && M.Dot(b.RelativeVelocity, up) <= 0f)))
+                {
+                    if (st.Mode != PlatformerMode.Glide) StartGlide(ref b, ref st, up);
+                    mode = PlatformerMode.Glide;
                 }
             }
             SetMode(ref st, mode);
@@ -180,11 +195,11 @@ namespace Py.Character
                     face = M.ProjectOnPlane(b.RelativeVelocity, up);
                     break;
                 case PlatformerMode.LedgeHang:
-                    Hang(ref b, ref st, up, pressed, planar, p, dt);
+                    Hang(ref rules, ref world, ref s, ref st, pressed, planar, anchorVelocity, p);
                     face = -st.Normal;
                     break;
                 case PlatformerMode.LedgeClimb:
-                    LedgeClimb(ref b, ref st, up, p, dt);
+                    LedgeClimb(ref b, ref st, up, p, dt, anchorVelocity);
                     face = -st.Normal;
                     break;
                 case PlatformerMode.Climb:
@@ -200,8 +215,16 @@ namespace Py.Character
                     face = planar;
                     break;
                 case PlatformerMode.Rope:
-                    Rope(ref b, ref st, up, pressed, planar, p, dt);
+                    Rope(ref world, ref s, ref st, pressed, planar, p);
                     face = planar;
+                    break;
+                case PlatformerMode.Glide:
+                    Glide(ref b, ref st, up, planar, p, dt);
+                    face = st.Normal;
+                    break;
+                case PlatformerMode.Roll:
+                    Roll(ref rules, ref world, ref s, ref st, held, pressed, planar, p, env);
+                    face = M.ProjectOnPlane(b.RelativeVelocity, up);
                     break;
                 default:
                     Locomotion(ref rules, ref world, ref s, ref st, held, pressed, planar, p, env);
@@ -209,7 +232,8 @@ namespace Py.Character
                     break;
             }
             var look = M.ProjectOnPlane(input.Look, up);
-            if (M.LengthSq(look) > 1e-6f && st.Mode != PlatformerMode.WallRun && st.Mode != PlatformerMode.Climb && st.Mode != PlatformerMode.LedgeHang && st.Mode != PlatformerMode.LedgeClimb) face = look;
+            if (M.LengthSq(look) > 1e-6f && st.Mode != PlatformerMode.WallRun && st.Mode != PlatformerMode.Climb && st.Mode != PlatformerMode.LedgeHang && st.Mode != PlatformerMode.LedgeClimb && st.Mode != PlatformerMode.Glide && st.Mode != PlatformerMode.Roll) face = look;
+            if (st.Anchored && !Hangs(st.Mode)) AnchorTo(ref st, CharacterConstants.None, default, default);
             face = M.ProjectOnPlane(face, up);
             if (M.LengthSq(face) > 1e-6f) CharacterControl.SlerpRotationTowardsDirectionAroundUp(ref b.Pose.rot, dt, face, up, p.RotationSharpness);
         }
@@ -406,14 +430,21 @@ namespace Py.Character
             b.RelativeVelocity = vh + up * vu - n * stick;
         }
 
-        static bool FindLedge<R, W>(ref R rules, ref W world, ref CharacterStep s, V3 up, V3 planar, in PlatformerParams p, out V3 top, out V3 normal) where R : struct, ICharacterRules where W : struct, ICharacterWorld
+        static bool FindLedge<R, W>(ref R rules, ref W world, ref CharacterStep s, V3 up, V3 planar, in PlatformerParams p, out V3 top, out V3 normal, out int body) where R : struct, ICharacterRules where W : struct, ICharacterWorld
         {
             top = default;
             normal = default;
+            body = CharacterConstants.None;
             ref var b = ref *s.State;
             if (M.LengthSq(planar) < 0.01f || M.Dot(b.RelativeVelocity, up) > p.LedgeMaxRiseSpeed) return false;
-            var dir = M.Normalize(planar);
-            var basePos = b.Pose.pos;
+            return DetectLedge(ref rules, ref world, ref s, b.Pose.pos, M.Normalize(planar), up, p, out top, out normal, out body);
+        }
+
+        public static bool DetectLedge<R, W>(ref R rules, ref W world, ref CharacterStep s, V3 basePos, V3 dir, V3 up, in PlatformerParams p, out V3 top, out V3 normal, out int body) where R : struct, ICharacterRules where W : struct, ICharacterWorld
+        {
+            top = default;
+            normal = default;
+            body = CharacterConstants.None;
             float reach = p.Radius + p.LedgeReach;
             if (!CharacterQueries.RaycastClosest(ref rules, ref world, ref s, basePos + up * (p.LedgeHandHeight - p.LedgeBelow), dir, reach, out var h1, out _)) return false;
             if (!Wall(h1.Normal, up, p) || M.Dot(h1.Normal, dir) > -0.5f) return false;
@@ -428,46 +459,54 @@ namespace Py.Character
             if (h < p.LedgeHandHeight - p.LedgeBelow || h > p.LedgeHandHeight + p.LedgeAbove) return false;
             top = h2.Position;
             normal = n;
+            body = h2.Body;
             return true;
         }
 
         static V3 HangPoint(in PlatformerState st, V3 up, in PlatformerParams p) => st.Anchor + st.Normal * (p.LedgeInset + p.Radius + Gap) - up * p.LedgeHandHeight;
 
-        static void Hang(ref CharacterState b, ref PlatformerState st, V3 up, PlatformerButtons pressed, V3 planar, in PlatformerParams p, float dt)
+        static void Hang<R, W>(ref R rules, ref W world, ref CharacterStep s, ref PlatformerState st, PlatformerButtons pressed, V3 planar, V3 anchorVelocity, in PlatformerParams p) where R : struct, ICharacterRules where W : struct, ICharacterWorld
         {
+            ref var b = ref *s.State;
+            float dt = s.Dt;
+            var up = st.Up;
             if ((pressed & PlatformerButtons.Crouch) != 0)
             {
                 st.WallCooldown = p.WallCooldown;
-                b.RelativeVelocity = default;
+                b.RelativeVelocity = anchorVelocity;
                 SetMode(ref st, PlatformerMode.Air);
                 return;
             }
             if ((pressed & PlatformerButtons.Jump) != 0 || (st.ModeTime >= p.LedgeMinHang && M.Dot(planar, -st.Normal) > 0.5f))
             {
                 SetMode(ref st, PlatformerMode.LedgeClimb);
-                LedgeClimb(ref b, ref st, up, p, dt);
+                LedgeClimb(ref b, ref st, up, p, dt, anchorVelocity);
                 return;
             }
+            var right = M.Cross(up, -st.Normal);
+            float side = M.Dot(planar, right);
+            if (Abs(side) > 0.2f && dt > 0f && p.ShimmySpeed > 0f) Shimmy(ref rules, ref world, ref s, ref st, side > 0f ? right : -right, Abs(side) * p.ShimmySpeed * dt, p);
             var to = HangPoint(st, up, p) - b.Pose.pos;
             b.RelativeVelocity = dt > 0f ? M.ClampLength(to / dt, 20f) : default;
         }
 
-        static void LedgeClimb(ref CharacterState b, ref PlatformerState st, V3 up, in PlatformerParams p, float dt)
+        static void LedgeClimb(ref CharacterState b, ref PlatformerState st, V3 up, in PlatformerParams p, float dt, V3 anchorVelocity)
         {
             var target = st.Anchor + up * Gap - st.Normal * (p.Radius + 0.1f);
             var d = target - b.Pose.pos;
             float h = M.Dot(d, up);
             if (dt <= 0f) return;
-            if (h > 1e-3f)
+            float au = M.Dot(anchorVelocity, up);
+            if (h > 1e-3f + Abs(au) * dt)
             {
-                b.RelativeVelocity = up * M.Min(p.LedgeClimbSpeed, h / dt);
+                b.RelativeVelocity = up * M.Min(p.LedgeClimbSpeed, h / dt) + (anchorVelocity - up * au);
                 return;
             }
             var hd = M.ProjectOnPlane(d, up);
             float l = M.Length(hd);
-            if (l < 0.01f || st.ModeTime > 3f)
+            if (l < 0.01f + M.Length(anchorVelocity - up * au) * dt || st.ModeTime > 3f)
             {
-                b.RelativeVelocity = default;
+                b.RelativeVelocity = anchorVelocity;
                 SetMode(ref st, PlatformerMode.Ground);
                 return;
             }
@@ -514,9 +553,9 @@ namespace Py.Character
                 if (climb > 0f && CharacterQueries.RaycastClosest(ref rules, ref world, ref s, centre - n * (p.Radius + 0.25f) + up * 0.6f, -up, 2f, out var t, out _)
                     && M.Dot(t.Normal, up) > s.Props->MaxGroundedSlopeDotProduct && M.Dot(t.Position - b.Pose.pos, up) >= 0f)
                 {
-                    st.Anchor = t.Position;
+                    SetAnchor(ref world, ref st, t.Position, st.Normal, t.Body);
                     SetMode(ref st, PlatformerMode.LedgeClimb);
-                    LedgeClimb(ref b, ref st, up, p, dt);
+                    LedgeClimb(ref b, ref st, up, p, dt, default);
                     return;
                 }
                 st.WallCooldown = p.WallCooldown;
@@ -571,9 +610,11 @@ namespace Py.Character
             CharacterControl.InterpolateVelocityTowardsTarget(ref b.RelativeVelocity, target, dt, p.FlySharpness);
         }
 
-        static bool FindAnchor(in PlatformerEnv env, V3 centre, V3 up, float range, out V3 anchor)
+        static bool FindAnchor<W>(ref W world, in PlatformerEnv env, V3 centre, V3 up, float range, out V3 anchor, out int body, out V3 local) where W : struct, ICharacterWorld
         {
             anchor = default;
+            local = default;
+            body = CharacterConstants.None;
             bool found = false;
             float best = range * range;
             for (int k = 0; k < env.AnchorCount; k++)
@@ -587,11 +628,159 @@ namespace Py.Character
                 anchor = a;
                 found = true;
             }
+            for (int k = 0; k < env.BodyAnchorCount; k++)
+            {
+                ref var ra = ref env.BodyAnchors[k];
+                var a = ra.Point;
+                if (ra.Body >= 0)
+                {
+                    if (!world.BodyPose(ra.Body, out var pose)) continue;
+                    a = pose.Apply(ra.Point);
+                }
+                var d = a - centre;
+                if (M.Dot(d, up) <= 0f) continue;
+                float d2 = M.LengthSq(d);
+                if (d2 > best || (found && d2 == best)) continue;
+                best = d2;
+                anchor = a;
+                body = ra.Body;
+                local = ra.Point;
+                found = true;
+            }
             return found;
         }
 
-        static void Rope(ref CharacterState b, ref PlatformerState st, V3 up, PlatformerButtons pressed, V3 planar, in PlatformerParams p, float dt)
+        static void AnchorTo(ref PlatformerState st, int body, V3 local, V3 localNormal)
         {
+            if (body < 0)
+            {
+                st.AnchorBody = CharacterConstants.None;
+                st.Flags &= ~PlatformerFlags.Anchored;
+                return;
+            }
+            st.AnchorBody = body;
+            st.LocalAnchor = local;
+            st.LocalNormal = localNormal;
+            st.Flags |= PlatformerFlags.Anchored;
+        }
+
+        public static void SetAnchor<W>(ref W world, ref PlatformerState st, V3 point, V3 normal, int body) where W : struct, ICharacterWorld
+        {
+            st.Anchor = point;
+            st.Normal = normal;
+            if (body >= 0 && world.CharacterOf(body) < 0 && world.BodyComponents(body, out var pose, out _, out _)) AnchorTo(ref st, body, pose.InverseApply(point), M.Conjugate(pose.rot) * normal);
+            else AnchorTo(ref st, CharacterConstants.None, default, default);
+        }
+
+        public static bool FollowAnchor<W>(ref W world, ref PlatformerState st, float dt, out V3 velocity) where W : struct, ICharacterWorld
+        {
+            velocity = default;
+            if (!st.Anchored) return true;
+            if (!Hangs(st.Mode))
+            {
+                AnchorTo(ref st, CharacterConstants.None, default, default);
+                return true;
+            }
+            if (!world.BodyPose(st.AnchorBody, out var pose))
+            {
+                AnchorTo(ref st, CharacterConstants.None, default, default);
+                return false;
+            }
+            var a = pose.Apply(st.LocalAnchor);
+            if (dt > 0f) velocity = (a - st.Anchor) / dt;
+            st.Anchor = a;
+            if (st.Mode != PlatformerMode.Rope) st.Normal = M.NormalizeSafe(M.ProjectOnPlane(pose.rot * st.LocalNormal, st.Up), st.Normal);
+            return true;
+        }
+
+        static void Shimmy<R, W>(ref R rules, ref W world, ref CharacterStep s, ref PlatformerState st, V3 side, float step, in PlatformerParams p) where R : struct, ICharacterRules where W : struct, ICharacterWorld
+        {
+            var up = st.Up;
+            var n = st.Normal;
+            var hang = HangPoint(st, up, p);
+            if (CharacterQueries.RaycastClosest(ref rules, ref world, ref s, hang + up * p.CenterHeight, side, p.Radius + step + Gap, out _, out _)) return;
+            var next = hang + side * step;
+            if (!DetectLedge(ref rules, ref world, ref s, next + side * p.ShimmyLead, -n, up, p, out _, out var leadNormal, out _) || M.Dot(leadNormal, n) < p.ShimmyMinNormalDot) return;
+            if (!DetectLedge(ref rules, ref world, ref s, next, -n, up, p, out var top, out var normal, out int body) || M.Dot(normal, n) < p.ShimmyMinNormalDot) return;
+            SetAnchor(ref world, ref st, top, normal, body);
+        }
+
+        static V3 TurnToward(V3 from, V3 to, V3 up, float maxAngle)
+        {
+            float a = M.Atan2(M.Dot(M.Cross(from, to), up), M.Dot(from, to));
+            a = M.Clamp(a, -maxAngle, maxAngle);
+            return M.NormalizeSafe(M.ProjectOnPlane(M.AxisAngle(up, a) * from, up), from);
+        }
+
+        static void StartGlide(ref CharacterState b, ref PlatformerState st, V3 up)
+        {
+            var vh = M.ProjectOnPlane(b.RelativeVelocity, up);
+            float sp = M.Length(vh);
+            st.Normal = sp > 0.5f ? vh * (1f / sp) : M.NormalizeSafe(M.ProjectOnPlane(b.Pose.rot * V3.Forward, up), V3.Forward);
+            st.Flags &= ~PlatformerFlags.Jumping;
+        }
+
+        static void Glide(ref CharacterState b, ref PlatformerState st, V3 up, V3 planar, in PlatformerParams p, float dt)
+        {
+            if (M.LengthSq(planar) > 1e-4f) st.Normal = TurnToward(st.Normal, M.Normalize(planar), up, p.GlideTurnRate * dt);
+            var v = b.RelativeVelocity;
+            float vu = M.Dot(v, up);
+            var vh = v - up * vu;
+            vh = M.Lerp(vh, st.Normal * p.GlideSpeed, CharacterMath.GetSharpnessInterpolant(p.GlideSharpness, dt));
+            if (vu < -p.GlideFallSpeed) vu = -p.GlideFallSpeed + (vu + p.GlideFallSpeed) / (1f + p.GlideBrake * dt);
+            else vu = M.Max(vu + M.Dot(st.Gravity, up) * (p.GlideGravityFactor * dt), -p.GlideFallSpeed);
+            b.RelativeVelocity = vh + up * vu;
+        }
+
+        static void StartRoll(ref CharacterState b, ref PlatformerState st, V3 planar, in PlatformerParams p)
+        {
+            var up = st.Up;
+            var dir = M.LengthSq(planar) > 1e-6f ? M.Normalize(planar) : M.NormalizeSafe(M.ProjectOnPlane(b.Pose.rot * V3.Forward, up), V3.Forward);
+            float speed = M.Max(p.RollSpeed, M.Dot(M.ProjectOnPlane(b.RelativeVelocity, up), dir));
+            st.Normal = dir;
+            st.RollCooldown = p.RollCooldown;
+            st.Flags |= PlatformerFlags.Crouched;
+            st.Flags &= ~PlatformerFlags.Jumping;
+            b.RelativeVelocity = dir * speed;
+        }
+
+        static void Roll<R, W>(ref R rules, ref W world, ref CharacterStep s, ref PlatformerState st, PlatformerButtons held, PlatformerButtons pressed, V3 planar, in PlatformerParams p, in PlatformerEnv env) where R : struct, ICharacterRules where W : struct, ICharacterWorld
+        {
+            ref var b = ref *s.State;
+            float dt = s.Dt;
+            var up = st.Up;
+            st.Flags |= PlatformerFlags.Crouched;
+            if (!b.IsGrounded)
+            {
+                SetMode(ref st, PlatformerMode.Air);
+                Locomotion(ref rules, ref world, ref s, ref st, held, pressed, planar, p, env);
+                return;
+            }
+            if (st.JumpBuffer > 0f)
+            {
+                Jump(ref b, ref st, up, p.JumpSpeed);
+                return;
+            }
+            var dir = st.Normal;
+            var vh = M.ProjectOnPlane(b.RelativeVelocity, up);
+            float hs = M.Length(vh);
+            if (hs > 0.1f) dir = vh * (1f / hs);
+            if (M.LengthSq(planar) > 1e-4f) dir = TurnToward(dir, M.Normalize(planar), up, p.RollTurnRate * dt);
+            st.Normal = dir;
+            var tangent = M.NormalizeSafe(CharacterMath.ReorientVectorOnPlaneAlongDirection(dir, b.GroundHit.Normal, up), dir);
+            float speed = M.Length(b.RelativeVelocity) + (M.Dot(st.Gravity, tangent) - p.RollFriction) * dt;
+            speed = M.Clamp(speed, 0f, p.RollMaxSpeed);
+            b.RelativeVelocity = tangent * speed;
+            if (speed > 0f && (st.ModeTime < p.RollDuration || speed > p.RollSpeed)) return;
+            if ((held & PlatformerButtons.Crouch) == 0 && CanStand(ref rules, ref world, ref s, up, p)) st.Flags &= ~PlatformerFlags.Crouched;
+            SetMode(ref st, st.Crouched ? PlatformerMode.Crouch : PlatformerMode.Ground);
+        }
+
+        static void Rope<W>(ref W world, ref CharacterStep s, ref PlatformerState st, PlatformerButtons pressed, V3 planar, in PlatformerParams p) where W : struct, ICharacterWorld
+        {
+            ref var b = ref *s.State;
+            float dt = s.Dt;
+            var up = st.Up;
             if (st.ModeTime > 0f && ((pressed & (PlatformerButtons.Interact | PlatformerButtons.Jump)) != 0))
             {
                 if ((pressed & PlatformerButtons.Jump) != 0)
@@ -612,11 +801,29 @@ namespace Py.Character
                 float l2 = M.LengthSq(d);
                 if (l2 > st.RopeLength * st.RopeLength)
                 {
-                    next = st.Anchor + d * (st.RopeLength / M.Length(d));
+                    float len = M.Length(d);
+                    float share = st.Anchored ? RopeReaction(ref world, ref s, st.AnchorBody, st.Anchor, d * (1f / len), (len - st.RopeLength) / dt) : 1f;
+                    if (share >= 1f) next = st.Anchor + d * (st.RopeLength / len);
+                    else next -= d * ((len - st.RopeLength) / len * share);
                     v = (next - c) / dt;
                 }
             }
             b.RelativeVelocity = v;
+        }
+
+        public static float RopeReaction<W>(ref W world, ref CharacterStep s, int body, V3 anchor, V3 n, float speed) where W : struct, ICharacterWorld
+        {
+            ref var props = ref *s.Props;
+            if (!props.SimulateDynamicBody || props.Mass <= 0f || !world.IsDynamic(body) || !world.BodyComponents(body, out var xf, out var bv, out var bm)) return 1f;
+            float wc = 1f / props.Mass;
+            var ang = M.Conjugate(BodyMath.InertiaRotation(xf, bm)) * M.Cross(anchor - BodyMath.WorldCenterOfMass(xf, bm), n);
+            float wb = bm.InvMass + M.Dot(ang * ang, bm.InvInertia);
+            float w = wc + wb;
+            if (w <= 0f) return 1f;
+            var nv = bv;
+            BodyMath.ApplyImpulse(ref nv, bm, xf, n * (speed / w), anchor);
+            s.Context->Deferred.Add(new DeferredImpulse { Body = body, LinearVelocityChange = nv.Linear - bv.Linear, AngularVelocityChange = nv.Angular - bv.Angular });
+            return wc / w;
         }
 
         public static void ApplyShapes(Body* bodies, int* characterBodies, PlatformerState* states, int standShape, int crouchShape, int start, int end)
@@ -655,6 +862,10 @@ namespace Py.Character
                 h = Mix(h, st.DashCooldown);
                 h = Mix(h, st.WallCooldown);
                 h = Mix(h, st.RopeLength);
+                h = Mix(h, st.LocalAnchor);
+                h = Mix(h, st.LocalNormal);
+                h = (h ^ (uint)st.AnchorBody) * 1099511628211UL;
+                h = Mix(h, st.RollCooldown);
                 h = (h ^ ((uint)st.Mode | (uint)st.Held << 8 | (uint)st.AirJumps << 16 | (uint)st.AirDashes << 24)) * 1099511628211UL;
                 h = (h ^ (uint)st.Flags) * 1099511628211UL;
             }

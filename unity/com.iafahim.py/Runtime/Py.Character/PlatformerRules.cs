@@ -128,7 +128,13 @@ namespace Py.Character
 
         public readonly void Save(ref Buf<PlatformerState> snapshot) => snapshot.CopyFrom(States);
 
-        public void Restore(in Buf<PlatformerState> snapshot) => States.CopyFrom(snapshot);
+        public bool Restore(in Buf<PlatformerState> snapshot)
+        {
+            bool same = snapshot.Length == States.Length && snapshot.Length == Inputs.Length;
+            States.CopyFrom(snapshot);
+            Inputs.Resize(snapshot.Length);
+            return same;
+        }
 
         public readonly ulong Digest() => Platformer.Digest(States.Ptr, 0, States.Length);
 
