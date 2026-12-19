@@ -1,0 +1,5 @@
+<Project>
+  <ItemGroup Condition="('$(OutputType)' == 'Exe' and '$(MSBuildProjectName)' != 'Py.Micro') or '$(IsTestProject)' == 'true'">
+    <RuntimeHostConfigurationOption Include="System.Runtime.TieredCompilation.CallCountingDelayMs" Value="0" />
+  </ItemGroup>
+</Project>
