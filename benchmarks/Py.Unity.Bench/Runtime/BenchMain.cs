@@ -221,7 +221,7 @@ namespace Py.Unity.Bench
             Array.Sort(times);
             int hitCount = 0;
             for (int i = 0; i < hits.Length; i++) if (hits[i].Fraction >= 0f) hitCount++;
-            return string.Join(",", $"{starts.Length} rays, {scene.Name}", run.Engine, threads, round, scene.DynamicCount, 1, "", "", Ms(times[repeats / 2]), "", Ms(times[repeats - 1]), "rays that hit", hitCount, "", "", "", "");
+            return string.Join(",", $"{starts.Length} rays into {scene.Name}", run.Engine, threads, round, scene.DynamicCount, 1, "", "", Ms(times[repeats / 2]), "", Ms(times[repeats - 1]), "rays that hit", hitCount, "", "", "", "");
         }
 
         static string RayAgreement(SceneSpec scene, NativeArray<float3> starts, NativeArray<float3> ends, NativeArray<RayResult> pyHits, NativeArray<RayResult> unityHits, int threads)
@@ -238,7 +238,7 @@ namespace Py.Unity.Bench
                 if (travel > 0.01f) fractionOff++;
                 else worstNormalAngle = math.max(worstNormalAngle, math.degrees(math.acos(math.clamp(math.dot(pyHits[i].Normal, unityHits[i].Normal), -1f, 1f))));
             }
-            return string.Join(",", $"{pyHits.Length} rays, {scene.Name}", "agreement", threads, 0, scene.DynamicCount, 1, "", "", "", "", "", "hit in one engine only", disagree, "hit in both but more than 1 cm apart", $"{fractionOff} of {both}", "worst normal angle where they agree deg", F(worstNormalAngle));
+            return string.Join(",", $"{pyHits.Length} rays into {scene.Name}", "agreement", threads, 0, scene.DynamicCount, 1, "", "", "", "", "", "hit in one engine only", disagree, "hit in both but more than 1 cm apart", $"{fractionOff} of {both}", "worst normal angle where they agree deg", F(worstNormalAngle));
         }
 
         static double Mean(double[] times, int start, int end)

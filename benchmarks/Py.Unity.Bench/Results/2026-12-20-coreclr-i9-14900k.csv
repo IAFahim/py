@@ -1,0 +1,221 @@
+env,Intel(R) Core(TM) i9-14900K,32 logical,7000.0.0a23,burst True,default job workers 31,max job workers 31
+scene,engine,threads,round,dynamic bodies,ticks,first 30 ms,last 60 ms,median ms,p95 ms,max ms,check 1,value 1,check 2,value 2,check 3,value 3
+pile of 1000 boxes,py,1,0,1000,300,1.107,1.010,1.013,1.419,2.954,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,0.0249
+pile of 1000 boxes,Unity Physics,1,0,1000,300,1.449,2.637,2.271,2.679,2.924,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,2.8234
+pile of 1000 boxes,py sleeping on,1,0,1000,300,1.058,0.048,0.048,1.429,2.089,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,0.0000
+pile of 1000 boxes,Unity Physics stabilized,1,0,1000,300,1.370,2.019,2.053,2.187,2.927,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,0.0771
+pile of 1000 boxes,Unity Physics,1,1,1000,300,1.313,2.632,2.271,2.685,2.727,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,2.8234
+pile of 1000 boxes,py,1,1,1000,300,1.035,1.006,1.010,1.427,2.096,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,0.0249
+pile of 1000 boxes,py sleeping on,1,1,1000,300,1.036,0.043,0.044,1.422,2.069,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,0.0000
+pile of 1000 boxes,Unity Physics stabilized,1,1,1000,300,1.369,2.059,2.057,2.226,3.007,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,0.0771
+pile of 1000 boxes,py,1,2,1000,300,1.053,1.002,1.008,1.410,2.106,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,0.0249
+pile of 1000 boxes,Unity Physics,1,2,1000,300,1.321,2.630,2.323,2.678,2.904,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,2.8234
+pile of 1000 boxes,py sleeping on,1,2,1000,300,1.051,0.046,0.047,1.433,2.078,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,0.0000
+pile of 1000 boxes,Unity Physics stabilized,1,2,1000,300,1.355,2.093,2.061,2.247,2.835,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,0.0771
+pile of 10000 boxes,py,1,0,10000,300,11.034,11.374,11.324,15.479,21.617,lowest centre m,0.4995,bodies lost,0,max speed at end m/s,0.0199
+pile of 10000 boxes,Unity Physics,1,0,10000,300,14.277,27.019,24.494,27.350,28.399,lowest centre m,0.4997,bodies lost,0,max speed at end m/s,7.0570
+pile of 10000 boxes,py sleeping on,1,0,10000,300,11.264,0.584,6.605,15.973,21.744,lowest centre m,0.4995,bodies lost,0,max speed at end m/s,0.0000
+pile of 10000 boxes,Unity Physics stabilized,1,0,10000,300,14.485,21.240,21.202,22.510,27.815,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,0.1270
+pile of 10000 boxes,Unity Physics,1,1,10000,300,14.242,26.836,24.779,27.208,28.399,lowest centre m,0.4997,bodies lost,0,max speed at end m/s,7.0570
+pile of 10000 boxes,py,1,1,10000,300,11.073,11.409,11.315,14.948,21.494,lowest centre m,0.4995,bodies lost,0,max speed at end m/s,0.0199
+pile of 10000 boxes,py sleeping on,1,1,10000,300,11.147,0.602,6.624,15.698,21.913,lowest centre m,0.4995,bodies lost,0,max speed at end m/s,0.0000
+pile of 10000 boxes,Unity Physics stabilized,1,1,10000,300,14.393,21.285,21.155,22.596,27.775,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,0.1270
+pile of 10000 boxes,py,1,2,10000,300,11.004,11.377,11.286,14.676,22.080,lowest centre m,0.4995,bodies lost,0,max speed at end m/s,0.0199
+pile of 10000 boxes,Unity Physics,1,2,10000,300,14.187,26.895,24.564,27.232,27.745,lowest centre m,0.4997,bodies lost,0,max speed at end m/s,7.0570
+pile of 10000 boxes,py sleeping on,1,2,10000,300,11.151,0.557,6.666,14.953,22.307,lowest centre m,0.4995,bodies lost,0,max speed at end m/s,0.0000
+pile of 10000 boxes,Unity Physics stabilized,1,2,10000,300,14.407,21.191,21.143,22.448,28.418,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,0.1270
+pile of 10000 spheres,py,1,0,10000,300,2.929,11.502,11.597,12.718,14.718,lowest centre m,-6.1743,bodies lost,46,max speed at end m/s,11.7713
+pile of 10000 spheres,Unity Physics,1,0,10000,300,2.722,11.376,11.028,11.527,11.974,lowest centre m,-7.2343,bodies lost,22,max speed at end m/s,12.6903
+pile of 10000 spheres,py sleeping on,1,0,10000,300,3.078,11.937,11.974,12.991,14.381,lowest centre m,-6.1743,bodies lost,46,max speed at end m/s,11.7713
+pile of 10000 spheres,Unity Physics stabilized,1,0,10000,300,3.013,11.999,11.823,12.266,12.688,lowest centre m,-7.5430,bodies lost,19,max speed at end m/s,12.9056
+pile of 10000 spheres,Unity Physics,1,1,10000,300,2.721,11.410,11.029,11.544,11.998,lowest centre m,-7.2343,bodies lost,22,max speed at end m/s,12.6903
+pile of 10000 spheres,py,1,1,10000,300,2.945,11.536,11.579,12.855,14.446,lowest centre m,-6.1743,bodies lost,46,max speed at end m/s,11.7713
+pile of 10000 spheres,py sleeping on,1,1,10000,300,3.293,12.002,12.112,13.336,14.733,lowest centre m,-6.1743,bodies lost,46,max speed at end m/s,11.7713
+pile of 10000 spheres,Unity Physics stabilized,1,1,10000,300,2.884,12.336,11.919,12.620,12.965,lowest centre m,-7.5430,bodies lost,19,max speed at end m/s,12.9056
+pile of 10000 spheres,py,1,2,10000,300,3.289,11.514,11.714,13.895,15.575,lowest centre m,-6.1743,bodies lost,46,max speed at end m/s,11.7713
+pile of 10000 spheres,Unity Physics,1,2,10000,300,2.729,11.374,11.005,11.521,11.938,lowest centre m,-7.2343,bodies lost,22,max speed at end m/s,12.6903
+pile of 10000 spheres,py sleeping on,1,2,10000,300,3.055,12.947,12.836,15.581,22.523,lowest centre m,-6.1743,bodies lost,46,max speed at end m/s,11.7713
+pile of 10000 spheres,Unity Physics stabilized,1,2,10000,300,2.910,12.664,12.179,13.575,18.473,lowest centre m,-7.5430,bodies lost,19,max speed at end m/s,12.9056
+pyramid of 210 boxes,py,1,0,210,600,0.238,0.220,0.219,0.235,0.476,top box sideways drift m,0.0193,top box drop m,0.0312,most moved box m,0.0379
+pyramid of 210 boxes,Unity Physics,1,0,210,600,0.647,0.535,0.542,0.611,0.883,top box sideways drift m,6.7297,top box drop m,19.0000,most moved box m,20.1566
+pyramid of 210 boxes,py sleeping on,1,0,210,600,0.244,0.011,0.012,0.228,0.506,top box sideways drift m,0.0048,top box drop m,0.0303,most moved box m,0.0306
+pyramid of 210 boxes,Unity Physics stabilized,1,0,210,600,0.686,0.668,0.665,0.696,0.757,top box sideways drift m,0.0000,top box drop m,0.0761,most moved box m,0.0877
+pyramid of 210 boxes,Unity Physics,1,1,210,600,0.630,0.528,0.538,0.607,0.694,top box sideways drift m,6.7297,top box drop m,19.0000,most moved box m,20.1566
+pyramid of 210 boxes,py,1,1,210,600,0.238,0.219,0.218,0.235,0.428,top box sideways drift m,0.0193,top box drop m,0.0312,most moved box m,0.0379
+pyramid of 210 boxes,py sleeping on,1,1,210,600,0.239,0.012,0.012,0.225,0.440,top box sideways drift m,0.0048,top box drop m,0.0303,most moved box m,0.0306
+pyramid of 210 boxes,Unity Physics stabilized,1,1,210,600,0.696,0.670,0.658,0.699,0.997,top box sideways drift m,0.0000,top box drop m,0.0761,most moved box m,0.0877
+pyramid of 210 boxes,py,1,2,210,600,0.236,0.219,0.219,0.235,0.419,top box sideways drift m,0.0193,top box drop m,0.0312,most moved box m,0.0379
+pyramid of 210 boxes,Unity Physics,1,2,210,600,0.617,0.514,0.522,0.588,0.665,top box sideways drift m,6.7297,top box drop m,19.0000,most moved box m,20.1566
+pyramid of 210 boxes,py sleeping on,1,2,210,600,0.241,0.012,0.013,0.227,0.429,top box sideways drift m,0.0048,top box drop m,0.0303,most moved box m,0.0306
+pyramid of 210 boxes,Unity Physics stabilized,1,2,210,600,0.666,0.640,0.642,0.665,0.695,top box sideways drift m,0.0000,top box drop m,0.0761,most moved box m,0.0877
+tower of 20 boxes,py,1,0,20,600,0.015,0.013,0.012,0.014,0.053,top box sideways drift m,4.5067,top box drop m,0.7171,most moved box m,4.5634
+tower of 20 boxes,Unity Physics,1,0,20,600,0.045,0.042,0.042,0.046,0.133,top box sideways drift m,7.5930,top box drop m,19.0000,most moved box m,20.4610
+tower of 20 boxes,py sleeping on,1,0,20,600,0.016,0.002,0.002,0.013,0.052,top box sideways drift m,0.0129,top box drop m,0.1062,most moved box m,0.1070
+tower of 20 boxes,Unity Physics stabilized,1,0,20,600,0.048,0.040,0.040,0.044,0.132,top box sideways drift m,0.0005,top box drop m,0.1479,most moved box m,0.1479
+tower of 20 boxes,Unity Physics,1,1,20,600,0.044,0.043,0.042,0.045,0.123,top box sideways drift m,7.5930,top box drop m,19.0000,most moved box m,20.4610
+tower of 20 boxes,py,1,1,20,600,0.015,0.013,0.012,0.014,0.051,top box sideways drift m,4.5067,top box drop m,0.7171,most moved box m,4.5634
+tower of 20 boxes,py sleeping on,1,1,20,600,0.014,0.002,0.002,0.013,0.029,top box sideways drift m,0.0129,top box drop m,0.1062,most moved box m,0.1070
+tower of 20 boxes,Unity Physics stabilized,1,1,20,600,0.049,0.040,0.040,0.044,0.136,top box sideways drift m,0.0005,top box drop m,0.1479,most moved box m,0.1479
+tower of 20 boxes,py,1,2,20,600,0.016,0.013,0.012,0.014,0.053,top box sideways drift m,4.5067,top box drop m,0.7171,most moved box m,4.5634
+tower of 20 boxes,Unity Physics,1,2,20,600,0.046,0.042,0.042,0.046,0.145,top box sideways drift m,7.5930,top box drop m,19.0000,most moved box m,20.4610
+tower of 20 boxes,py sleeping on,1,2,20,600,0.016,0.002,0.002,0.013,0.052,top box sideways drift m,0.0129,top box drop m,0.1062,most moved box m,0.1070
+tower of 20 boxes,Unity Physics stabilized,1,2,20,600,0.054,0.040,0.040,0.045,0.196,top box sideways drift m,0.0005,top box drop m,0.1479,most moved box m,0.1479
+50 ball-joint chains of 20,py,1,0,1000,600,0.687,0.709,0.705,0.726,0.955,worst joint gap m,0.0412,mean joint gap at end m,0.0032,max speed at end m/s,13.6677
+50 ball-joint chains of 20,Unity Physics,1,0,1000,600,0.560,0.550,0.545,0.572,0.767,worst joint gap m,0.1244,mean joint gap at end m,0.0149,max speed at end m/s,7.3166
+50 ball-joint chains of 20,Unity Physics,1,1,1000,600,0.549,0.547,0.545,0.581,0.692,worst joint gap m,0.1244,mean joint gap at end m,0.0149,max speed at end m/s,7.3166
+50 ball-joint chains of 20,py,1,1,1000,600,0.692,0.706,0.704,0.727,0.962,worst joint gap m,0.0412,mean joint gap at end m,0.0032,max speed at end m/s,13.6677
+50 ball-joint chains of 20,py,1,2,1000,600,0.683,0.707,0.704,0.726,0.830,worst joint gap m,0.0412,mean joint gap at end m,0.0032,max speed at end m/s,13.6677
+50 ball-joint chains of 20,Unity Physics,1,2,1000,600,0.551,0.547,0.546,0.581,0.744,worst joint gap m,0.1244,mean joint gap at end m,0.0149,max speed at end m/s,7.3166
+100000 rays into ray field of 10000 bodies,py,1,0,5000,1,,,23.320,,27.072,rays that hit,33286,,,,
+100000 rays into ray field of 10000 bodies,Unity Physics,1,0,5000,1,,,50.366,,51.196,rays that hit,33285,,,,
+100000 rays into ray field of 10000 bodies,py,1,1,5000,1,,,21.941,,22.171,rays that hit,33286,,,,
+100000 rays into ray field of 10000 bodies,Unity Physics,1,1,5000,1,,,50.713,,58.195,rays that hit,33285,,,,
+100000 rays into ray field of 10000 bodies,py,1,2,5000,1,,,22.409,,24.847,rays that hit,33286,,,,
+100000 rays into ray field of 10000 bodies,Unity Physics,1,2,5000,1,,,50.939,,52.262,rays that hit,33285,,,,
+100000 rays into ray field of 10000 bodies,agreement,1,0,5000,1,,,,,,hit in one engine only,1,hit in both but more than 1 cm apart,0 of 33285,worst normal angle where they agree deg,2.2927
+pile of 1000 boxes,py,4,0,1000,300,0.546,0.565,0.510,0.839,1.186,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,0.0249
+pile of 1000 boxes,Unity Physics,4,0,1000,300,0.533,0.838,0.781,0.838,1.157,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,2.8234
+pile of 1000 boxes,py sleeping on,4,0,1000,300,0.494,0.053,0.058,0.649,1.043,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,0.0000
+pile of 1000 boxes,Unity Physics stabilized,4,0,1000,300,0.511,0.700,0.699,0.807,1.480,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,0.0771
+pile of 1000 boxes,Unity Physics,4,1,1000,300,0.491,0.826,0.769,0.848,0.909,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,2.8234
+pile of 1000 boxes,py,4,1,1000,300,0.490,0.526,0.521,0.671,0.954,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,0.0249
+pile of 1000 boxes,py sleeping on,4,1,1000,300,0.526,0.054,0.057,0.672,1.026,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,0.0000
+pile of 1000 boxes,Unity Physics stabilized,4,1,1000,300,0.520,0.706,0.703,0.777,1.071,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,0.0771
+pile of 1000 boxes,py,4,2,1000,300,0.486,0.521,0.522,0.657,0.991,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,0.0249
+pile of 1000 boxes,Unity Physics,4,2,1000,300,0.504,0.823,0.769,0.833,0.962,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,2.8234
+pile of 1000 boxes,py sleeping on,4,2,1000,300,0.491,0.049,0.052,0.651,0.999,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,0.0000
+pile of 1000 boxes,Unity Physics stabilized,4,2,1000,300,0.519,0.707,0.708,0.764,0.976,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,0.0771
+pile of 10000 boxes,py,4,0,10000,300,4.504,4.748,4.576,6.324,9.308,lowest centre m,0.4995,bodies lost,0,max speed at end m/s,0.0199
+pile of 10000 boxes,Unity Physics,4,0,10000,300,4.234,7.675,7.044,7.811,8.782,lowest centre m,0.4997,bodies lost,0,max speed at end m/s,7.0570
+pile of 10000 boxes,py sleeping on,4,0,10000,300,4.540,0.430,2.695,5.981,9.077,lowest centre m,0.4995,bodies lost,0,max speed at end m/s,0.0000
+pile of 10000 boxes,Unity Physics stabilized,4,0,10000,300,4.318,6.394,6.204,7.090,7.955,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,0.1270
+pile of 10000 boxes,Unity Physics,4,1,10000,300,4.169,7.770,7.162,7.931,8.645,lowest centre m,0.4997,bodies lost,0,max speed at end m/s,7.0570
+pile of 10000 boxes,py,4,1,10000,300,4.570,4.870,4.617,6.740,10.623,lowest centre m,0.4995,bodies lost,0,max speed at end m/s,0.0199
+pile of 10000 boxes,py sleeping on,4,1,10000,300,5.101,0.418,2.526,7.437,12.342,lowest centre m,0.4995,bodies lost,0,max speed at end m/s,0.0000
+pile of 10000 boxes,Unity Physics stabilized,4,1,10000,300,4.498,6.383,6.335,7.812,10.133,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,0.1270
+pile of 10000 boxes,py,4,2,10000,300,4.504,4.986,4.581,6.836,11.776,lowest centre m,0.4995,bodies lost,0,max speed at end m/s,0.0199
+pile of 10000 boxes,Unity Physics,4,2,10000,300,4.470,8.094,7.310,8.729,9.591,lowest centre m,0.4997,bodies lost,0,max speed at end m/s,7.0570
+pile of 10000 boxes,py sleeping on,4,2,10000,300,4.721,0.414,2.572,7.077,9.589,lowest centre m,0.4995,bodies lost,0,max speed at end m/s,0.0000
+pile of 10000 boxes,Unity Physics stabilized,4,2,10000,300,4.684,6.788,6.422,8.101,9.657,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,0.1270
+pile of 10000 spheres,py,4,0,10000,300,1.504,4.961,4.552,6.942,8.475,lowest centre m,-6.1743,bodies lost,46,max speed at end m/s,11.7713
+pile of 10000 spheres,Unity Physics,4,0,10000,300,1.159,4.044,3.796,4.460,5.197,lowest centre m,-7.2343,bodies lost,22,max speed at end m/s,12.6903
+pile of 10000 spheres,py sleeping on,4,0,10000,300,1.458,5.223,4.793,7.107,8.003,lowest centre m,-6.1743,bodies lost,46,max speed at end m/s,11.7713
+pile of 10000 spheres,Unity Physics stabilized,4,0,10000,300,1.263,4.180,3.985,4.546,5.323,lowest centre m,-7.5430,bodies lost,19,max speed at end m/s,12.9056
+pile of 10000 spheres,Unity Physics,4,1,10000,300,1.005,4.044,3.801,4.575,5.040,lowest centre m,-7.2343,bodies lost,22,max speed at end m/s,12.6903
+pile of 10000 spheres,py,4,1,10000,300,1.420,5.570,4.586,6.845,8.414,lowest centre m,-6.1743,bodies lost,46,max speed at end m/s,11.7713
+pile of 10000 spheres,py sleeping on,4,1,10000,300,1.342,5.302,4.733,7.026,7.929,lowest centre m,-6.1743,bodies lost,46,max speed at end m/s,11.7713
+pile of 10000 spheres,Unity Physics stabilized,4,1,10000,300,1.174,4.299,4.024,4.615,6.230,lowest centre m,-7.5430,bodies lost,19,max speed at end m/s,12.9056
+pile of 10000 spheres,py,4,2,10000,300,1.596,4.879,4.547,6.826,7.978,lowest centre m,-6.1743,bodies lost,46,max speed at end m/s,11.7713
+pile of 10000 spheres,Unity Physics,4,2,10000,300,1.038,4.094,3.845,4.536,5.466,lowest centre m,-7.2343,bodies lost,22,max speed at end m/s,12.6903
+pile of 10000 spheres,py sleeping on,4,2,10000,300,1.445,5.176,4.781,7.131,7.803,lowest centre m,-6.1743,bodies lost,46,max speed at end m/s,11.7713
+pile of 10000 spheres,Unity Physics stabilized,4,2,10000,300,1.087,4.237,4.039,4.613,5.464,lowest centre m,-7.5430,bodies lost,19,max speed at end m/s,12.9056
+pyramid of 210 boxes,py,4,0,210,600,0.200,0.209,0.193,0.227,0.393,top box sideways drift m,0.0193,top box drop m,0.0312,most moved box m,0.0379
+pyramid of 210 boxes,Unity Physics,4,0,210,600,0.264,0.236,0.262,0.336,0.981,top box sideways drift m,6.7297,top box drop m,19.0000,most moved box m,20.1566
+pyramid of 210 boxes,py sleeping on,4,0,210,600,0.261,0.025,0.024,0.204,1.667,top box sideways drift m,0.0048,top box drop m,0.0303,most moved box m,0.0306
+pyramid of 210 boxes,Unity Physics stabilized,4,0,210,600,0.274,0.276,0.266,0.316,0.579,top box sideways drift m,0.0000,top box drop m,0.0761,most moved box m,0.0877
+pyramid of 210 boxes,Unity Physics,4,1,210,600,0.264,0.251,0.244,0.288,0.602,top box sideways drift m,6.7297,top box drop m,19.0000,most moved box m,20.1566
+pyramid of 210 boxes,py,4,1,210,600,0.248,0.199,0.194,0.229,0.410,top box sideways drift m,0.0193,top box drop m,0.0312,most moved box m,0.0379
+pyramid of 210 boxes,py sleeping on,4,1,210,600,0.256,0.024,0.025,0.218,1.213,top box sideways drift m,0.0048,top box drop m,0.0303,most moved box m,0.0306
+pyramid of 210 boxes,Unity Physics stabilized,4,1,210,600,0.274,0.272,0.267,0.373,0.635,top box sideways drift m,0.0000,top box drop m,0.0761,most moved box m,0.0877
+pyramid of 210 boxes,py,4,2,210,600,0.200,0.204,0.189,0.206,0.468,top box sideways drift m,0.0193,top box drop m,0.0312,most moved box m,0.0379
+pyramid of 210 boxes,Unity Physics,4,2,210,600,0.286,0.231,0.235,0.272,0.395,top box sideways drift m,6.7297,top box drop m,19.0000,most moved box m,20.1566
+pyramid of 210 boxes,py sleeping on,4,2,210,600,0.212,0.028,0.026,0.206,0.465,top box sideways drift m,0.0048,top box drop m,0.0303,most moved box m,0.0306
+pyramid of 210 boxes,Unity Physics stabilized,4,2,210,600,0.305,0.325,0.271,0.371,0.841,top box sideways drift m,0.0000,top box drop m,0.0761,most moved box m,0.0877
+tower of 20 boxes,py,4,0,20,600,0.030,0.025,0.026,0.039,0.084,top box sideways drift m,4.5067,top box drop m,0.7171,most moved box m,4.5634
+tower of 20 boxes,Unity Physics,4,0,20,600,0.061,0.063,0.060,0.074,0.162,top box sideways drift m,7.5930,top box drop m,19.0000,most moved box m,20.4610
+tower of 20 boxes,py sleeping on,4,0,20,600,0.029,0.013,0.013,0.027,0.071,top box sideways drift m,0.0129,top box drop m,0.1062,most moved box m,0.1070
+tower of 20 boxes,Unity Physics stabilized,4,0,20,600,0.078,0.067,0.061,0.079,0.156,top box sideways drift m,0.0005,top box drop m,0.1479,most moved box m,0.1479
+tower of 20 boxes,Unity Physics,4,1,20,600,0.078,0.065,0.059,0.076,0.155,top box sideways drift m,7.5930,top box drop m,19.0000,most moved box m,20.4610
+tower of 20 boxes,py,4,1,20,600,0.123,0.025,0.025,0.028,2.047,top box sideways drift m,4.5067,top box drop m,0.7171,most moved box m,4.5634
+tower of 20 boxes,py sleeping on,4,1,20,600,0.029,0.013,0.013,0.027,0.059,top box sideways drift m,0.0129,top box drop m,0.1062,most moved box m,0.1070
+tower of 20 boxes,Unity Physics stabilized,4,1,20,600,0.066,0.060,0.059,0.079,0.570,top box sideways drift m,0.0005,top box drop m,0.1479,most moved box m,0.1479
+tower of 20 boxes,py,4,2,20,600,0.026,0.024,0.024,0.026,0.069,top box sideways drift m,4.5067,top box drop m,0.7171,most moved box m,4.5634
+tower of 20 boxes,Unity Physics,4,2,20,600,0.058,0.073,0.060,0.079,0.577,top box sideways drift m,7.5930,top box drop m,19.0000,most moved box m,20.4610
+tower of 20 boxes,py sleeping on,4,2,20,600,0.036,0.013,0.013,0.028,0.126,top box sideways drift m,0.0129,top box drop m,0.1062,most moved box m,0.1070
+tower of 20 boxes,Unity Physics stabilized,4,2,20,600,0.091,0.057,0.060,0.078,0.569,top box sideways drift m,0.0005,top box drop m,0.1479,most moved box m,0.1479
+50 ball-joint chains of 20,py,4,0,1000,600,0.595,0.553,0.547,0.634,0.816,worst joint gap m,0.0412,mean joint gap at end m,0.0032,max speed at end m/s,13.6677
+50 ball-joint chains of 20,Unity Physics,4,0,1000,600,0.256,0.236,0.244,0.306,0.494,worst joint gap m,0.1244,mean joint gap at end m,0.0149,max speed at end m/s,7.3166
+50 ball-joint chains of 20,Unity Physics,4,1,1000,600,0.259,0.239,0.244,0.311,0.480,worst joint gap m,0.1244,mean joint gap at end m,0.0149,max speed at end m/s,7.3166
+50 ball-joint chains of 20,py,4,1,1000,600,0.622,0.560,0.540,0.644,0.929,worst joint gap m,0.0412,mean joint gap at end m,0.0032,max speed at end m/s,13.6677
+50 ball-joint chains of 20,py,4,2,1000,600,0.548,0.551,0.539,0.623,0.702,worst joint gap m,0.0412,mean joint gap at end m,0.0032,max speed at end m/s,13.6677
+50 ball-joint chains of 20,Unity Physics,4,2,1000,600,0.269,0.241,0.247,0.294,0.503,worst joint gap m,0.1244,mean joint gap at end m,0.0149,max speed at end m/s,7.3166
+100000 rays into ray field of 10000 bodies,py,4,0,5000,1,,,5.887,,6.203,rays that hit,33286,,,,
+100000 rays into ray field of 10000 bodies,Unity Physics,4,0,5000,1,,,13.997,,14.936,rays that hit,33285,,,,
+100000 rays into ray field of 10000 bodies,py,4,1,5000,1,,,5.728,,6.156,rays that hit,33286,,,,
+100000 rays into ray field of 10000 bodies,Unity Physics,4,1,5000,1,,,13.026,,13.333,rays that hit,33285,,,,
+100000 rays into ray field of 10000 bodies,py,4,2,5000,1,,,5.982,,6.102,rays that hit,33286,,,,
+100000 rays into ray field of 10000 bodies,Unity Physics,4,2,5000,1,,,13.489,,15.020,rays that hit,33285,,,,
+100000 rays into ray field of 10000 bodies,agreement,4,0,5000,1,,,,,,hit in one engine only,1,hit in both but more than 1 cm apart,0 of 33285,worst normal angle where they agree deg,2.2927
+pile of 1000 boxes,py,32,0,1000,300,0.613,0.641,0.639,0.818,1.301,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,0.0249
+pile of 1000 boxes,Unity Physics,32,0,1000,300,0.496,0.671,0.596,0.875,1.262,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,2.8234
+pile of 1000 boxes,py sleeping on,32,0,1000,300,0.658,0.070,0.076,0.809,1.300,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,0.0000
+pile of 1000 boxes,Unity Physics stabilized,32,0,1000,300,0.573,0.590,0.586,0.961,1.602,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,0.0771
+pile of 1000 boxes,Unity Physics,32,1,1000,300,0.473,0.629,0.585,0.842,1.641,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,2.8234
+pile of 1000 boxes,py,32,1,1000,300,0.622,0.652,0.649,0.851,1.272,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,0.0249
+pile of 1000 boxes,py sleeping on,32,1,1000,300,0.626,0.069,0.078,0.813,1.216,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,0.0000
+pile of 1000 boxes,Unity Physics stabilized,32,1,1000,300,0.492,0.640,0.580,0.928,1.505,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,0.0771
+pile of 1000 boxes,py,32,2,1000,300,0.649,0.635,0.645,0.833,1.487,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,0.0249
+pile of 1000 boxes,Unity Physics,32,2,1000,300,0.483,0.714,0.595,0.904,1.587,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,2.8234
+pile of 1000 boxes,py sleeping on,32,2,1000,300,0.637,0.074,0.075,0.841,1.230,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,0.0000
+pile of 1000 boxes,Unity Physics stabilized,32,2,1000,300,0.521,0.669,0.586,0.857,1.780,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,0.0771
+pile of 10000 boxes,py,32,0,10000,300,4.800,4.649,4.418,8.371,12.796,lowest centre m,0.4995,bodies lost,0,max speed at end m/s,0.0199
+pile of 10000 boxes,Unity Physics,32,0,10000,300,2.109,3.188,2.915,3.749,5.161,lowest centre m,0.4997,bodies lost,0,max speed at end m/s,7.0570
+pile of 10000 boxes,py sleeping on,32,0,10000,300,4.356,0.667,1.971,7.841,10.971,lowest centre m,0.4995,bodies lost,0,max speed at end m/s,0.0000
+pile of 10000 boxes,Unity Physics stabilized,32,0,10000,300,2.097,2.723,2.655,3.414,3.963,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,0.1270
+pile of 10000 boxes,Unity Physics,32,1,10000,300,2.008,3.232,2.901,3.709,4.303,lowest centre m,0.4997,bodies lost,0,max speed at end m/s,7.0570
+pile of 10000 boxes,py,32,1,10000,300,4.394,4.380,4.530,9.102,13.830,lowest centre m,0.4995,bodies lost,0,max speed at end m/s,0.0199
+pile of 10000 boxes,py sleeping on,32,1,10000,300,5.416,0.718,2.714,8.448,15.324,lowest centre m,0.4995,bodies lost,0,max speed at end m/s,0.0000
+pile of 10000 boxes,Unity Physics stabilized,32,1,10000,300,2.042,2.561,2.546,3.039,4.031,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,0.1270
+pile of 10000 boxes,py,32,2,10000,300,3.073,3.502,2.641,6.050,12.758,lowest centre m,0.4995,bodies lost,0,max speed at end m/s,0.0199
+pile of 10000 boxes,Unity Physics,32,2,10000,300,1.988,2.952,2.755,3.149,4.561,lowest centre m,0.4997,bodies lost,0,max speed at end m/s,7.0570
+pile of 10000 boxes,py sleeping on,32,2,10000,300,3.142,0.650,1.922,4.215,7.284,lowest centre m,0.4995,bodies lost,0,max speed at end m/s,0.0000
+pile of 10000 boxes,Unity Physics stabilized,32,2,10000,300,2.009,2.554,2.509,2.929,4.284,lowest centre m,0.4996,bodies lost,0,max speed at end m/s,0.1270
+pile of 10000 spheres,py,32,0,10000,300,1.275,2.769,2.584,5.314,12.195,lowest centre m,-6.1743,bodies lost,46,max speed at end m/s,11.7713
+pile of 10000 spheres,Unity Physics,32,0,10000,300,0.828,1.969,1.871,2.218,3.131,lowest centre m,-7.2343,bodies lost,22,max speed at end m/s,12.6903
+pile of 10000 spheres,py sleeping on,32,0,10000,300,1.339,3.156,2.673,5.140,12.673,lowest centre m,-6.1743,bodies lost,46,max speed at end m/s,11.7713
+pile of 10000 spheres,Unity Physics stabilized,32,0,10000,300,0.887,2.030,1.932,2.256,3.872,lowest centre m,-7.5430,bodies lost,19,max speed at end m/s,12.9056
+pile of 10000 spheres,Unity Physics,32,1,10000,300,0.773,1.962,1.848,2.117,3.065,lowest centre m,-7.2343,bodies lost,22,max speed at end m/s,12.6903
+pile of 10000 spheres,py,32,1,10000,300,1.501,2.919,2.541,4.662,7.314,lowest centre m,-6.1743,bodies lost,46,max speed at end m/s,11.7713
+pile of 10000 spheres,py sleeping on,32,1,10000,300,1.264,4.003,2.653,6.489,14.045,lowest centre m,-6.1743,bodies lost,46,max speed at end m/s,11.7713
+pile of 10000 spheres,Unity Physics stabilized,32,1,10000,300,0.914,2.121,1.943,2.275,4.410,lowest centre m,-7.5430,bodies lost,19,max speed at end m/s,12.9056
+pile of 10000 spheres,py,32,2,10000,300,1.376,2.935,2.581,4.591,7.481,lowest centre m,-6.1743,bodies lost,46,max speed at end m/s,11.7713
+pile of 10000 spheres,Unity Physics,32,2,10000,300,0.800,1.940,1.846,2.163,4.634,lowest centre m,-7.2343,bodies lost,22,max speed at end m/s,12.6903
+pile of 10000 spheres,py sleeping on,32,2,10000,300,1.548,2.947,2.698,4.599,11.446,lowest centre m,-6.1743,bodies lost,46,max speed at end m/s,11.7713
+pile of 10000 spheres,Unity Physics stabilized,32,2,10000,300,0.864,2.124,1.953,2.351,4.147,lowest centre m,-7.5430,bodies lost,19,max speed at end m/s,12.9056
+pyramid of 210 boxes,py,32,0,210,600,0.279,0.243,0.243,0.320,0.495,top box sideways drift m,0.0193,top box drop m,0.0312,most moved box m,0.0379
+pyramid of 210 boxes,Unity Physics,32,0,210,600,0.284,0.286,0.280,0.325,0.528,top box sideways drift m,6.7297,top box drop m,19.0000,most moved box m,20.1566
+pyramid of 210 boxes,py sleeping on,32,0,210,600,0.290,0.024,0.025,0.271,0.747,top box sideways drift m,0.0048,top box drop m,0.0303,most moved box m,0.0306
+pyramid of 210 boxes,Unity Physics stabilized,32,0,210,600,0.296,0.291,0.294,0.348,0.498,top box sideways drift m,0.0000,top box drop m,0.0761,most moved box m,0.0877
+pyramid of 210 boxes,Unity Physics,32,1,210,600,0.293,0.289,0.282,0.327,0.446,top box sideways drift m,6.7297,top box drop m,19.0000,most moved box m,20.1566
+pyramid of 210 boxes,py,32,1,210,600,0.280,0.253,0.244,0.332,0.491,top box sideways drift m,0.0193,top box drop m,0.0312,most moved box m,0.0379
+pyramid of 210 boxes,py sleeping on,32,1,210,600,0.273,0.025,0.025,0.259,0.408,top box sideways drift m,0.0048,top box drop m,0.0303,most moved box m,0.0306
+pyramid of 210 boxes,Unity Physics stabilized,32,1,210,600,0.325,0.303,0.294,0.351,0.657,top box sideways drift m,0.0000,top box drop m,0.0761,most moved box m,0.0877
+pyramid of 210 boxes,py,32,2,210,600,0.317,0.254,0.245,0.445,0.497,top box sideways drift m,0.0193,top box drop m,0.0312,most moved box m,0.0379
+pyramid of 210 boxes,Unity Physics,32,2,210,600,0.294,0.287,0.281,0.331,0.948,top box sideways drift m,6.7297,top box drop m,19.0000,most moved box m,20.1566
+pyramid of 210 boxes,py sleeping on,32,2,210,600,0.322,0.024,0.025,0.269,0.474,top box sideways drift m,0.0048,top box drop m,0.0303,most moved box m,0.0306
+pyramid of 210 boxes,Unity Physics stabilized,32,2,210,600,0.309,0.316,0.292,0.344,0.844,top box sideways drift m,0.0000,top box drop m,0.0761,most moved box m,0.0877
+tower of 20 boxes,py,32,0,20,600,0.028,0.023,0.023,0.032,0.060,top box sideways drift m,4.5067,top box drop m,0.7171,most moved box m,4.5634
+tower of 20 boxes,Unity Physics,32,0,20,600,0.143,0.139,0.139,0.167,0.261,top box sideways drift m,7.5930,top box drop m,19.0000,most moved box m,20.4610
+tower of 20 boxes,py sleeping on,32,0,20,600,0.027,0.010,0.010,0.023,0.058,top box sideways drift m,0.0129,top box drop m,0.1062,most moved box m,0.1070
+tower of 20 boxes,Unity Physics stabilized,32,0,20,600,0.154,0.133,0.137,0.158,0.226,top box sideways drift m,0.0005,top box drop m,0.1479,most moved box m,0.1479
+tower of 20 boxes,Unity Physics,32,1,20,600,0.138,0.136,0.139,0.165,0.280,top box sideways drift m,7.5930,top box drop m,19.0000,most moved box m,20.4610
+tower of 20 boxes,py,32,1,20,600,0.029,0.022,0.022,0.026,0.055,top box sideways drift m,4.5067,top box drop m,0.7171,most moved box m,4.5634
+tower of 20 boxes,py sleeping on,32,1,20,600,0.027,0.009,0.010,0.023,0.066,top box sideways drift m,0.0129,top box drop m,0.1062,most moved box m,0.1070
+tower of 20 boxes,Unity Physics stabilized,32,1,20,600,0.149,0.137,0.138,0.163,0.728,top box sideways drift m,0.0005,top box drop m,0.1479,most moved box m,0.1479
+tower of 20 boxes,py,32,2,20,600,0.026,0.023,0.022,0.024,0.056,top box sideways drift m,4.5067,top box drop m,0.7171,most moved box m,4.5634
+tower of 20 boxes,Unity Physics,32,2,20,600,0.136,0.137,0.134,0.154,0.695,top box sideways drift m,7.5930,top box drop m,19.0000,most moved box m,20.4610
+tower of 20 boxes,py sleeping on,32,2,20,600,0.027,0.010,0.010,0.023,0.077,top box sideways drift m,0.0129,top box drop m,0.1062,most moved box m,0.1070
+tower of 20 boxes,Unity Physics stabilized,32,2,20,600,0.141,0.138,0.136,0.152,0.216,top box sideways drift m,0.0005,top box drop m,0.1479,most moved box m,0.1479
+50 ball-joint chains of 20,py,32,0,1000,600,0.642,0.610,0.588,0.699,1.370,worst joint gap m,0.0412,mean joint gap at end m,0.0032,max speed at end m/s,13.6677
+50 ball-joint chains of 20,Unity Physics,32,0,1000,600,0.290,0.347,0.281,0.356,0.948,worst joint gap m,0.1244,mean joint gap at end m,0.0149,max speed at end m/s,7.3166
+50 ball-joint chains of 20,Unity Physics,32,1,1000,600,0.356,0.277,0.289,0.382,1.099,worst joint gap m,0.1244,mean joint gap at end m,0.0149,max speed at end m/s,7.3166
+50 ball-joint chains of 20,py,32,1,1000,600,0.640,0.604,0.607,0.721,1.010,worst joint gap m,0.0412,mean joint gap at end m,0.0032,max speed at end m/s,13.6677
+50 ball-joint chains of 20,py,32,2,1000,600,0.628,0.596,0.572,0.673,0.975,worst joint gap m,0.0412,mean joint gap at end m,0.0032,max speed at end m/s,13.6677
+50 ball-joint chains of 20,Unity Physics,32,2,1000,600,0.294,0.284,0.279,0.332,0.635,worst joint gap m,0.1244,mean joint gap at end m,0.0149,max speed at end m/s,7.3166
+100000 rays into ray field of 10000 bodies,py,32,0,5000,1,,,1.028,,1.325,rays that hit,33286,,,,
+100000 rays into ray field of 10000 bodies,Unity Physics,32,0,5000,1,,,2.565,,2.719,rays that hit,33285,,,,
+100000 rays into ray field of 10000 bodies,py,32,1,5000,1,,,1.104,,1.166,rays that hit,33286,,,,
+100000 rays into ray field of 10000 bodies,Unity Physics,32,1,5000,1,,,2.550,,2.636,rays that hit,33285,,,,
+100000 rays into ray field of 10000 bodies,py,32,2,5000,1,,,1.096,,1.126,rays that hit,33286,,,,
+100000 rays into ray field of 10000 bodies,Unity Physics,32,2,5000,1,,,2.502,,2.643,rays that hit,33285,,,,
+100000 rays into ray field of 10000 bodies,agreement,32,0,5000,1,,,,,,hit in one engine only,1,hit in both but more than 1 cm apart,0 of 33285,worst normal angle where they agree deg,2.2927

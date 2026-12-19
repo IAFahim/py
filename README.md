@@ -16,6 +16,8 @@ New to py? Start with [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md): short 
 
 Making a multiplayer game? Then read [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md), a guide with compiled examples.
 
+How fast is it next to Unity Physics? [benchmarks/Py.Unity.Bench](benchmarks/Py.Unity.Bench/README.md) runs the same scenes in both engines in one Unity player: py is faster on box stacks and raycasts, Unity Physics on joint chains and on many threads.
+
 All warm paths are unmanaged structs and flat buffers with zero managed allocation.
 
 ## Hosting on .NET (game servers, tools)
