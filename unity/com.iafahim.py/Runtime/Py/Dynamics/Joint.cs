@@ -89,6 +89,34 @@ namespace Py
             return j;
         }
 
+        public static Joint ConeTwist(int bodyA, Pose frameA, int bodyB, Pose frameB, float swingAngle, float twistLower, float twistUpper) =>
+            ConeTwist(bodyA, frameA, bodyB, frameB, swingAngle, swingAngle, twistLower, twistUpper);
+
+        public static Joint ConeTwist(int bodyA, Pose frameA, int bodyB, Pose frameB, float swingY, float swingZ, float twistLower, float twistUpper)
+        {
+            var j = Make(JointType.BallSocket, bodyA, bodyB, frameA, frameB);
+            j.EnableLimit = 1;
+            j.MinDistance = swingY;
+            j.MaxDistance = swingZ;
+            j.LowerAngle = twistLower;
+            j.UpperAngle = twistUpper;
+            return j;
+        }
+
+        public static V3 SwingTwist(Q frameA, Q frameB)
+        {
+            var r = M.Conjugate(frameA) * frameB;
+            if (r.w < 0f) r = new Q(-r.x, -r.y, -r.z, -r.w);
+            float ly = 2f * (r.x * r.y + r.w * r.z);
+            float lz = 2f * (r.x * r.z - r.w * r.y);
+            float lx = 1f - 2f * (r.y * r.y + r.z * r.z);
+            float s = MathF.Sqrt(ly * ly + lz * lz);
+            float twist = 2f * M.Atan2(r.x, r.w);
+            if (s <= 1e-6f) return new V3(twist, 0f, 0f);
+            float k = M.Atan2(s, lx) / s;
+            return new V3(twist, -lz * k, ly * k);
+        }
+
         public static Joint Fixed(int bodyA, Pose frameA, int bodyB, Pose frameB) => Make(JointType.Fixed, bodyA, bodyB, frameA, frameB);
 
         public static Joint Prismatic(int bodyA, Pose frameA, int bodyB, Pose frameB) => Make(JointType.Prismatic, bodyA, bodyB, frameA, frameB);
