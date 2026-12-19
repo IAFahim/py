@@ -29,6 +29,7 @@ namespace Py
         public Buf<PairInfo> PairInfos;
         public AlignedBuf<BodyState> States;
         public AlignedBuf<ContactBlock> Blocks;
+        public AlignedBuf<ContactImpulses> Impulses;
         public Buf<float> RelVel;
         public Buf<int> Slots;
         public Buf<ulong> BodyColors;
@@ -79,6 +80,7 @@ namespace Py
             PairInfos.Dispose();
             States.Dispose();
             Blocks.Dispose();
+            Impulses.Dispose();
             RelVel.Dispose();
             Slots.Dispose();
             BodyColors.Dispose();

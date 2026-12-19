@@ -108,6 +108,7 @@ namespace Py
             start[MaxColors + 1] = blocks;
             dyn.ColorCount = used;
             dyn.Blocks.Resize(blocks);
+            dyn.Impulses.Resize(blocks);
             dyn.RelVel.Resize(blocks * ContactBlock.Cold);
             int overflow = start[MaxColors] * ContactBlock.Lanes;
             for (int m = 0; m < mc; m++)
@@ -117,12 +118,18 @@ namespace Py
                 slots[m] = c == MaxColors ? overflow++ : hist[c * 5 + ContactBlock.Points - (s & 0xffffff)]++;
             }
             var bp = dyn.Blocks.Ptr;
+            var ip = dyn.Impulses.Ptr;
             for (int c = 0; c <= MaxColors; c++)
             {
                 int n = lanes[c];
                 if ((n & ContactBlock.Mask) == 0) continue;
                 var last = bp + start[c] + (n >> ContactBlock.Shift);
-                for (int l = n & ContactBlock.Mask; l < ContactBlock.Lanes; l++) ContactSolver.ZeroLane(last, l);
+                var lastImpulses = ip + start[c] + (n >> ContactBlock.Shift);
+                for (int l = n & ContactBlock.Mask; l < ContactBlock.Lanes; l++)
+                {
+                    ContactSolver.ZeroLane(last, l);
+                    for (int q = 0; q < ContactBlock.Points; q++) lastImpulses->MaxN[q * ContactBlock.Lanes + l] = lastImpulses->TotalN[q * ContactBlock.Lanes + l] = 0f;
+                }
             }
         }
 
@@ -137,6 +144,7 @@ namespace Py
                 Manifolds = dyn.Manifolds.Ptr,
                 Slots = dyn.Slots.Ptr,
                 Blocks = dyn.Blocks.Ptr,
+                Impulses = dyn.Impulses.Ptr,
                 RelVel = dyn.RelVel.Ptr,
                 SolverBodies = dyn.SolverBodies.Ptr,
                 States = dyn.States.Ptr,
@@ -161,6 +169,7 @@ namespace Py
             s->States = dyn.States.Ptr;
             s->Gravity = Gravity;
             s->Blocks = dyn.Blocks.Ptr;
+            s->Impulses = dyn.Impulses.Ptr;
             s->ColorStart = dyn.ColorStart.Ptr;
             s->ColorLanes = dyn.ColorLanes.Ptr;
             s->ColorCount = dyn.ColorCount;
@@ -249,6 +258,7 @@ namespace Py
             for (int k = 0; k < dyn.Shared->Workers; k++) any |= dyn.Shared->Scratch[k].Bouncy;
             if (!any) return;
             var blocks = dyn.Blocks.Ptr;
+            var impulses = dyn.Impulses.Ptr;
             var st = dyn.States.Ptr;
             var start = dyn.ColorStart.Ptr;
             var lanes = dyn.ColorLanes.Ptr;
@@ -259,7 +269,7 @@ namespace Py
                 for (int li = 0; li < lanes[c]; li++)
                 {
                     int blk = start[c] + (li >> ContactBlock.Shift);
-                    ContactSolver.RestitutionLane(blocks + blk, li & ContactBlock.Mask, rv + blk * ContactBlock.Cold, st, threshold);
+                    ContactSolver.RestitutionLane(blocks + blk, impulses + blk, li & ContactBlock.Mask, rv + blk * ContactBlock.Cold, st, threshold);
                 }
             }
         }
@@ -306,11 +316,11 @@ namespace Py
         readonly float ManifoldImpulse(int manifold)
         {
             int slot = dyn.Slots.Ptr[manifold];
-            var c = dyn.Blocks.Ptr + (slot >> ContactBlock.Shift);
+            var t = dyn.Impulses.Ptr + (slot >> ContactBlock.Shift);
             int l = slot & ContactBlock.Mask;
             int count = dyn.Manifolds.Ptr[manifold].Count;
             float impulse = 0f;
-            for (int q = 0; q < count; q++) impulse += c->TotalN[q * ContactBlock.Lanes + l];
+            for (int q = 0; q < count; q++) impulse += t->TotalN[q * ContactBlock.Lanes + l];
             return impulse;
         }
     }

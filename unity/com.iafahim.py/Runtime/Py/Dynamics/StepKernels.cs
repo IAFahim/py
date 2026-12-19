@@ -47,6 +47,7 @@ namespace Py
         public Manifold* Manifolds;
         public int* Slots;
         public ContactBlock* Blocks;
+        public ContactImpulses* Impulses;
         public float* RelVel;
         public SolverBody* SolverBodies;
         public BodyState* States;
@@ -870,6 +871,11 @@ namespace Py
                     c->Count[l] = m.Count;
                     rv[ContactBlock.Slots + l] = restitution;
                     if (restitution > 0f) bouncy = true;
+                    if (restitution > 0f || (info.Report != 0 && info.Trigger == 0))
+                    {
+                        var t = job.Impulses + (slot >> ContactBlock.Shift);
+                        for (int q = 0; q < ContactBlock.Points; q++) t->MaxN[q * ContactBlock.Lanes + l] = t->TotalN[q * ContactBlock.Lanes + l] = 0f;
+                    }
                     points += m.Count;
                     for (int q = 0; q < ContactBlock.Points; q++)
                     {
@@ -911,8 +917,6 @@ namespace Py
                         c->P[ContactBlock.At(s) + ContactBlock.Nimp] = ni;
                         c->P[ContactBlock.At(s) + ContactBlock.T1imp] = f1;
                         c->P[ContactBlock.At(s) + ContactBlock.T2imp] = f2;
-                        c->MaxN[s] = 0f;
-                        c->TotalN[s] = 0f;
                     }
                 }
                 cursor = warmEnd;

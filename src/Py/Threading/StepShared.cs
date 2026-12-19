@@ -121,6 +121,7 @@ namespace Py
         public float H;
         public bool Inertia;
         public ContactBlock* Blocks;
+        public ContactImpulses* Impulses;
         public int* ColorStart;
         public int* ColorLanes;
         public int ColorCount;
@@ -300,6 +301,7 @@ namespace Py
         public static void Colors(StepShared* s, int phase)
         {
             var blocks = s->Blocks;
+            var impulses = s->Impulses;
             var st = s->States;
             var start = s->ColorStart;
             var lanes = s->ColorLanes;
@@ -311,13 +313,14 @@ namespace Py
                 StepTeam.Phase(s, phase);
             }
             for (int c = tail; c < s->ColorCount; c++) Color(s, phase, c, 0, 1, bias);
-            if (phase == StepPhase.WarmStart) ContactSolver.WarmStartLanes(blocks + start[World.MaxColors], 0, lanes[World.MaxColors], st, s->Track);
-            else ContactSolver.SolveLanes(blocks + start[World.MaxColors], 0, lanes[World.MaxColors], st, s->Soft, bias, s->Track);
+            if (phase == StepPhase.WarmStart) ContactSolver.WarmStartLanes(blocks + start[World.MaxColors], impulses + start[World.MaxColors], 0, lanes[World.MaxColors], st, s->Track);
+            else ContactSolver.SolveLanes(blocks + start[World.MaxColors], impulses + start[World.MaxColors], 0, lanes[World.MaxColors], st, s->Soft, bias, s->Track);
         }
 
         static void Color(StepShared* s, int phase, int c, int id, int w, bool bias)
         {
             var blocks = s->Blocks;
+            var impulses = s->Impulses;
             var st = s->States;
             var start = s->ColorStart;
 #if NET
@@ -337,18 +340,18 @@ namespace Py
                 }
                 if (s->Wide)
                 {
-                    if (phase == StepPhase.WarmStart) ContactSolver.WarmStartWide(blocks, bl, bh, st, s->Track);
-                    else ContactSolver.SolveWide(blocks, bl, bh, st, s->Soft, bias, s->Track);
+                    if (phase == StepPhase.WarmStart) ContactSolver.WarmStartWide(blocks, impulses, bl, bh, st, s->Track);
+                    else ContactSolver.SolveWide(blocks, impulses, bl, bh, st, s->Soft, bias, s->Track);
                 }
-                else if (phase == StepPhase.WarmStart) ContactSolver.WarmStartNarrow(blocks, bl, bh, st, s->Track);
-                else ContactSolver.SolveNarrow(blocks, bl, bh, st, s->Soft, bias, s->Track);
+                else if (phase == StepPhase.WarmStart) ContactSolver.WarmStartNarrow(blocks, impulses, bl, bh, st, s->Track);
+                else ContactSolver.SolveNarrow(blocks, impulses, bl, bh, st, s->Soft, bias, s->Track);
                 return;
             }
 #endif
             int nl = s->ColorLanes[c];
             int ll = (int)((long)nl * id / w), lh = (int)((long)nl * (id + 1) / w);
-            if (phase == StepPhase.WarmStart) ContactSolver.WarmStartLanes(blocks + start[c], ll, lh, st, s->Track);
-            else ContactSolver.SolveLanes(blocks + start[c], ll, lh, st, s->Soft, bias, s->Track);
+            if (phase == StepPhase.WarmStart) ContactSolver.WarmStartLanes(blocks + start[c], impulses + start[c], ll, lh, st, s->Track);
+            else ContactSolver.SolveLanes(blocks + start[c], impulses + start[c], ll, lh, st, s->Soft, bias, s->Track);
         }
     }
 }
