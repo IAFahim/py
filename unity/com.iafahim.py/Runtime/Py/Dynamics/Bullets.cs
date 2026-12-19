@@ -30,7 +30,17 @@ namespace Py
         public Aabb* Bounds;
         public ShapeStore Shapes;
         public Bvh StaticTree;
+        public Bvh DynamicTree;
+        public V3 Grow;
         public float Slop;
+    }
+
+    public unsafe struct BulletJob
+    {
+        public BulletScene Scene;
+        public BulletPath* Paths;
+        public BulletHit* Hits;
+        public int Count;
     }
 
     [SkipLocalsInit]
@@ -38,6 +48,8 @@ namespace Py
     {
         public const float DefaultSlop = 0.005f;
         public const int MaxSegments = 16;
+        public const int MaxAdvance = 32;
+        public const int ChunkSize = 8;
 
         public static int Count(Body* bodies, int count)
         {
@@ -61,10 +73,35 @@ namespace Py
             return n;
         }
 
+        public static V3 Grow(Body* bodies, Shape* shapes, Aabb* bounds, SolverBody* solver, int start, int end)
+        {
+            var g = default(V3);
+            for (int i = start; i < end; i++)
+            {
+                ref var s = ref solver[i];
+                if (s.Moves == 0) continue;
+                ref var b = ref bodies[s.Body];
+                if ((b.Flags & (BodyFlags.Bullet | BodyFlags.Kinematic)) == BodyFlags.Bullet) continue;
+                var e = Aabb.Transform(b.Pose, shapes[b.Shape].LocalBounds);
+                var o = bounds[s.Body];
+                g = M.Max(g, M.Max(o.min - e.min, e.max - o.max));
+            }
+            return g;
+        }
+
         public static void Apply(Body* bodies, BulletHit* hits, int count)
         {
             for (int i = 0; i < count; i++)
                 if (hits[i].Target >= 0) bodies[hits[i].Body].Pose = hits[i].Pose;
+        }
+
+        public static int Chunks(int count) => (count + ChunkSize - 1) / ChunkSize;
+
+        public static int SweepChunk(in BulletJob job, int chunk)
+        {
+            int start = chunk * ChunkSize;
+            int end = start + ChunkSize < job.Count ? start + ChunkSize : job.Count;
+            return Sweep(job.Scene, job.Paths, start, end, job.Hits);
         }
 
         public static int Sweep(in BulletScene scene, BulletPath* paths, int start, int end, BulletHit* hits)
@@ -75,6 +112,26 @@ namespace Py
             return n;
         }
 
+        static float Thinnest(in ShapeStore store, in Shape shape)
+        {
+            if (shape.IsConvex)
+            {
+                var e = shape.LocalBounds.Extents;
+                return 0.5f * M.Min(e.x, M.Min(e.y, e.z));
+            }
+            if (shape.Type != ShapeType.Compound) return 0f;
+            float half = float.MaxValue;
+            var children = store.Children.Ptr + shape.Data2;
+            for (int i = 0; i < shape.Count2; i++)
+            {
+                ref var cs = ref store.Shapes.Ptr[children[i].Shape];
+                if (!cs.IsConvex) continue;
+                var e = cs.LocalBounds.Extents;
+                half = M.Min(half, 0.5f * M.Min(e.x, M.Min(e.y, e.z)));
+            }
+            return half == float.MaxValue ? 0f : half;
+        }
+
         public static bool SweepOne(in BulletScene scene, in BulletPath path, out BulletHit hit)
         {
             hit.Body = path.Body;
@@ -83,17 +140,17 @@ namespace Py
             ref var b = ref scene.Bodies[path.Body];
             hit.Pose = b.Pose;
             ref var shape = ref scene.Shapes.Shapes.Ptr[b.Shape];
-            if (!shape.IsConvex) return false;
+            float half = Thinnest(scene.Shapes, shape);
+            if (half <= 0f) return false;
             var c = scene.Motions[path.Body].CenterOfMass.pos;
             var lb = shape.LocalBounds;
             var e = lb.Extents;
             float reach = M.Length(M.Abs(lb.Center - c) + e * 0.5f);
-            float half = 0.5f * M.Min(e.x, M.Min(e.y, e.z));
             var delta = path.Com1 - path.Com0;
             float dist = M.Length(delta);
             float angle = M.Length(path.Turn);
             float turn = shape.Type == ShapeType.Sphere ? 0f : angle * reach;
-            if (dist <= 0f || dist + turn <= 0.5f * half) return false;
+            if (dist + turn <= 0.5f * half) return false;
             float tol = M.Max(0.5f * half, 1e-3f);
             int segs = turn > tol ? (int)M.Min(MaxSegments, turn / tol + 1f) : 1;
             var v = new Targets
@@ -116,14 +173,30 @@ namespace Py
                 Local = c,
                 Segments = segs,
                 Slop = scene.Slop,
+                Rate = dist + turn,
                 Inflate = new V3(reach),
                 Best = 1f,
                 Target = -1
             };
+            if (dist <= 0.5f * half)
+            {
+                var box = new Aabb(M.Min(path.Com0, path.Com1) - v.Inflate, M.Max(path.Com0, path.Com1) + v.Inflate);
+                scene.StaticTree.OverlapPruned(box, ref v);
+                v.Moving = true;
+                scene.DynamicTree.Overlap(new Aabb(box.min - scene.Grow, box.max + scene.Grow), ref v);
+                if (v.Target < 0) return false;
+                var r = v.RotationAt(v.Best);
+                hit.Target = v.Target;
+                hit.Fraction = v.Best;
+                hit.Pose = new Pose(r, path.Com0 + delta * v.Best - r * c);
+                return true;
+            }
             v.InvDelta = new V3(1f / delta.x, 1f / delta.y, 1f / delta.z);
             v.Above = Aabb.RayAbove(path.Com0, v.InvDelta);
             v.Below = Aabb.RayBelow(path.Com0, v.InvDelta);
             scene.StaticTree.SweepPruned(path.Com0, delta, v.Inflate, 1f, ref v);
+            v.Moving = true;
+            scene.DynamicTree.Sweep(path.Com0, delta, v.Inflate + scene.Grow, v.Best, ref v);
             if (v.Target < 0) return false;
             float inv = 1f / segs;
             float back = M.Max(v.Best - scene.Slop / dist, v.Segment * inv);
@@ -136,7 +209,7 @@ namespace Py
         }
 
         [SkipLocalsInit]
-        struct Targets : ISweepVisitor
+        struct Targets : ISweepVisitor, IBodyCollector
         {
             public Body* Bodies;
             public Material* Materials;
@@ -160,40 +233,114 @@ namespace Py
             public V3 Local;
             public int Segments;
             public float Slop;
+            public float Rate;
             public float Best;
             public int Target;
             public int Segment;
+            public bool Moving;
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             public readonly Q RotationAt(float t) => t <= 0f ? Rot0 : M.Normalize(M.AxisAngle(Axis, Angle * t) * Rot0);
 
-            public bool Visit(int body, ref float maxFraction)
+            readonly bool Skip(int body)
             {
                 if (body == Self) return true;
                 ref var t = ref Bodies[body];
                 if (!t.IsAlive || ((t.Mode | Mode) & Modes.NoCollide) != 0 || !Filter.IsEnabled(Filter, t.Filter)) return true;
+                if (Moving && (t.Flags & (BodyFlags.Bullet | BodyFlags.Kinematic)) == BodyFlags.Bullet) return true;
                 var r = Materials[t.Material].Response;
-                if (r == CollisionResponse.None || r == CollisionResponse.RaiseTriggerEvents || Response == CollisionResponse.None || Response == CollisionResponse.RaiseTriggerEvents) return true;
-                float max = M.Min(maxFraction, Best);
-                var bb = Bounds[body];
-                if (!new Aabb(bb.min - Inflate, bb.max + Inflate).RayHit(Above, Below, InvDelta, max, out float enter)) return true;
-                if (!Narrow.RayShape(Store, t.Shape, t.Pose, Com0, Delta, 1f, out _, out _, out _)) return true;
-                if (!Impact(t.Shape, t.Pose, enter, max, out float toi, out int seg)) return true;
+                return r == CollisionResponse.None || r == CollisionResponse.RaiseTriggerEvents || Response == CollisionResponse.None || Response == CollisionResponse.RaiseTriggerEvents;
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            readonly Aabb BoundsOf(int body)
+            {
+                if (!Moving) return Bounds[body];
+                ref var t = ref Bodies[body];
+                return Aabb.Transform(t.Pose, Store.Shapes.Ptr[t.Shape].LocalBounds);
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            void Keep(int body, float toi, int seg)
+            {
                 if (toi < Best || (toi == Best && body < Target))
                 {
                     Best = toi;
                     Target = body;
                     Segment = seg;
                 }
+            }
+
+            public bool Visit(int body, ref float maxFraction)
+            {
+                if (Skip(body)) return true;
+                ref var t = ref Bodies[body];
+                float max = M.Min(maxFraction, Best);
+                var bb = BoundsOf(body);
+                if (!new Aabb(bb.min - Inflate, bb.max + Inflate).RayHit(Above, Below, InvDelta, max, out float enter)) return true;
+                if (!Narrow.RayShape(Store, t.Shape, t.Pose, Com0, Delta, 1f, out _, out _, out _)) return true;
+                if (!Impact(t.Shape, t.Pose, enter, max, out float toi, out int seg)) return true;
+                Keep(body, toi, seg);
                 maxFraction = Best;
                 return true;
+            }
+
+            public bool Add(int body)
+            {
+                if (Skip(body)) return true;
+                ref var t = ref Bodies[body];
+                var bb = BoundsOf(body);
+                var lo = M.Min(Com0, Com1) - Inflate;
+                var hi = M.Max(Com0, Com1) + Inflate;
+                if (bb.min.x > hi.x || bb.min.y > hi.y || bb.min.z > hi.z || bb.max.x < lo.x || bb.max.y < lo.y || bb.max.z < lo.z) return true;
+                if (Advance(t.Shape, t.Pose, Best, out float toi)) Keep(body, toi, 0);
+                return true;
+            }
+
+            bool Advance(int targetShape, in Pose targetPose, float max, out float toi)
+            {
+                toi = 1f;
+                float t = 0f;
+                for (int it = 0; it < MaxAdvance; it++)
+                {
+                    var rot = RotationAt(t);
+                    var pose = new Pose(rot, Com0 + Delta * t - rot * Local);
+                    if (!Distance(pose, targetShape, targetPose, Rate * (max - t) + Slop, out float d)) return false;
+                    if (d <= Slop)
+                    {
+                        if (it == 0) return false;
+                        toi = t;
+                        return true;
+                    }
+                    t += (d - 0.5f * Slop) / Rate;
+                    if (t > max) return false;
+                }
+                return false;
+            }
+
+            readonly bool Distance(in Pose pose, int targetShape, in Pose targetPose, float limit, out float distance)
+            {
+                ref var cs = ref Store.Shapes.Ptr[Shape];
+                if (cs.IsConvex) return Narrow.DistanceShape(Store, Shape, pose, targetShape, targetPose, limit, out distance, out _, out _, out _);
+                bool any = false;
+                distance = limit;
+                var children = Store.Children.Ptr + cs.Data2;
+                for (int i = 0; i < cs.Count2; i++)
+                {
+                    int child = children[i].Shape;
+                    if (!Store.Shapes.Ptr[child].IsConvex) continue;
+                    if (!Narrow.DistanceShape(Store, child, pose * children[i].Local, targetShape, targetPose, distance, out float d, out _, out _, out _)) continue;
+                    if (any && d >= distance) continue;
+                    distance = d;
+                    any = true;
+                }
+                return any;
             }
 
             bool Impact(int targetShape, in Pose targetPose, float enter, float max, out float toi, out int seg)
             {
                 float inv = 1f / Segments;
                 var step = Delta * inv;
-                ref var cs = ref Store.Shapes.Ptr[Shape];
                 ref var ts = ref Store.Shapes.Ptr[targetShape];
                 int first = enter > 1e-4f ? (int)M.Min(Segments - 1, (enter - 1e-4f) * Segments) : 0;
                 for (int k = first; k < Segments; k++)
@@ -204,7 +351,7 @@ namespace Py
                     var com = Com0 + Delta * t0;
                     var pose = new Pose(rot, com - rot * Local);
                     float local = M.Min(1f, (max - t0) * Segments);
-                    if (!Cast(Store, cs, pose, step, Com1 - com, ts, targetPose, k == 0, Slop, local, out float f)) continue;
+                    if (!CastPieces(pose, step, Com1 - com, ts, targetPose, k == 0, local, out float f)) continue;
                     if (f <= 0f)
                     {
                         toi = t0;
@@ -220,6 +367,25 @@ namespace Py
                 toi = 1f;
                 seg = 0;
                 return false;
+            }
+
+            readonly bool CastPieces(in Pose pose, in V3 step, in V3 rest, in Shape target, in Pose targetPose, bool first, float local, out float fraction)
+            {
+                ref var cs = ref Store.Shapes.Ptr[Shape];
+                if (cs.IsConvex) return Cast(Store, cs, pose, step, rest, target, targetPose, first, Slop, local, out fraction);
+                bool any = false;
+                fraction = local;
+                var children = Store.Children.Ptr + cs.Data2;
+                for (int i = 0; i < cs.Count2; i++)
+                {
+                    ref var child = ref Store.Shapes.Ptr[children[i].Shape];
+                    if (!child.IsConvex) continue;
+                    if (!Cast(Store, child, pose * children[i].Local, step, rest, target, targetPose, first, Slop, fraction, out float f)) continue;
+                    if (any && f >= fraction) continue;
+                    fraction = f;
+                    any = true;
+                }
+                return any;
             }
         }
 
