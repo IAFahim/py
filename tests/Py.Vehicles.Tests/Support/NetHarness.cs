@@ -176,6 +176,38 @@ namespace Py.Vehicles.Testing
             if (n > 0) Up[c].Send(Time, packet, n);
         }
 
+        public void ReceiveAtClient(int c)
+        {
+            int n;
+            while ((n = Down[c].Receive(Time, packet, capacity)) >= 0) Clients[c].Receive(packet, n);
+        }
+
+        public int SendInput(int c)
+        {
+            bool shoot = HasShot && Shooter == c;
+            int n = Clients[c].WriteInput(packet, capacity, in Shot, shoot);
+            if (shoot) HasShot = false;
+            if (n > 0) Up[c].Send(Time, packet, n);
+            return n;
+        }
+
+        public int StepClientAdaptive(int c)
+        {
+            ReceiveAtClient(c);
+            int ticks = Clients[c].Step(NetScene.Drive(c, Clients[c].Tick, Steps));
+            SendInput(c);
+            return ticks;
+        }
+
+        public void TickAdaptive()
+        {
+            ReceiveAtServer();
+            StepServer();
+            SendSnapshots();
+            for (int c = 0; c < Clients.Length; c++) StepClientAdaptive(c);
+            Time++;
+        }
+
         public void Tick()
         {
             ReceiveAtServer();
