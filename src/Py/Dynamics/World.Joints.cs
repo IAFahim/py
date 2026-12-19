@@ -188,6 +188,7 @@ namespace Py
             var sb = dyn.SolverBodies.Ptr;
             var st = dyn.States.Ptr;
             float invH = 1f / h;
+            var weld = Soft.Make(M.Min(Solver.JointHertzOr, 0.25f / h), Solver.JointDampingOr, h);
             for (int i = 0; i < Joints.Length; i++)
             {
                 ref var jp = ref dyn.JointPreps.Ptr[i];
@@ -199,6 +200,7 @@ namespace Py
                 ref var SB = ref st[jp.B];
                 var rA = jp.A == 0 ? default : (A.Rot * M.Conjugate(A.Rot0)) * jp.RA;
                 var rB = jp.B == 0 ? default : (B.Rot * M.Conjugate(B.Rot0)) * jp.RB;
+                var rows = j.Type == JointType.Fixed ? weld : soft;
                 var d = jp.D0 + (SB.Dp + rB - jp.RB) - (SA.Dp + rA - jp.RA);
                 if (j.Type == JointType.Distance)
                 {
@@ -215,7 +217,7 @@ namespace Py
                 {
                     var e = jp.Rot0 + SB.Th - SA.Th;
                     var cdot = SB.W - SA.W;
-                    var l = useBias ? -(jp.AngMass * ((cdot + e * soft.BiasRate) * soft.MassScale)) - j.AngularImpulse * soft.ImpulseScale : -(jp.AngMass * cdot);
+                    var l = useBias ? -(jp.AngMass * ((cdot + e * rows.BiasRate) * rows.MassScale)) - j.AngularImpulse * rows.ImpulseScale : -(jp.AngMass * cdot);
                     j.AngularImpulse += l;
                     ApplyAngular(ref SA, A, ref SB, B, l);
                 }
@@ -239,7 +241,7 @@ namespace Py
                     var mass = Mat.Inverse(PointK(A, B, rA, rB));
                     var cdot = PointVelocity(SA, SB, rA, rB);
                     var p = useBias
-                        ? -(mass * ((cdot + d * soft.BiasRate) * soft.MassScale)) - j.LinearImpulse * soft.ImpulseScale
+                        ? -(mass * ((cdot + d * rows.BiasRate) * rows.MassScale)) - j.LinearImpulse * rows.ImpulseScale
                         : -(mass * cdot);
                     j.LinearImpulse += p;
                     ApplyPoint(ref SA, A, ref SB, B, rA, rB, p);
