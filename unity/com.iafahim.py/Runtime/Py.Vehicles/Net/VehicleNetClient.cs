@@ -25,6 +25,9 @@ namespace Py.Vehicles
         public long ResimTicks;
         public long Rejected;
         public long BytesReceived;
+        public StateReceiver States;
+        public TickRing Predicted;
+        public Buf<QBody> Scratch;
 
         public static VehicleNetClient Create(VehicleSim sim, in VehicleNetSettings settings, int car)
         {
@@ -46,6 +49,14 @@ namespace Py.Vehicles
             c.RenderTick = long.MinValue;
             c.CorrectedTick = long.MinValue;
             c.Rendered = sim.CarPose(car);
+            if (c.Settings.Quantised)
+            {
+                c.States = StateReceiver.Create(sim.CarCount, h);
+                c.Predicted = TickRing.Create(h, sim.StateSize);
+                c.Scratch = new Buf<QBody>(sim.CarCount > 0 ? sim.CarCount : 1);
+                c.Scratch.Resize(sim.CarCount);
+            }
+
             return c;
         }
 
@@ -62,6 +73,7 @@ namespace Py.Vehicles
         public bool Receive(byte* packet, int length)
         {
             BytesReceived += length;
+            if (Settings.Quantised && length > 0 && packet[0] == StatePacket.Tag) return ReceiveState(packet, length);
             if (length < sizeof(SnapshotPacketHeader)) return Reject();
             var h = (SnapshotPacketHeader*)packet;
             if (h->Magic != SnapshotPacketHeader.Value || h->Length != length - sizeof(SnapshotPacketHeader) || h->Tick == long.MinValue) return Reject();
@@ -85,6 +97,51 @@ namespace Py.Vehicles
             Received.Commit(h->Tick, n);
             Newest = h->Tick;
             return true;
+        }
+
+        bool ReceiveState(byte* packet, int length)
+        {
+            if (!Synced || States.Receive(packet, length, in Settings.Quant, Tick, out long t) < 0) return Reject();
+            if (Newest != long.MinValue && t <= Newest) return Reject();
+            Newest = t;
+            return true;
+        }
+
+        readonly bool SendTick(long tick) => Settings.SendInterval <= 1 || tick % Settings.SendInterval == 0;
+
+        void Advance()
+        {
+            Sim.Step();
+            if (!Settings.Quantised) return;
+            long t = Tick;
+            if (SendTick(t)) BodyStates.QuantiseWorldBodies(ref Sim.World, new ReadOnlySpan<int>(Sim.BodyIds.Ptr, Sim.CarCount), in Settings.Quant, default);
+            StorePredicted(t);
+        }
+
+        void StorePredicted(long tick)
+        {
+            int n = Sim.Capture(Predicted.Begin(tick), Predicted.Stride);
+            if (n >= 0) Predicted.Commit(tick, n);
+        }
+
+        ReadOnlySpan<int> Ids => new ReadOnlySpan<int>(Sim.BodyIds.Ptr, Sim.CarCount);
+
+        bool RestoreState(long tick)
+        {
+            byte* src = Predicted.Get(tick, out int length);
+            ReadOnlySpan<QBody> table = States.Table(tick);
+            if (src == null || table.Length == 0 || !Sim.Restore(src, length)) return false;
+            BodyStates.Apply(ref Sim.World, Ids, table, tick, in Settings.Quant);
+            return true;
+        }
+
+        void Join(long tick)
+        {
+            if (!Settings.Quantised) return;
+            var table = new Span<QBody>(Scratch.Ptr, Scratch.Length);
+            BodyStates.Capture(in Sim.World, Ids, in Settings.Quant, table);
+            States.Put(tick, table);
+            StorePredicted(tick);
         }
 
         bool Reject()
@@ -121,7 +178,7 @@ namespace Py.Vehicles
                 InputRing.Ptr[row] = input;
                 InputTicks.Ptr[row] = t;
                 Sim.Inputs.Ptr[Car] = input;
-                Sim.Step();
+                Advance();
                 fixed (PoseOffset* o = &Offset) PoseInterp.Decay(o, 1, Settings.SmoothingRate);
             }
 
@@ -139,19 +196,30 @@ namespace Py.Vehicles
             if (from < Newest - Settings.History + 1) from = Newest - Settings.History + 1;
             for (long t = from; t < Newest; t++)
             {
+                if (Poses.Has(t)) continue;
                 byte* old = Received.Get(t, out int oldLength);
-                if (old == null || Poses.Has(t)) continue;
-                if (Sim.Restore(old, oldLength)) StorePoses(t);
+                if (old != null)
+                {
+                    if (Sim.Restore(old, oldLength)) StorePoses(t);
+                }
+                else if (Settings.Quantised && RestoreState(t))
+                {
+                    StorePoses(t);
+                }
             }
 
             byte* src = Received.Get(Newest, out int length);
-            if (src == null || !Sim.Restore(src, length))
+            bool full = src != null;
+            bool ok = full ? Sim.Restore(src, length) : Settings.Quantised && RestoreState(Newest);
+            if (!ok)
             {
                 Rejected++;
                 Applied = Newest;
                 return;
             }
 
+            if (full) Join(Newest);
+            else if (Settings.Quantised) StorePredicted(Newest);
             Applied = Newest;
             StorePoses(Newest);
             if (!wasSynced || predicted <= Newest)
@@ -168,7 +236,7 @@ namespace Py.Vehicles
                 long t = Tick;
                 int row = Row(t, h);
                 if (InputTicks.Ptr[row] == t) Sim.Inputs.Ptr[Car] = InputRing.Ptr[row];
-                Sim.Step();
+                Advance();
                 LastResimTicks++;
             }
 
@@ -304,6 +372,9 @@ namespace Py.Vehicles
             Poses.Dispose();
             InputRing.Dispose();
             InputTicks.Dispose();
+            States.Dispose();
+            Predicted.Dispose();
+            Scratch.Dispose();
         }
     }
 }
