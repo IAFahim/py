@@ -471,6 +471,69 @@ namespace Py.Vehicles.Tests
             Assert.Equal(-1, VehicleInputs.Write(packet, 2, 0, 0, 0, inputs.Slice(0, 4), default, false));
         }
 
+        static (double State, double Join, double Input) Bytes(int cars, in VehicleNetSettings settings, bool adaptive)
+        {
+            using var h = new NetHarness(cars, 4, Link(6, 1, 0f, 141u), Link(6, 1, 0f, 142u), settings, steps: true);
+            long inputs = 0, inputPackets = 0;
+            byte* input = stackalloc byte[h.Clients[0].MaxInputPacket];
+            for (int t = 0; t < 60; t++)
+            {
+                if (adaptive) h.TickAdaptive();
+                else h.Tick();
+            }
+
+            long bytes0 = h.Server.DeltaBytes, sent0 = h.Server.SnapshotsSent;
+            for (int t = 0; t < 240; t++)
+            {
+                if (adaptive) h.TickAdaptive();
+                else h.Tick();
+                inputs += h.Clients[1].WriteInput(input, h.Clients[1].MaxInputPacket);
+                inputPackets++;
+            }
+
+            double join;
+            byte* packet = (byte*)System.Runtime.InteropServices.NativeMemory.AlignedAlloc((nuint)h.Server.MaxSnapshotPacket, 64);
+            try
+            {
+                if (settings.Lifecycle)
+                {
+                    h.Server.EntitySenders.Ptr[0].Acked = long.MinValue;
+                    join = h.Server.WriteSnapshot(0, packet, h.Server.MaxSnapshotPacket);
+                }
+                else
+                {
+                    h.Server.Acked.Ptr[0] = long.MinValue;
+                    join = h.Server.WriteSnapshot(0, packet, h.Server.MaxSnapshotPacket);
+                }
+            }
+            finally
+            {
+                System.Runtime.InteropServices.NativeMemory.AlignedFree(packet);
+            }
+
+            return ((double)(h.Server.DeltaBytes - bytes0) / (h.Server.SnapshotsSent - sent0), join, (double)inputs / inputPackets);
+        }
+
+        [Fact]
+        public void ProductionBandwidthStaysNearTheRelevantStreamAndJoinsAreSmall()
+        {
+            foreach (int cars in new[] { 16, 64 })
+            {
+                foreach (float radius in new[] { 0f, 60f })
+                {
+                    var relevant = VehicleNetSettings.Relevant(MaxState, NetScene.Dt, radius, 0);
+                    relevant.Lead = 8;
+                    var before = Bytes(cars, in relevant, false);
+                    var lean = Bytes(cars, Production(radius, 0, false), true);
+                    var full = Bytes(cars, Production(radius, 0, true), true);
+                    output.WriteLine($"{cars} cars, radius {(radius > 0f ? radius + " m" : "all")}: state {before.State:F0} B before, {lean.State:F0} B with lifecycle and clock, {full.State:F0} B with remote wheel/engine/input state; join {before.Join:F0} B whole world vs {lean.Join:F0} / {full.Join:F0} B; input packet {before.Input:F0} B raw vs {full.Input:F0} B compact");
+                    Assert.True(lean.State < before.State * 1.15 + 8, $"{lean.State} vs {before.State}");
+                    Assert.True(lean.Join * 4 < before.Join, $"{lean.Join} vs {before.Join}");
+                    Assert.True(full.Input * 4 < before.Input);
+                }
+            }
+        }
+
         [Fact]
         public void WarmProductionTicksAllocateNothing()
         {
