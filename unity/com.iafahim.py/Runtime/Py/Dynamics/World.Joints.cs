@@ -235,7 +235,6 @@ namespace Py
             var sb = dyn.SolverBodies.Ptr;
             var st = dyn.States.Ptr;
             float invH = 1f / h;
-            var rows = Soft.Make(M.Min(Solver.JointHertzOr, 0.25f / h), Solver.JointDampingOr, h);
             for (int i = 0; i < Joints.Length; i++)
             {
                 ref var jp = ref dyn.JointPreps.Ptr[i];
@@ -256,20 +255,20 @@ namespace Py
                 }
                 if (j.Type == JointType.Dof)
                 {
-                    SolveDof(ref j, ref jp, ref SA, A, ref SB, B, rA, rB, d, rows, useBias);
+                    SolveDof(ref j, ref jp, ref SA, A, ref SB, B, rA, rB, d, soft, useBias);
                     continue;
                 }
                 if (j.Type == JointType.Prismatic)
                 {
-                    SolvePrismatic(ref j, ref jp, ref SA, A, ref SB, B, rA, rB, d, soft, rows, useBias, h, invH);
+                    SolvePrismatic(ref j, ref jp, ref SA, A, ref SB, B, rA, rB, d, soft, useBias, h, invH);
                     continue;
                 }
-                if (j.Type == JointType.Hinge) SolveHinge(ref j, ref jp, ref SA, A, ref SB, B, soft, rows, useBias, h, invH);
+                if (j.Type == JointType.Hinge) SolveHinge(ref j, ref jp, ref SA, A, ref SB, B, soft, useBias, h, invH);
                 else if (j.Type == JointType.Fixed)
                 {
                     var e = jp.Rot0 + SB.Th - SA.Th;
                     var cdot = SB.W - SA.W;
-                    var l = useBias ? -(jp.AngMass * ((cdot + e * rows.BiasRate) * rows.MassScale)) - j.AngularImpulse * rows.ImpulseScale : -(jp.AngMass * cdot);
+                    var l = useBias ? -(jp.AngMass * ((cdot + e * soft.BiasRate) * soft.MassScale)) - j.AngularImpulse * soft.ImpulseScale : -(jp.AngMass * cdot);
                     j.AngularImpulse += l;
                     ApplyAngular(ref SA, A, ref SB, B, l);
                 }
@@ -293,7 +292,7 @@ namespace Py
                     var mass = Mat.Inverse(PointK(A, B, rA, rB));
                     var cdot = PointVelocity(SA, SB, rA, rB);
                     var p = useBias
-                        ? -(mass * ((cdot + d * rows.BiasRate) * rows.MassScale)) - j.LinearImpulse * rows.ImpulseScale
+                        ? -(mass * ((cdot + d * soft.BiasRate) * soft.MassScale)) - j.LinearImpulse * soft.ImpulseScale
                         : -(mass * cdot);
                     j.LinearImpulse += p;
                     ApplyPoint(ref SA, A, ref SB, B, rA, rB, p);
@@ -351,7 +350,7 @@ namespace Py
             return -mass * gdot;
         }
 
-        static void SolveHinge(ref Joint j, ref JointPrep jp, ref BodyState SA, in SolverBody A, ref BodyState SB, in SolverBody B, Soft soft, Soft rows, bool useBias, float h, float invH)
+        static void SolveHinge(ref Joint j, ref JointPrep jp, ref BodyState SA, in SolverBody A, ref BodyState SB, in SolverBody B, Soft soft, bool useBias, float h, float invH)
         {
             var axis = jp.Axis;
             if (j.EnableMotor != 0)
@@ -396,7 +395,7 @@ namespace Py
                 float c = M.Dot(jp.Align0, b) + M.Dot(rel, b);
                 float cdot = M.Dot(SB.W - SA.W, b);
                 float acc = k == 0 ? j.AngularImpulse.x : j.AngularImpulse.y;
-                float l = useBias ? -mass * rows.MassScale * (cdot + rows.BiasRate * c) - rows.ImpulseScale * acc : -mass * cdot;
+                float l = useBias ? -mass * soft.MassScale * (cdot + soft.BiasRate * c) - soft.ImpulseScale * acc : -mass * cdot;
                 if (k == 0) j.AngularImpulse.x += l;
                 else j.AngularImpulse.y += l;
                 ApplyAngular(ref SA, A, ref SB, B, b * l);
@@ -529,16 +528,16 @@ namespace Py
             ApplyAngular(ref SA, A, ref SB, B, j.AngularImpulse);
         }
 
-        static void SolvePrismatic(ref Joint j, ref JointPrep jp, ref BodyState SA, in SolverBody A, ref BodyState SB, in SolverBody B, V3 rA, V3 rB, V3 d, Soft soft, Soft rows, bool useBias, float h, float invH)
+        static void SolvePrismatic(ref Joint j, ref JointPrep jp, ref BodyState SA, in SolverBody A, ref BodyState SB, in SolverBody B, V3 rA, V3 rB, V3 d, Soft soft, bool useBias, float h, float invH)
         {
             var qa = jp.A == 0 ? Q.Identity : A.Rot * M.Conjugate(A.Rot0);
             var arm = rA + d;
             if ((j.EnableDrive | j.EnableMotor | j.EnableLimit) != 0) PrismaticAxis(ref j, ref jp, ref SA, A, ref SB, B, qa * jp.Axis, arm, rB, d, soft, useBias, h, invH);
             var cdot = SB.W - SA.W;
-            var l = useBias ? -(jp.AngMass * ((cdot + (jp.Rot0 + SB.Th - SA.Th) * rows.BiasRate) * rows.MassScale)) - j.AngularImpulse * rows.ImpulseScale : -(jp.AngMass * cdot);
+            var l = useBias ? -(jp.AngMass * ((cdot + (jp.Rot0 + SB.Th - SA.Th) * soft.BiasRate) * soft.MassScale)) - j.AngularImpulse * soft.ImpulseScale : -(jp.AngMass * cdot);
             j.AngularImpulse += l;
             ApplyAngular(ref SA, A, ref SB, B, l);
-            PrismaticPerp(ref j, ref SA, A, ref SB, B, qa * jp.Perp1, qa * jp.Perp2, arm, rB, d, rows, useBias);
+            PrismaticPerp(ref j, ref SA, A, ref SB, B, qa * jp.Perp1, qa * jp.Perp2, arm, rB, d, soft, useBias);
         }
 
         static void PrismaticAxis(ref Joint j, ref JointPrep jp, ref BodyState SA, in SolverBody A, ref BodyState SB, in SolverBody B, V3 axis, V3 arm, V3 rB, V3 d, Soft soft, bool useBias, float h, float invH)
