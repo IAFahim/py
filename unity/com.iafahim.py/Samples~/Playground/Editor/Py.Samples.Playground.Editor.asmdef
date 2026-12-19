@@ -1,0 +1,42 @@
+{
+    "name": "Py.Samples.Playground.Editor",
+    "rootNamespace": "PyPlayground",
+    "references": [
+        "Py",
+        "Py.Character",
+        "Py.Vehicles",
+        "Py.Unity",
+        "Py.Unity.Entities",
+        "Py.Unity.Authoring",
+        "Py.Samples.Playground",
+        "Unity.Entities",
+        "Unity.Entities.Hybrid",
+        "Unity.InputSystem",
+        "Unity.Scenes"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "PY_ENTITIES",
+        "PY_INPUT_SYSTEM"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.unity.entities",
+            "expression": "1.0.0",
+            "define": "PY_ENTITIES"
+        },
+        {
+            "name": "com.unity.inputsystem",
+            "expression": "1.0.0",
+            "define": "PY_INPUT_SYSTEM"
+        }
+    ],
+    "noEngineReferences": false
+}

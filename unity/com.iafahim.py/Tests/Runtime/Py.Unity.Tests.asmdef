@@ -7,6 +7,7 @@
         "Py.Character",
         "Py.Unity",
         "Py.Unity.Entities",
+        "Py.Unity.Authoring",
         "Py.Unity.Physics",
         "Unity.Mathematics",
         "Unity.Collections",

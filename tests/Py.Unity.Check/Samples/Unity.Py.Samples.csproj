@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../Check.props" />
+  <PropertyGroup>
+    <AssemblyName>Py.Samples.Playground</AssemblyName>
+    <RootNamespace>PyPlayground</RootNamespace>
+    <Nullable>disable</Nullable>
+    <DefineConstants>$(DefineConstants);PY_ENTITIES;PY_INPUT_SYSTEM</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(UnityPackage)Samples~/Playground/**/*.cs" />
+    <Compile Include="SampleStubs.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Py/Unity.Py.csproj" />
+    <ProjectReference Include="../Py.Unity/Unity.Py.Unity.csproj" />
+    <ProjectReference Include="../Stubs/Unity.Stubs.csproj" />
+  </ItemGroup>
+</Project>

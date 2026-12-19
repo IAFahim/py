@@ -51,6 +51,70 @@ namespace Unity.Entities
     {
     }
 
+    public interface IBufferElementData
+    {
+    }
+
+    public interface ICleanupComponentData : IComponentData
+    {
+    }
+
+    [AttributeUsage(AttributeTargets.Struct)]
+    public sealed class InternalBufferCapacityAttribute : Attribute
+    {
+        public InternalBufferCapacityAttribute(int capacity)
+        {
+        }
+    }
+
+    public unsafe struct DynamicBuffer<T> where T : unmanaged
+    {
+        internal T* Items;
+        internal int Count;
+
+        public readonly int Length => Count;
+        public readonly ref T this[int index] => ref Items[index];
+        public readonly void* GetUnsafePtr() => Items;
+        public readonly void* GetUnsafeReadOnlyPtr() => Items;
+
+        public int Add(T item)
+        {
+            Items[Count] = item;
+            return Count++;
+        }
+    }
+
+    public struct WorldUnmanaged
+    {
+        public readonly Unity.Core.TimeData Time => default;
+    }
+
+    public struct EntityManager
+    {
+        public Entity CreateEntity() => default;
+        public bool Exists(Entity entity) => false;
+        public void DestroyEntity(Entity entity)
+        {
+        }
+        public bool AddComponent<T>(Entity entity) => true;
+        public bool AddComponentData<T>(Entity entity, T componentData) where T : unmanaged, IComponentData => true;
+        public void RemoveComponent<T>(EntityQuery entityQuery)
+        {
+        }
+        public bool HasComponent<T>(Entity entity) => false;
+        public T GetComponentData<T>(Entity entity) where T : unmanaged, IComponentData => default;
+        public void SetComponentData<T>(Entity entity, T componentData) where T : unmanaged, IComponentData
+        {
+        }
+        public DynamicBuffer<T> GetBuffer<T>(Entity entity, bool isReadOnly = false) where T : unmanaged, IBufferElementData => default;
+        public void CompleteDependencyBeforeRW<T>()
+        {
+        }
+        public void CompleteAllTrackedJobs()
+        {
+        }
+    }
+
     public struct ComponentType
     {
         public int TypeIndex;
@@ -64,11 +128,16 @@ namespace Unity.Entities
     public struct EntityQuery
     {
         public T GetSingleton<T>() where T : unmanaged, IComponentData => default;
+        public readonly bool IsEmptyIgnoreFilter => true;
+        public int CalculateEntityCount() => 0;
+        public NativeArray<Entity> ToEntityArray(Allocator allocator) => new NativeArray<Entity>(0, allocator);
     }
 
     public struct SystemState
     {
         public JobHandle Dependency { get; set; }
+        public EntityManager EntityManager => default;
+        public WorldUnmanaged WorldUnmanaged => default;
 
         public EntityQuery GetEntityQuery(params ComponentType[] componentTypes) => default;
         public ComponentTypeHandle<T> GetComponentTypeHandle<T>(bool isReadOnly = false) where T : unmanaged, IComponentData => default;
@@ -109,12 +178,37 @@ namespace Unity.Entities
         }
     }
 
+    [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, AllowMultiple = true)]
+    public sealed class UpdateBeforeAttribute : Attribute
+    {
+        public UpdateBeforeAttribute(Type systemType)
+        {
+        }
+    }
+
+    [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, AllowMultiple = true)]
+    public sealed class UpdateAfterAttribute : Attribute
+    {
+        public UpdateAfterAttribute(Type systemType)
+        {
+        }
+    }
+
     public class ComponentSystemGroup
     {
     }
 
     public class FixedStepSimulationSystemGroup : ComponentSystemGroup
     {
+    }
+}
+
+namespace Unity.Core
+{
+    public struct TimeData
+    {
+        public double ElapsedTime;
+        public float DeltaTime;
     }
 }
 
