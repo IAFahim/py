@@ -13,7 +13,8 @@ namespace Py
         Vehicle = 16,
         Sleeping = 32,
         ReportContacts = 64,
-        ReportTriggers = 128
+        ReportTriggers = 128,
+        Bullet = 256
     }
 
     [Serializable]
