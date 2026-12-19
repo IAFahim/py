@@ -92,6 +92,7 @@ namespace Py
         public const uint NoCollide = 2u;
         public const uint NoQuery = 4u;
         public const uint Frozen = 8u;
+        public const uint ZoneGravity = 16u;
         public const uint User0 = 1u << 16;
     }
 }
