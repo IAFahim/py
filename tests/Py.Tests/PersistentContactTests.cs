@@ -53,6 +53,46 @@ public unsafe class PersistentContactTests
     static float Angle(Q a, Q b) => 2f * M.Acos(MathF.Min(1f, MathF.Abs(M.Dot(a, b))));
 
     [Fact]
+    public void PersistentContactsAreOnByDefaultAndCanBeTurnedOff()
+    {
+        Assert.True(new SolverSettings().PersistentContacts);
+        Assert.Equal(0.001f, new SolverSettings().PersistentDistanceOr);
+        Assert.Equal(0.001f, new SolverSettings().PersistentAngleOr);
+        var settings = new SolverSettings { DisablePersistentContacts = true };
+        Assert.False(settings.PersistentContacts);
+        settings.PersistentContacts = true;
+        Assert.False(settings.DisablePersistentContacts);
+        var created = World.Create(64);
+        Assert.True(created.Solver.PersistentContacts);
+        created.Dispose();
+        var on = Boxes(200, true);
+        var byDefault = Boxes(200, true);
+        var off = Boxes(200, false);
+        byDefault.Solver = default;
+        try
+        {
+            Assert.Equal(on.SnapshotSize, byDefault.SnapshotSize);
+            Assert.Equal(off.SnapshotSize, on.SnapshotSize - 64);
+            for (int t = 0; t < 90; t++)
+            {
+                on.Step(1);
+                byDefault.Step(4);
+                off.Step(4);
+                Assert.Equal(on.Digest(), byDefault.Digest());
+            }
+            Assert.True(Reused(byDefault) > 0);
+            Assert.Equal(0, off.ContactCache.Length);
+            Assert.Equal(0, off.GapCache.Length);
+        }
+        finally
+        {
+            on.Dispose();
+            byDefault.Dispose();
+            off.Dispose();
+        }
+    }
+
+    [Fact]
     public void OffKeepsTheCachesEmptyAndTheSnapshotLayoutOfMain()
     {
         var w = Boxes(200, false);

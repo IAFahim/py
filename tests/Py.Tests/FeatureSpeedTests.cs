@@ -27,6 +27,7 @@ public unsafe class FeatureSpeedTests
     static World Scene(int count, ref VolumeSet v)
     {
         var w = World.Create(count + 16);
+        w.Solver.DisablePersistentContacts = true;
         int g = w.Shapes.AddBox(new V3(0f, -0.5f, 0f), new V3(100f, 0.5f, 100f), Q.Identity);
         w.AddStatic(g, Pose.Identity, Filter.Default);
         int box = w.Shapes.AddBox(V3.Zero, new V3(0.4f, 0.3f, 0.6f), Q.Identity);
@@ -156,6 +157,7 @@ public unsafe class FeatureSpeedTests
     public void PileWaterWindAndPlanetKeepTheirBits()
     {
         var w = World.Create(2100);
+        w.Solver.DisablePersistentContacts = true;
         int g = w.Shapes.AddBox(new V3(0f, -0.5f, 0f), new V3(200f, 0.5f, 200f), Q.Identity);
         w.AddStatic(g, Pose.Identity, Filter.Default);
         int box = w.Shapes.AddBox(V3.Zero, new V3(0.5f), Q.Identity);
