@@ -1,0 +1,112 @@
+using System;
+using System.Runtime.CompilerServices;
+
+namespace Py
+{
+    public unsafe struct TickRing : IDisposable
+    {
+        public AlignedBuf<byte> Data;
+        public Buf<long> Ticks;
+        public Buf<int> Lengths;
+        public int Capacity;
+        public int Stride;
+
+        public static TickRing Create(int capacity, int stride)
+        {
+            var ring = default(TickRing);
+            ring.Capacity = capacity < 1 ? 1 : capacity;
+            ring.Stride = ((stride < 1 ? 1 : stride) + 63) & ~63;
+            ring.Data = new AlignedBuf<byte>(ring.Capacity * ring.Stride);
+            ring.Data.Resize(ring.Capacity * ring.Stride);
+            ring.Ticks = new Buf<long>(ring.Capacity);
+            ring.Ticks.Resize(ring.Capacity);
+            ring.Lengths = new Buf<int>(ring.Capacity);
+            ring.Lengths.Resize(ring.Capacity);
+            ring.Clear();
+            return ring;
+        }
+
+        public readonly bool IsCreated => Ticks.IsCreated;
+
+        public void Clear()
+        {
+            for (int i = 0; i < Ticks.Length; i++)
+            {
+                Ticks.Ptr[i] = long.MinValue;
+                Lengths.Ptr[i] = 0;
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public readonly int Row(long tick)
+        {
+            long r = tick % Capacity;
+            return (int)(r < 0 ? r + Capacity : r);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public readonly bool Has(long tick) => tick != long.MinValue && Ticks.Ptr[Row(tick)] == tick;
+
+        public readonly byte* Get(long tick, out int length)
+        {
+            int row = Row(tick);
+            if (tick == long.MinValue || Ticks.Ptr[row] != tick)
+            {
+                length = 0;
+                return null;
+            }
+
+            length = Lengths.Ptr[row];
+            return Data.Ptr + (long)row * Stride;
+        }
+
+        public byte* Begin(long tick)
+        {
+            int row = Row(tick);
+            Ticks.Ptr[row] = long.MinValue;
+            Lengths.Ptr[row] = 0;
+            return Data.Ptr + (long)row * Stride;
+        }
+
+        public bool Commit(long tick, int length)
+        {
+            if (length < 0 || length > Stride || tick == long.MinValue) return false;
+            int row = Row(tick);
+            Ticks.Ptr[row] = tick;
+            Lengths.Ptr[row] = length;
+            return true;
+        }
+
+        public bool Put(long tick, byte* source, int length)
+        {
+            if (length < 0 || length > Stride || tick == long.MinValue) return false;
+            byte* dst = Begin(tick);
+            if (length > 0) Buffer.MemoryCopy(source, dst, Stride, length);
+            return Commit(tick, length);
+        }
+
+        public void Forget(long tick)
+        {
+            int row = Row(tick);
+            if (Ticks.Ptr[row] == tick) Ticks.Ptr[row] = long.MinValue;
+        }
+
+        public readonly long Newest(long atMost, int window)
+        {
+            for (int i = 0; i < window && i < Capacity; i++)
+            {
+                long t = atMost - i;
+                if (Has(t)) return t;
+            }
+
+            return long.MinValue;
+        }
+
+        public void Dispose()
+        {
+            Data.Dispose();
+            Ticks.Dispose();
+            Lengths.Dispose();
+        }
+    }
+}
