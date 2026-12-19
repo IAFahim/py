@@ -86,10 +86,18 @@ namespace Py
         public static void Blocks(ulong* acc, byte* p, long blocks, ulong first)
         {
 #if NET
-            if (Avx512F.IsSupported && Vector512.IsHardwareAccelerated) Blocks512(acc, p, blocks, first);
-            else if (Avx2.IsSupported) Blocks256(acc, p, blocks, first);
+#if !UNITY_5_3_OR_NEWER
+            if (Avx512F.IsSupported && Vector512.IsHardwareAccelerated)
+            {
+                Blocks512(acc, p, blocks, first);
+                return;
+            }
+#endif
+            if (Avx2.IsSupported) Blocks256(acc, p, blocks, first);
             else if (Sse2.IsSupported) Blocks128(acc, p, blocks, first);
+#if !UNITY_5_3_OR_NEWER
             else if (AdvSimd.IsSupported) BlocksNeon(acc, p, blocks, first);
+#endif
             else BlocksScalar(acc, p, blocks, first);
 #else
             BlocksScalar(acc, p, blocks, first);
@@ -136,6 +144,7 @@ namespace Py
         }
 
 #if NET
+#if !UNITY_5_3_OR_NEWER
         [SkipLocalsInit]
         public static void Blocks512(ulong* acc, byte* p, long blocks, ulong first)
         {
@@ -155,6 +164,7 @@ namespace Py
             }
             Avx512F.Store(acc, a);
         }
+#endif
 
         [SkipLocalsInit]
         public static void Blocks256(ulong* acc, byte* p, long blocks, ulong first)
@@ -225,6 +235,7 @@ namespace Py
             return Sse2.Add(a, Sse2.Add(m, w));
         }
 
+#if !UNITY_5_3_OR_NEWER
         [SkipLocalsInit]
         public static void BlocksNeon(ulong* acc, byte* p, long blocks, ulong first)
         {
@@ -264,6 +275,7 @@ namespace Py
             var w = AdvSimd.ExtractVector128(v, v, 1);
             return AdvSimd.Add(a, AdvSimd.Add(m, w));
         }
+#endif
 #endif
     }
 }

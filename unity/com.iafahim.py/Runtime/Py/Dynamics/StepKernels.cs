@@ -115,11 +115,11 @@ namespace Py
     {
         struct Candidates : IBodyCollector
         {
-            public Buf<int> Ids;
+            public Buf<int>* Ids;
 
             public bool Add(int body)
             {
-                Ids.Add(body);
+                Ids->Add(body);
                 return true;
             }
         }
@@ -518,12 +518,15 @@ namespace Py
             var bodies = job.Bodies;
             var sw = job.Swept;
             var box = sw[i];
-            var c = new Candidates { Ids = candidates };
-            c.Ids.Clear();
-            job.StaticTree.Overlap(box, ref c);
-            int staticCount = c.Ids.Length;
-            job.DynamicTree.Overlap(new Aabb(box.min - job.Grow, box.max + job.Grow), ref c);
-            candidates = c.Ids;
+            candidates.Clear();
+            int staticCount;
+            fixed (Buf<int>* ids = &candidates)
+            {
+                var c = new Candidates { Ids = ids };
+                job.StaticTree.Overlap(box, ref c);
+                staticCount = ids->Length;
+                job.DynamicTree.Overlap(new Aabb(box.min - job.Grow, box.max + job.Grow), ref c);
+            }
             bool wake = false;
             for (int k = 0; k < candidates.Length; k++)
             {
@@ -563,10 +566,12 @@ namespace Py
             var bodies = job.Bodies;
             var sw = job.Swept;
             var box = sw[i];
-            var c = new Candidates { Ids = candidates };
-            c.Ids.Clear();
-            job.DynamicTree.Overlap(box, ref c);
-            candidates = c.Ids;
+            candidates.Clear();
+            fixed (Buf<int>* ids = &candidates)
+            {
+                var c = new Candidates { Ids = ids };
+                job.DynamicTree.Overlap(box, ref c);
+            }
             bool wake = false;
             for (int k = 0; k < candidates.Length; k++)
             {

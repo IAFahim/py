@@ -14,10 +14,10 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Module | Types | Methods | Kernels | Wrappers | Benchmarked | Missing | Alloc yes | Alloc no | Alloc measured | Alloc unknown | SIMD |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Py | 41 | 312 | 199 | 34 | 312 | 0 | 230 | 0 | 81 | 1 | 110 |
+| Py | 40 | 315 | 201 | 34 | 315 | 0 | 232 | 0 | 82 | 1 | 112 |
 | Py.Character | 25 | 180 | 88 | 24 | 180 | 0 | 74 | 0 | 106 | 0 | 37 |
 | Py.Vehicles | 15 | 55 | 40 | 9 | 55 | 0 | 54 | 0 | 0 | 1 | 6 |
-| all | 81 | 547 | 327 | 67 | 547 | 0 | 358 | 0 | 187 | 2 | 153 |
+| all | 80 | 550 | 329 | 67 | 550 | 0 | 360 | 0 | 188 | 2 | 155 |
 
 ## Py
 
@@ -240,7 +240,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `M.Max(V3, V3)` | kernel | Py.Micro: MathBench.MaxV3 | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via M.Max |
 | `M.Abs(V3)` | kernel | Py.Micro: MathBench.Abs; Py.Micro: MathBench.DivideV3 | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `M.Min(float, float)` | kernel | Py.Micro: MathBench.MinFloat | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | yes |
-| `M.TrailingZeros(ulong)` | kernel | Py.Micro: MathBench.TrailingZeros | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | no |
+| `M.TrailingZeros(ulong)` | kernel | Py.Micro: MathBench.TrailingZeros | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `M.Max(float, float)` | kernel | Py.Micro: MathBench.MaxFloat | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | yes |
 | `M.Min(int, int)` | kernel | Py.Micro: MathBench.MinInt | yes: Py.Character.Tests: DeterminismTests.WarmTicksAllocateNothing via CharacterUpdate.UpdateCharacter | no |
 | `M.Max(int, int)` | kernel | Py.Micro: MathBench.MaxInt | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
@@ -336,7 +336,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `PyHash.Init(int)` | kernel | Py.Micro: HashBench.SmallHash | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Digest | no |
 | `PyHash.Secret(int)` | kernel | Py.Micro: HashBench.SmallHash | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `PyHash.Start(ulong*)` | kernel | Py.Micro: HashBench.BlocksScalarPerByte; Py.Micro: HashBench.Blocks128PerByte; +4 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Digest | no |
-| `PyHash.Mix(ulong)` | kernel | Py.Micro: HashBench.SmallHash; Py.Bench: ScaleBench.Agents; +1 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Digest | no |
+| `PyHash.Mix(ulong)` | kernel | Py.Micro: HashBench.SmallHash; Py.Bench: ScaleBench.Agents; +1 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `PyHash.Finish(ulong*, long)` | kernel | Py.Micro: HashBench.SmallHash | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Digest | no |
 | `PyHash.Of(byte*, long)` | kernel | Py.Micro: HashBench.HashPerByte; Py.Bench: ScaleBench.Agents; +1 more | measured | via PyHash.Blocks |
 | `PyHash.Tail(ulong*, byte*, long, ulong)` | kernel | Py.Micro: HashBench.SmallHash | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via PyHash.Blocks |
@@ -347,7 +347,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `PyHash.Blocks128(ulong*, byte*, long, ulong)` | kernel | Py.Micro: HashBench.BlocksScalarPerByte; Py.Micro: HashBench.Blocks128PerByte; +3 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | yes |
 | `PyHash.BlocksNeon(ulong*, byte*, long, ulong)` | kernel | Py.Micro: HashBench.BlocksScalarPerByte; Py.Micro: HashBench.Blocks128PerByte; +3 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | yes |
 
-### PyMemory (`src/Py/Memory/PyMemory.cs`)
+### PyMemory (`src/Py/Host/PyMemory.cs`)
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
@@ -393,12 +393,6 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `ShapeTraverse.Overlap<V>(in ShapeStore, in Shape, in Aabb, ref V)` | kernel | Py.Micro: QueryBench.OverlapMesh | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via M.Max |
 | `ShapeTraverse.Nearest<V>(in ShapeStore, in Shape, in Aabb, float, ref V)` | kernel | Py.Micro: QueryBench.NearestMesh | measured | via M.Max |
 
-### SpinBarrier (`src/Py/Threading/StepPool.cs`)
-
-| Method | Kind | Benchmark | Alloc-free | SIMD |
-|---|---|---|---|---|
-| `SpinBarrier.Wait(SpinBarrier*)` | kernel | Py.Micro: StepStageBench.SpinBarrierAlone | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
-
 ### StepKernels (`src/Py/Dynamics/StepKernels.cs`)
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
@@ -431,11 +425,12 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `StepKernels.Integrate(SolverBody*, BodyState*, float, int, int, bool)` | kernel | Py.Micro: SolverStageBench.Integrate | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `StepKernels.WriteBack(Body*, Motion*, SolverBody*, BodyState*, int, int)` | kernel | Py.Micro: SolverStageBench.WriteBack | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 
-### StepShared (`src/Py/Threading/StepPool.cs`)
+### StepShared (`src/Py/Threading/StepShared.cs`)
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
 | `StepShared.Run(StepShared*, int, int)` | kernel | Py.Micro: StepStageBench.RunBoundsPhase | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via M.Max |
+| `StepShared.Colors(StepShared*, int)` | kernel | Py.Micro: StepStageBench.SolveColors | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | via M.Max |
 
 ### TreePairs (`src/Py/Broadphase/TreePairs.cs`)
 
@@ -480,7 +475,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `Wide.PushNear(WideNode*, int, float*, int*, int*, float*, int)` | kernel | Py.Micro: WideBench.PushNear | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | no |
 | `Wide.PushOrdered(WideNode*, int, float*, int*, float*, int)` | kernel | Py.Micro: WideBench.PushOrdered | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | no |
 
-### WorkerScratch (`src/Py/Threading/StepPool.cs`)
+### WorkerScratch (`src/Py/Threading/StepShared.cs`)
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
@@ -496,8 +491,11 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `World.WakeAll()` | instance | Py.Micro: WorldEditBench.WakeAll; Py.Micro: StepBench.StepAwake | measured | no |
 | `World.AddJoint(in Joint)` | instance | Py.Micro: WorldEditBench.AddJoint; Py.Micro: StepBench.CreateFillDispose | measured | no |
 | `World.GetManifold(int)` | instance | Py.Micro: WorldEditBench.GetManifold | measured | no |
-| `World.Step()` | instance | Py.Micro: SnapshotBench.Step; Py.Micro: StepBench.Step; +3 more | yes: Py.Tests: PrismaticJointTests.WarmStepsAllocateNothing (allocates in StepPool.Grow on another path) | via M.Max |
+| `World.WorkersFor(int)` | instance | Py.Micro: StepStageBench.WorkersFor | measured | no |
+| `World.Step()` | instance | Py.Micro: SnapshotBench.Step; Py.Micro: StepBench.Step; +3 more | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | via M.Max |
 | `World.Step(int)` | wrapper -> StepPool.Begin | Py.Micro: StepBench.StepWorkers2; Py.Bench: SolverBench.Scene; +1 more | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing (allocates in StepPool.Grow on another path) | via M.Max |
+| `World.Open(World*, int)` | kernel | Py.Micro: StepStageBench.OpenAndJoin | yes: Py.Tests: StepTeamTests.JoinedStepsAllocateNothingWarm | no |
+| `World.Join(World*)` | kernel | Py.Micro: StepStageBench.OpenAndJoin | yes: Py.Tests: StepTeamTests.JoinedStepsAllocateNothingWarm | via M.Max |
 | `World.SetMassDirty(int)` | instance | Py.Micro: MassBench.RefreshOnePercent; Py.Micro: MassBench.SetMassDirty | measured | no |
 | `World.RefreshMasses()` | wrapper -> WorldKernels.RefreshMasses | Py.Micro: MassBench.RefreshNoneDirty; Py.Micro: MassBench.RefreshOnePercent | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing | no |
 | `World.ApplyForces(float)` | wrapper -> WorldKernels.ApplyForces | Py.Micro: ForceBench.AllBodiesVector; Py.Micro: ForceBench.LinearOnlyVector; +1 more | yes: Py.Tests: ParallelAllocationTests.WarmParallelStepsAllocateNothing via World.Step | via WorldKernels.ApplyForces |

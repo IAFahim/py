@@ -98,6 +98,7 @@ namespace Py
             JointPreps.Dispose();
             for (int i = 0; i < Workers.Length; i++) Workers.Ptr[i].Dispose();
             Workers.Dispose();
+            if (Shared != null) StepPool.Forget(Shared);
             if (SharedRaw != IntPtr.Zero) PyMemory.Free((void*)SharedRaw);
             SharedRaw = IntPtr.Zero;
             Shared = null;

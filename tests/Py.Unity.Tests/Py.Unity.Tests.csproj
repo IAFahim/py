@@ -18,5 +18,8 @@
     <ProjectReference Include="..\Py.Unity.Check\Py.Vehicles\Unity.Py.Vehicles.csproj" />
     <ProjectReference Include="..\Py.Unity.Check\Py.Unity\Unity.Py.Unity.csproj" />
     <ProjectReference Include="..\Py.Unity.Check\Stubs\Unity.Stubs.csproj" />
+    <ProjectReference Include="..\..\src\Py\Py.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\Py.Character\Py.Character.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\Py.Vehicles\Py.Vehicles.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 </Project>

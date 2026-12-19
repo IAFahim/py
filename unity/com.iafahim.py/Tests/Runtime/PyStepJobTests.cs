@@ -1,0 +1,215 @@
+#if UNITY_5_3_OR_NEWER
+using System;
+using NUnit.Framework;
+using Unity.Burst;
+using Unity.Collections;
+using Unity.Collections.LowLevel.Unsafe;
+using Unity.Jobs;
+
+namespace Py.Unity
+{
+    public unsafe class PyStepJobTests
+    {
+        const int Ticks = 90;
+
+        [BurstCompile(FloatPrecision.High, FloatMode.Strict, CompileSynchronously = true)]
+        struct WitnessStep : IJob
+        {
+            [NativeDisableUnsafePtrRestriction] public World* World;
+            public NativeReference<int> Managed;
+
+            [BurstDiscard]
+            static void Mark(ref int managed) => managed++;
+
+            public void Execute()
+            {
+                int managed = 0;
+                Mark(ref managed);
+                Managed.Value += managed;
+                World->Step();
+            }
+        }
+
+        [BurstCompile(FloatPrecision.High, FloatMode.Strict, CompileSynchronously = true)]
+        struct WitnessJoin : IJobParallelFor
+        {
+            [NativeDisableUnsafePtrRestriction] public World* World;
+            [NativeDisableUnsafePtrRestriction] public int* Managed;
+
+            [BurstDiscard]
+            static void Mark(int* managed) => System.Threading.Interlocked.Increment(ref *managed);
+
+            public void Execute(int index)
+            {
+                Mark(Managed);
+                Py.World.Join(World);
+            }
+        }
+
+        [BurstCompile(FloatPrecision.High, FloatMode.Strict, CompileSynchronously = true)]
+        struct SmallFloats : IJob
+        {
+            public NativeArray<float> Values;
+
+            public void Execute()
+            {
+                for (int i = 0; i < Values.Length; i++) Values[i] *= 0.5f;
+            }
+        }
+
+        static World Pile(int count)
+        {
+            var w = World.Create(count + 16);
+            w.AddStatic(w.Shapes.AddBox(new V3(0f, -0.5f, 0f), new V3(30f, 0.5f, 30f), Q.Identity), Pose.Identity, Filter.Default);
+            int box = w.Shapes.AddBox(V3.Zero, new V3(0.5f, 0.5f, 0.5f), Q.Identity);
+            int ball = w.Shapes.AddSphere(V3.Zero, 0.5f);
+            for (int i = 0; i < count; i++)
+                w.AddDynamic(i % 3 == 0 ? ball : box, new Pose(Q.Identity, new V3(i % 11 * 1.03f - 5f, 1f + i / 121 * 1.05f, i / 11 % 11 * 1.03f - 5f)), 1f, Filter.Default);
+            return w;
+        }
+
+        static ulong[] Expected(int count)
+        {
+            var digests = new ulong[Ticks];
+            var w = Pile(count);
+            for (int t = 0; t < Ticks; t++)
+            {
+                w.Step();
+                digests[t] = w.Digest();
+            }
+            w.Dispose();
+            return digests;
+        }
+
+        [Test]
+        public void BurstStepGivesTheManagedBits()
+        {
+            var expected = Expected(500);
+            var w = Pile(500);
+            var managed = new NativeReference<int>(Allocator.TempJob);
+            var actual = new ulong[Ticks];
+            for (int t = 0; t < Ticks; t++)
+            {
+                new WitnessStep { World = &w, Managed = managed }.Schedule().Complete();
+                actual[t] = w.Digest();
+            }
+            int fallbacks = managed.Value;
+            managed.Dispose();
+            w.Dispose();
+            Assert.AreEqual(expected, actual);
+            Assert.AreEqual(0, fallbacks);
+        }
+
+        [TestCase(2)]
+        [TestCase(4)]
+        [TestCase(12)]
+        [TestCase(64)]
+        public void BurstWorkersGiveTheManagedBits(int workers)
+        {
+            var expected = Expected(500);
+            var w = Pile(500);
+            int managed = 0;
+            var actual = new ulong[Ticks];
+            for (int t = 0; t < Ticks; t++)
+            {
+                var open = new PyOpenJob { World = &w, Workers = workers }.Schedule();
+                new WitnessJoin { World = &w, Managed = &managed }.Schedule(workers, 1, open).Complete();
+                actual[t] = w.Digest();
+            }
+            w.Dispose();
+            Assert.AreEqual(expected, actual);
+            Assert.AreEqual(0, managed);
+        }
+
+        [TestCase(0)]
+        [TestCase(1)]
+        [TestCase(4)]
+        public void ScheduledStepsChain(int workers)
+        {
+            var expected = Expected(300);
+            var w = Pile(300);
+            var handle = default(JobHandle);
+            for (int t = 0; t < Ticks; t++) handle = PyJobs.ScheduleStep(&w, workers, handle);
+            handle.Complete();
+            ulong actual = w.Digest();
+            w.Dispose();
+            Assert.AreEqual(expected[Ticks - 1], actual);
+        }
+
+        [TestCase(4)]
+        [TestCase(12)]
+        public void StepAndSnapshotsBorrowUnityWorkers(int workers)
+        {
+            var expected = Expected(500);
+            var w = Pile(500);
+            var actual = new ulong[Ticks];
+            for (int t = 0; t < Ticks; t++)
+            {
+                w.Step(workers);
+                actual[t] = w.Digest(workers);
+            }
+            w.Dispose();
+            Assert.AreEqual(expected, actual);
+        }
+
+        [BurstCompile(FloatPrecision.High, FloatMode.Strict, CompileSynchronously = true)]
+        struct StepInsideJob : IJob
+        {
+            [NativeDisableUnsafePtrRestriction] public World* World;
+
+            public void Execute() => World->Step(4);
+        }
+
+        [Test]
+        public void ParallelStepInsideAJobRunsAlone()
+        {
+            var expected = Expected(300);
+            var w = Pile(300);
+            for (int t = 0; t < Ticks; t++) new StepInsideJob { World = &w }.Schedule().Complete();
+            ulong actual = w.Digest();
+            w.Dispose();
+            Assert.AreEqual(expected[Ticks - 1], actual);
+        }
+
+        [Test]
+        public void ScheduledStepsMakeNoGarbage()
+        {
+            var w = Pile(300);
+            for (int t = 0; t < 200; t++) PyJobs.ScheduleStep(&w, 4).Complete();
+            long live = PyMemory.Live, before = GC.GetAllocatedBytesForCurrentThread();
+            for (int t = 0; t < 20; t++) PyJobs.ScheduleStep(&w, 4).Complete();
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            long grown = PyMemory.Live - live;
+            w.Dispose();
+            Assert.AreEqual(0L, bytes);
+            Assert.AreEqual(0L, grown);
+        }
+
+        [Test]
+        public void DisposedWorldsGiveBackEveryBlock()
+        {
+            long live = PyMemory.Live;
+            var w = Pile(300);
+            for (int t = 0; t < 30; t++) PyJobs.ScheduleStep(&w, 4).Complete();
+            Assert.Greater(PyMemory.Live, live);
+            w.Dispose();
+            Assert.AreEqual(live, PyMemory.Live);
+        }
+
+        [Test]
+        public void JobsKeepNumbersTooSmallForNormalFloats()
+        {
+            var values = new NativeArray<float>(64, Allocator.TempJob);
+            for (int i = 0; i < values.Length; i++) values[i] = 1.17549435e-38f;
+            new SmallFloats { Values = values }.Schedule().Complete();
+            float first = values[0], last = values[63];
+            values.Dispose();
+            Assert.AreEqual(5.877472e-39f, first);
+            Assert.AreEqual(5.877472e-39f, last);
+        }
+
+        [Test]
+        public void JobHandleFitsTheSharedSlot() => Assert.LessOrEqual(sizeof(JobHandle), 32);
+    }
+}
+#endif

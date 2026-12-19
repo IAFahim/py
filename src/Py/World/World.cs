@@ -59,6 +59,7 @@ namespace Py
         ulong staticStamp;
         ulong builtStaticStamp;
         byte staticDirty;
+        byte treeOpen;
         int dynamicVersion;
         int broadphaseStamp;
         int builtDynamicVersion;
@@ -266,6 +267,7 @@ namespace Py
         public void UpdateStaticBroadphase()
         {
             if (staticDirty == 0 && builtStaticStamp == staticStamp) return;
+            staticDirty = 1;
             int n = Bodies.Length;
             var bodies = Bodies.Ptr;
             StaticIds.Clear();
@@ -316,6 +318,7 @@ namespace Py
 
         public int PlanRebuild(int target)
         {
+            treeOpen = 1;
             GatherDynamicIds();
             return DynamicTree.PlanBuild(Bounds.Ptr, DynamicIds.Ptr, DynamicIds.Length, target);
         }
@@ -332,6 +335,7 @@ namespace Py
                 return;
             }
             DynamicTree.FinishBuild();
+            treeOpen = 0;
             builtDynamicVersion = dynamicVersion;
             broadphaseStamp++;
             RefreshLayers();
@@ -366,8 +370,10 @@ namespace Py
 
         void RebuildDynamicTree()
         {
+            treeOpen = 1;
             GatherDynamicIds();
             DynamicTree.BuildIndexed(Bounds.Ptr, DynamicIds.Ptr, DynamicIds.Length);
+            treeOpen = 0;
             builtDynamicVersion = dynamicVersion;
             broadphaseStamp++;
             RefreshLayers();
