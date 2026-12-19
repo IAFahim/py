@@ -105,9 +105,36 @@ namespace Py.Character
             characters.WriteBack(ref world);
         }
 
+        public readonly void UpdateRange<W>(ref W world, ref CharacterSystem characters, ref CharacterContext ctx, in PlatformerEnv env, in Buf<Material> materials, int start, int end, float dt) where W : struct, ICharacterWorld
+        {
+            var rules = Rules(env);
+            characters.UpdateRange(ref rules, ref world, ref ctx, materials, start, end, dt);
+        }
+
+        public readonly void ApplyShapes<B>(ref B bodies, ref CharacterSystem characters, int start, int end) where B : struct, IBodyWriter
+        {
+            Platformer.ApplyShapes(ref bodies, characters.Colliders.Ptr, characters.Bodies.Ptr, States.Ptr, Params.StandShape, Params.CrouchShape, start, M.Min(end, M.Min(States.Length, characters.Count)));
+        }
+
+        public readonly void Tick<W, B>(ref W world, ref B bodies, ref CharacterSystem characters, ref CharacterContext ctx, in PlatformerEnv env, in Buf<Material> materials, float dt) where W : struct, ICharacterWorld where B : struct, IBodyWriter
+        {
+            int n = M.Min(characters.Count, States.Length);
+            characters.BeginTick();
+            UpdateRange(ref world, ref characters, ref ctx, env, materials, 0, characters.Count, dt);
+            fixed (CharacterContext* c = &ctx) characters.ApplyDeferredOrdered(ref bodies, c, 1);
+            ApplyShapes(ref bodies, ref characters, 0, n);
+            characters.WriteBack(ref bodies, 0, characters.Count);
+        }
+
         public readonly void Save(ref Buf<PlatformerState> snapshot) => snapshot.CopyFrom(States);
 
-        public void Restore(in Buf<PlatformerState> snapshot) => States.CopyFrom(snapshot);
+        public bool Restore(in Buf<PlatformerState> snapshot)
+        {
+            bool same = snapshot.Length == States.Length && snapshot.Length == Inputs.Length;
+            States.CopyFrom(snapshot);
+            Inputs.Resize(snapshot.Length);
+            return same;
+        }
 
         public readonly ulong Digest() => Platformer.Digest(States.Ptr, 0, States.Length);
 

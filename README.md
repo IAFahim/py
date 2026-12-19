@@ -9,6 +9,10 @@ What it holds:
 - **Vehicles** (`src/Py.Vehicles`): wheel casts, suspension, tyre friction, engine and gearbox, after Unity Vehicles.
 - **Rigid bodies** (`World.Step`): swept pair finding, contact manifolds, a soft-step solver with friction, restitution and warm starting, speculative contacts, joints (ball, distance and rope, hinge with limits and motor, fixed, breakable, ball drives), and contact and trigger events.
 - **Time**: everything steps by tick. Layer and mode spans (for example "hurt box active from tick 10 to 20") come from timelines and are a pure function of the tick, so rewind and resimulation give the same bits as a straight run.
+- **Gameplay**: ragdolls with cone-twist joints, water, wind, gravity zones and explosions, projectiles and bullet bodies, destruction, ropes and cloth, dynamic triangle meshes, and a platformer layer (jumps, dash, wall run, ledges, swimming, ropes, gliding, rolling).
+- **Netcode**: snapshots and deltas, quantised body state with relevancy, lag compensation, render interpolation and error smoothing, and a tested client/server prediction loop for cars.
+
+Making a multiplayer game? Start with [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md), a guide with compiled examples.
 
 All warm paths are unmanaged structs and flat buffers with zero managed allocation.
 

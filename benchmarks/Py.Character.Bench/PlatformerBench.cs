@@ -17,9 +17,14 @@ public static unsafe class PlatformerBench
     static VolumeSet volumes;
     static Buf<JumpPad> pads;
     static Buf<V3> anchors;
+    static Buf<RopeAnchor> bodyAnchors;
+    static int mover;
+    static int crate;
     static PlatformerEnv Env;
     static PlatformerRules Rules;
     static PyCharacterWorld CEnv;
+    static QueriesCharacterWorld<WorldBodyQueries> QEnv;
+    static WorldBodyWriter Writer;
     static Buf<PlatformerState> saved;
     static Buf<PlatformerState> snapshot;
     static CharacterState savedBody;
@@ -79,6 +84,11 @@ public static unsafe class PlatformerBench
         anchors = new Buf<V3>(64);
         for (int k = 0; k < 64; k++) anchors.Add(new V3((k % 8 - 4) * span / 8f, 8f, (k / 8 - 4) * span / 8f));
         Env = PlatformerEnv.From(volumes, pads, anchors);
+        int box = W->Shapes.AddBox(default, new V3(1f, 1f, 1f), Q.Identity);
+        mover = W->AddKinematic(box, new Pose(Q.Identity, new V3(0f, -60f, 0f)), Filter.Default);
+        crate = W->AddDynamic(box, new Pose(Q.Identity, new V3(5f, -60f, 0f)), 3f, Filter.Default);
+        bodyAnchors = new Buf<RopeAnchor>(4);
+        bodyAnchors.Add(new RopeAnchor { Body = mover, Point = new V3(0f, -1f, 0f) });
         int capsule = W->Shapes.AddCapsule(new V3(0f, 0.5f, 0f), new V3(0f, 1.5f, 0f), 0.5f);
         crouch = W->Shapes.AddCapsule(new V3(0f, 0.5f, 0f), new V3(0f, 0.7f, 0f), 0.5f);
         P->Params.ClimbTag = 1;
@@ -108,6 +118,7 @@ public static unsafe class PlatformerBench
         snapshot.Dispose();
         pads.Dispose();
         anchors.Dispose();
+        bodyAnchors.Dispose();
         volumes.Dispose();
         P->Dispose();
         for (int i = 0; i < 4; i++) Ctx[i].Dispose();
@@ -181,6 +192,11 @@ public static unsafe class PlatformerBench
     struct ApplyShapesKernel : IOp { public float Run(int i) { Platformer.ApplyShapes(W->Bodies.Ptr, Sys->Bodies.Ptr, P->States.Ptr, P->Params.StandShape, P->Params.CrouchShape, 0, count); return W->Bodies.Ptr[Sys->Bodies.Ptr[i]].Shape; } }
     struct DigestKernel : IOp { public float Run(int i) => Platformer.Digest(P->States.Ptr, 0, count) & 0xff; }
     struct EnvFrom : IOp { public float Run(int i) => PlatformerEnv.From(volumes, pads, anchors).AnchorCount; }
+    struct EnvFromBodies : IOp { public float Run(int i) => PlatformerEnv.From(volumes, pads, anchors, bodyAnchors).BodyAnchorCount; }
+    struct DetectLedge : IOp { public float Run(int i) { var s = Begin(i); bool f = Platformer.DetectLedge(ref Rules, ref CEnv, ref s, s.Position, s.Rotation * V3.Forward, V3.Up, Rules.Params, out var top, out _, out _); End(ref s); return f ? top.y : 0f; } }
+    struct SetAnchor : IOp { public float Run(int i) { ref var st = ref P->States.Ptr[i]; var keep = st; Platformer.SetAnchor(ref CEnv, ref st, Points[i], V3.Back, (i & 1) == 0 ? mover : Ground[i].Body); float x = st.LocalAnchor.x; st = keep; return x; } }
+    struct FollowAnchor : IOp { public float Run(int i) { ref var st = ref P->States.Ptr[i]; var keep = st; Platformer.SetAnchor(ref CEnv, ref st, Points[i], V3.Back, mover); st.Mode = PlatformerMode.LedgeHang; Platformer.FollowAnchor(ref CEnv, ref st, Dt, out var v); float x = st.Anchor.x + v.x; st = keep; return x; } }
+    struct RopeReaction : IOp { public float Run(int i) { var s = Begin(i); float share = Platformer.RopeReaction(ref CEnv, ref s, crate, new V3(5f, -60.5f, 0f), V3.Down, 1f + (i & 7)); End(ref s); return share; } }
     struct StateAt : IOp { public float Run(int i) => PlatformerState.At(Points[i]).Up.x; }
     struct RulesGroundingUp : IOp { public float Run(int i) { var s = Begin(i); Rules.UpdateGroundingUp(ref s); float y = s.State->GroundingUp.y; End(ref s); return y; } }
     struct RulesCanCollide : IOp { public float Run(int i) { var s = Begin(i); bool c = Rules.CanCollideWithHit(ref s, Ground[i]); End(ref s); return c ? 1f : 0f; } }
@@ -194,6 +210,8 @@ public static unsafe class PlatformerBench
     struct SystemCreate : IOp { public float Run(int i) { var s = PlatformerSystem.Create(64); int c = s.States.Capacity; s.Dispose(); return c; } }
     struct SystemAddRemove : IOp { public float Run(int i) { int k = life.Add(V3.Up); life.Remove(i & 31); return k; } }
     struct SystemApplyShapes : IOp { public float Run(int i) { P->ApplyShapes(ref *W, *Sys, 0, count); return W->Bodies.Ptr[Sys->Bodies.Ptr[i]].Shape; } }
+    struct ApplyShapesBackendKernel : IOp { public float Run(int i) { Platformer.ApplyShapes(ref Writer, Sys->Colliders.Ptr, Sys->Bodies.Ptr, P->States.Ptr, P->Params.StandShape, P->Params.CrouchShape, 0, count); return Sys->Colliders.Ptr[i].Shape; } }
+    struct SystemApplyShapesBackend : IOp { public float Run(int i) { P->ApplyShapes(ref Writer, ref *Sys, 0, count); return Sys->Colliders.Ptr[i].Shape; } }
     struct SystemDigest : IOp { public float Run(int i) => P->Digest() & 0xff; }
     struct SystemSave : IOp { public float Run(int i) { P->Save(ref snapshot); return snapshot.Length; } }
     struct SystemRestore : IOp { public float Run(int i) { P->Restore(snapshot); return P->States.Length; } }
@@ -210,6 +228,37 @@ public static unsafe class PlatformerBench
             float x = Sys->States.Ptr[0].Pose.pos.x;
             Sys->Restore(charSnap);
             P->Restore(saved);
+            return x;
+        }
+    }
+
+    struct SystemUpdateRangeBackend : IOp
+    {
+        public float Run(int i)
+        {
+            P->Save(ref saved);
+            Sys->Save(ref charSnap);
+            Sys->BeginRange(0, count);
+            P->UpdateRange(ref QEnv, ref *Sys, ref *Ctx, Env, W->Materials, 0, count, Dt);
+            Ctx->ClearDeferred();
+            float x = Sys->States.Ptr[0].Pose.pos.x;
+            Sys->Restore(charSnap);
+            P->Restore(saved);
+            return x;
+        }
+    }
+
+    struct SystemTickBackend : IOp
+    {
+        public float Run(int i)
+        {
+            P->Save(ref saved);
+            Sys->Save(ref charSnap);
+            P->Tick(ref QEnv, ref Writer, ref *Sys, ref *Ctx, Env, W->Materials, Dt);
+            float x = Sys->States.Ptr[0].Pose.pos.x;
+            Sys->Restore(charSnap);
+            P->Restore(saved);
+            Sys->WriteBack(ref *W);
             return x;
         }
     }
@@ -268,7 +317,7 @@ public static unsafe class PlatformerBench
         Build(n);
         for (int i = 0; i < 120; i++) Step();
         var modes = new System.Text.StringBuilder();
-        for (int m = 0; m <= (int)PlatformerMode.Rope; m++) modes.Append($"{(PlatformerMode)m} {ModeCount((PlatformerMode)m)}, ");
+        for (int m = 0; m <= (int)PlatformerMode.Roll; m++) modes.Append($"{(PlatformerMode)m} {ModeCount((PlatformerMode)m)}, ");
         Console.WriteLine($"  modes after 120 ticks: {modes}");
         long alloc0 = GC.GetAllocatedBytesForCurrentThread();
         double one = TimeTicks(1, frames);
@@ -281,6 +330,8 @@ public static unsafe class PlatformerBench
         Console.WriteLine($"  PlatformerSystem.Tick + broadphase, 1 worker: {whole:F2} ms/tick");
         charSnap = new CharacterSnapshot { States = new Buf<CharacterState>(n), Props = new Buf<CharacterProperties>(n), Stateful = new Buf<StatefulHit>(n * Sys->StatefulCapacity), StatefulCounts = new Buf<int>(n), Platforms = new Buf<TrackedTransform>(4), RestStates = new Buf<CharacterRestState>(n) };
         Rules = P->Rules(Env);
+        QEnv = new QueriesCharacterWorld<WorldBodyQueries>(new WorldBodyQueries(W), Sys);
+        Writer = new WorldBodyWriter(W);
         for (int i = 0; i < N; i++)
         {
             var s = Begin(i);
@@ -298,6 +349,11 @@ public static unsafe class PlatformerBench
         total += Methods.Measure<ApplyShapesKernel>($"Platformer.ApplyShapes ({n} chars)", 16, 4);
         total += Methods.Measure<DigestKernel>($"Platformer.Digest ({n} states)", 16, 4);
         total += Methods.Measure<EnvFrom>("PlatformerEnv.From");
+        total += Methods.Measure<EnvFromBodies>("PlatformerEnv.From (body anchors)");
+        total += Methods.Measure<DetectLedge>("Platformer.DetectLedge");
+        total += Methods.Measure<SetAnchor>("Platformer.SetAnchor");
+        total += Methods.Measure<FollowAnchor>("Platformer.SetAnchor+FollowAnchor");
+        total += Methods.Measure<RopeReaction>("Platformer.RopeReaction");
         total += Methods.Measure<StateAt>("PlatformerState.At");
         total += Methods.Measure<RulesGroundingUp>("PlatformerRules.UpdateGroundingUp");
         total += Methods.Measure<RulesCanCollide>("PlatformerRules.CanCollideWithHit");
@@ -311,11 +367,15 @@ public static unsafe class PlatformerBench
         total += Methods.Measure<SystemCreate>("PlatformerSystem.Create+Dispose", 64, 4);
         total += Methods.Measure<SystemAddRemove>("PlatformerSystem.Add+Remove");
         total += Methods.Measure<SystemApplyShapes>($"PlatformerSystem.ApplyShapes ({n} chars)", 16, 4);
+        total += Methods.Measure<ApplyShapesBackendKernel>($"Platformer.ApplyShapes<WorldBodyWriter> ({n} chars)", 16, 4);
+        total += Methods.Measure<SystemApplyShapesBackend>($"PlatformerSystem.ApplyShapes<WorldBodyWriter> ({n} chars)", 16, 4);
         total += Methods.Measure<SystemDigest>($"PlatformerSystem.Digest ({n} states)", 16, 4);
         total += Methods.Measure<SystemSave>($"PlatformerSystem.Save ({n} states)", 16, 4);
         total += Methods.Measure<SystemRestore>($"PlatformerSystem.Restore ({n} states)", 16, 4);
         total += Methods.Measure<SystemUpdateRange>($"PlatformerSystem.UpdateRange ({n} chars, +save/restore)", 1, 3);
         total += Methods.Measure<SystemTick>($"PlatformerSystem.Tick ({n} chars, +save/restore)", 1, 3);
+        total += Methods.Measure<SystemUpdateRangeBackend>($"PlatformerSystem.UpdateRange<QueriesCharacterWorld> ({n} chars, +save/restore)", 1, 3);
+        total += Methods.Measure<SystemTickBackend>($"PlatformerSystem.Tick<QueriesCharacterWorld, WorldBodyWriter> ({n} chars, +save/restore)", 1, 3);
         charSnap.Dispose();
         Free();
         Console.WriteLine($"  allocated during timed method rounds: {total} B (Create+Dispose allocates native memory only)");

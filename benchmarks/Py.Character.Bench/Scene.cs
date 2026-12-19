@@ -16,6 +16,8 @@ public static unsafe class Scene
     static PyCharacterWorld Env;
     static QueriesCharacterWorld<WorldBodyQueries> GEnv;
     static WorldBodyQueries BQ;
+    static QueriesCharacterWorld<WorldBodyQueries> BEnv;
+    static WorldBodyWriter BW;
     static Buf<int> characterOfBody;
     static Buf<int> overlapBodies;
     static DefaultRules Defaults;
@@ -87,6 +89,8 @@ public static unsafe class Scene
         for (int b = 0; b < W->Bodies.Length; b++) characterOfBody.Ptr[b] = Sys->CharacterOf(b);
         overlapBodies = new Buf<int>(256);
         GEnv = new QueriesCharacterWorld<WorldBodyQueries>(BQ) { BodyOfCharacter = Sys->Bodies.Ptr, CharacterOfBody = characterOfBody.Ptr, CharacterOfBodyCount = characterOfBody.Length };
+        BEnv = new QueriesCharacterWorld<WorldBodyQueries>(BQ, Sys);
+        BW = new WorldBodyWriter(W);
         Defaults = Rules.Base;
         Steps = Rules.Steps;
         for (int b = 0; b < W->Bodies.Length; b++)
@@ -251,6 +255,42 @@ public static unsafe class Scene
     struct UpdateRangeWorld : IOp { public float Run(int i) { Sys->BeginRange(0, Sys->Count); Sys->UpdateRange(ref *W, ref Rules, ref Env, ref *Ctx, 0, Sys->Count, Dt); Ctx->ClearDeferred(); return Sys->States.Ptr[0].Pose.pos.x; } }
     struct UpdateRangeGeneric : IOp { public float Run(int i) { Sys->BeginRange(0, Sys->Count); Sys->UpdateRange(ref *W, ref Rules, ref GEnv, ref *Ctx, 0, Sys->Count, Dt); Ctx->ClearDeferred(); return Sys->States.Ptr[0].Pose.pos.x; } }
 
+    struct BackendStepFor : IOp { public float Run(int i) { var s = Sys->StepFor(Sys, Ctx, W->Materials, i, Dt); return s.SelfShape + s.MaterialCount; } }
+    struct BackendCharacterOf : IOp { public float Run(int i) => BEnv.CharacterOf(BodyAt(i)); }
+    struct BackendUpdate : IOp { public float Run(int i) { var s = Sys->StepFor(Sys, Ctx, W->Materials, i, Dt); saved = *s.State; Ctx->Hits.Clear(); Ctx->ProjectionHits.Clear(); CharacterUpdate.UpdateCharacter(ref Rules, ref BEnv, ref s); float x = s.State->Pose.pos.x; End(ref s); return x; } }
+    struct WriterApplyImpulse : IOp { public float Run(int i) { BW.ApplyImpulse(Impulses[i & 63]); return W->Motions.Ptr[crate].Linear.x; } }
+    struct WriterSetPose : IOp { public float Run(int i) { int b = Body[i]; BW.SetPose(b, W->Bodies.Ptr[b].Pose); return W->Bodies.Ptr[b].Pose.pos.x; } }
+    struct WriterSetShape : IOp { public float Run(int i) { int b = Body[i]; BW.SetShape(b, W->Bodies.Ptr[b].Shape); return W->Bodies.Ptr[b].Shape; } }
+    struct UpdateRangeBackend : IOp { public float Run(int i) { Sys->BeginTick(); Sys->UpdateRange(ref Rules, ref BEnv, ref *Ctx, W->Materials, 0, Sys->Count, Dt); Ctx->ClearDeferred(); return Sys->States.Ptr[0].Pose.pos.x; } }
+    struct TickBackend : IOp { public float Run(int i) { Sys->Tick(ref Rules, ref BEnv, ref BW, ref *Ctx, W->Materials, Dt); return Sys->States.Ptr[0].Pose.pos.x; } }
+    struct ApplyOrderedBackend : IOp { public float Run(int i) { for (int k = 0; k < Impulses.Length; k++) Ctx->Deferred.Add(Impulses[k]); Sys->DeferredRanges.Ptr[0] = new DeferredRange { Context = Ctx->Id, Start = 0, Count = Impulses.Length }; Sys->ApplyDeferredOrdered(ref BW, Ctx, Ctx->Id + 1); return Ctx->Deferred.Length; } }
+    struct WriteBackBackend : IOp { public float Run(int i) { Sys->WriteBack(ref BW, 0, Sys->Count); return W->Bodies.Ptr[Body[0]].Pose.pos.x; } }
+    struct UpdatePlatformsBackend : IOp { public float Run(int i) { Sys->UpdatePlatforms(ref BEnv); return Sys->Platforms.Ptr[0].Current.pos.x; } }
+    struct BeginTickBackend : IOp { public float Run(int i) { Sys->BeginTick(); return Sys->Stored.Ptr[0].Mass; } }
+
+    struct AttachRebindRemove : IOp
+    {
+        public float Run(int i)
+        {
+            var collider = new CharacterCollider { Shape = lifeShape, Filter = Filter.Default };
+            int c = lifeSys.Attach(1000 + (i & 63), new Pose(Q.Identity, new V3(i & 63, 0f, 3f)), collider, CharacterProperties.Default);
+            lifeSys.Rebind(c, 1100 + (i & 63));
+            lifeSys.Remove(c);
+            return c;
+        }
+    }
+
+    struct PlatformPoseAddRemove : IOp
+    {
+        public float Run(int i)
+        {
+            int body = 1200 + (i & 63);
+            lifeSys.AddPlatform(body, Pose.Identity);
+            lifeSys.RemovePlatform(body);
+            return body;
+        }
+    }
+
     struct HasVelocityAndMass : IOp { public float Run(int i) => BodyMath.HasVelocityAndMass(*W, (Body[i] + i) % W->Bodies.Length) ? 1f : 0f; }
     struct IsDynamic : IOp { public float Run(int i) => BodyMath.IsDynamic(*W, (Body[i] + i) % W->Bodies.Length) ? 1f : 0f; }
     struct BodyComponents : IOp { public float Run(int i) { BodyMath.GetBodyComponents(*W, (Body[i] + i) % W->Bodies.Length, out var p, out var v, out var m); return p.pos.x + v.Linear.x + m.InvMass; } }
@@ -379,6 +419,9 @@ public static unsafe class Scene
         Measure<QueriesCastShape>("WorldBodyQueries.CastShape");
         Measure<QueriesDistance>("WorldBodyQueries.Distance");
         Measure<QueriesBodyDistance>("WorldBodyQueries.BodyDistance");
+        Measure<BackendStepFor>("CharacterSystem.StepFor (backend, no World)");
+        Measure<BackendUpdate>("CharacterUpdate.UpdateCharacter (backend step, QueriesCharacterWorld<WorldBodyQueries>)");
+        Measure<BackendCharacterOf>("QueriesCharacterWorld<WorldBodyQueries>.CharacterOf (system map)");
         Expect("character ops leave every character state unchanged", Digest() == before);
         Expect("the neighbour grid is current after the tick", Sys->Neighbors.IsCurrent(*W));
         Expect("the neighbour grid gathers exactly the moving bodies the dynamic tree finds", GridMatchesWorld());
@@ -415,6 +458,8 @@ public static unsafe class Scene
         Measure<AddRemove>("CharacterSystem.Add+Remove+World.Remove", 64);
         Measure<AttachRemove>("CharacterSystem.Attach+Remove+World.Remove", 64);
         Measure<PlatformAddRemove>("CharacterSystem.AddPlatform+RemovePlatform", 64);
+        Measure<AttachRebindRemove>("CharacterSystem.Attach(body, pose, collider)+Rebind+Remove", 64);
+        Measure<PlatformPoseAddRemove>("CharacterSystem.AddPlatform(body, pose)+RemovePlatform", 64);
         Expect("add and remove leave the system and world as they were", lifeSys.Count == lifeCount && life.Bodies.Length <= lifeBodies + 1);
         Measure<SystemCreate>("CharacterSystem.Create+Dispose", 64);
         Measure<ContextCreate>("CharacterContext.Create+Dispose", 64);
@@ -433,7 +478,16 @@ public static unsafe class Scene
         Measure<UpdateRange>("CharacterSystem.UpdateRange", 1, 5);
         Measure<UpdateRangeWorld>("CharacterSystem.UpdateRange<R, PyCharacterWorld>", 1, 5);
         Measure<UpdateRangeGeneric>("CharacterSystem.UpdateRange<R, QueriesCharacterWorld<WorldBodyQueries>>", 1, 5);
+        Measure<UpdateRangeBackend>("CharacterSystem.BeginTick()+UpdateRange<R, W>(materials) backend", 1, 5);
+        Measure<BeginTickBackend>("CharacterSystem.BeginTick() backend", 1, 20);
+        Measure<WriteBackBackend>("CharacterSystem.WriteBack<WorldBodyWriter>", 1, 20);
+        Measure<UpdatePlatformsBackend>("CharacterSystem.UpdatePlatforms<QueriesCharacterWorld>", 1, 20);
+        Measure<ApplyOrderedBackend>("CharacterSystem.ApplyDeferredOrdered<WorldBodyWriter> (64 impulses)", 1, 20);
+        Measure<WriterApplyImpulse>("WorldBodyWriter.ApplyImpulse");
+        Measure<WriterSetPose>("WorldBodyWriter.SetPose");
+        Measure<WriterSetShape>("WorldBodyWriter.SetShape");
         Measure<Tick>("CharacterSystem.Tick", 1, 5);
+        Measure<TickBackend>("CharacterSystem.Tick<R, QueriesCharacterWorld, WorldBodyWriter>", 1, 5);
         long a0 = GC.GetAllocatedBytesForCurrentThread();
         Sys->Tick(ref *W, ref Rules, ref *Ctx, Dt);
         Expect("a warm whole-system tick allocates nothing", GC.GetAllocatedBytesForCurrentThread() == a0);

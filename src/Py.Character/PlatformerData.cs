@@ -15,7 +15,9 @@ namespace Py.Character
         Climb,
         Swim,
         Fly,
-        Rope
+        Rope,
+        Glide,
+        Roll
     }
 
     [Flags]
@@ -26,7 +28,8 @@ namespace Py.Character
         Crouch = 2,
         Dash = 4,
         Interact = 8,
-        Fly = 16
+        Fly = 16,
+        Roll = 32
     }
 
     [Flags]
@@ -43,7 +46,9 @@ namespace Py.Character
         Fly = 128,
         Rope = 256,
         JumpPad = 512,
-        All = 1023
+        Glide = 1024,
+        Roll = 2048,
+        All = 4095
     }
 
     [Flags]
@@ -53,7 +58,8 @@ namespace Py.Character
         Crouched = 1,
         Jumping = 2,
         InWater = 4,
-        Launched = 8
+        Launched = 8,
+        Anchored = 16
     }
 
     [Serializable]
@@ -80,6 +86,10 @@ namespace Py.Character
         public float DashCooldown;
         public float WallCooldown;
         public float RopeLength;
+        public V3 LocalAnchor;
+        public V3 LocalNormal;
+        public int AnchorBody;
+        public float RollCooldown;
         public PlatformerMode Mode;
         public PlatformerButtons Held;
         public byte AirJumps;
@@ -89,9 +99,18 @@ namespace Py.Character
         public byte Pad1;
         public byte Pad2;
 
-        public static PlatformerState At(V3 up) => new PlatformerState { Up = up, Mode = PlatformerMode.Air, Coyote = 1e6f };
+        public static PlatformerState At(V3 up) => new PlatformerState { Up = up, Mode = PlatformerMode.Air, Coyote = 1e6f, AnchorBody = CharacterConstants.None };
 
         public readonly bool Crouched => (Flags & PlatformerFlags.Crouched) != 0;
+
+        public readonly bool Anchored => (Flags & PlatformerFlags.Anchored) != 0;
+    }
+
+    [Serializable]
+    public struct RopeAnchor
+    {
+        public int Body;
+        public V3 Point;
     }
 
     [Serializable]
@@ -165,6 +184,21 @@ namespace Py.Character
         public float RopeRange;
         public float RopeAirAcceleration;
         public float RopeJumpSpeed;
+        public float GlideFallSpeed;
+        public float GlideSpeed;
+        public float GlideSharpness;
+        public float GlideTurnRate;
+        public float GlideGravityFactor;
+        public float GlideBrake;
+        public float RollSpeed;
+        public float RollDuration;
+        public float RollCooldown;
+        public float RollFriction;
+        public float RollMaxSpeed;
+        public float RollTurnRate;
+        public float ShimmySpeed;
+        public float ShimmyLead;
+        public float ShimmyMinNormalDot;
         public int StandShape;
         public int CrouchShape;
 
@@ -231,6 +265,21 @@ namespace Py.Character
             RopeRange = 10f,
             RopeAirAcceleration = 10f,
             RopeJumpSpeed = 6f,
+            GlideFallSpeed = 2.5f,
+            GlideSpeed = 9f,
+            GlideSharpness = 2f,
+            GlideTurnRate = 2.5f,
+            GlideGravityFactor = 0.3f,
+            GlideBrake = 10f,
+            RollSpeed = 12f,
+            RollDuration = 0.45f,
+            RollCooldown = 0.8f,
+            RollFriction = 8f,
+            RollMaxSpeed = 25f,
+            RollTurnRate = 2f,
+            ShimmySpeed = 2f,
+            ShimmyLead = 0.3f,
+            ShimmyMinNormalDot = 0.7f,
             StandShape = CharacterConstants.None,
             CrouchShape = CharacterConstants.None
         };
@@ -242,10 +291,20 @@ namespace Py.Character
         public GravityZone* Gravity;
         public JumpPad* Pads;
         public V3* Anchors;
+        public RopeAnchor* BodyAnchors;
         public int WaterCount;
         public int GravityCount;
         public int PadCount;
         public int AnchorCount;
+        public int BodyAnchorCount;
+
+        public static PlatformerEnv From(in VolumeSet volumes, in Buf<JumpPad> pads, in Buf<V3> anchors, in Buf<RopeAnchor> bodyAnchors)
+        {
+            var e = From(volumes, pads, anchors);
+            e.BodyAnchors = bodyAnchors.Ptr;
+            e.BodyAnchorCount = bodyAnchors.Length;
+            return e;
+        }
 
         public static PlatformerEnv From(in VolumeSet volumes, in Buf<JumpPad> pads, in Buf<V3> anchors) => new PlatformerEnv
         {

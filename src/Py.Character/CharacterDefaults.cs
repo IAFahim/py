@@ -9,9 +9,8 @@ namespace Py.Character
 
         public static bool CanCollideWithHit(ref CharacterStep s, in BasicHit hit)
         {
-            ref var mats = ref s.World->Materials;
-            if (hit.Material >= mats.Length) return true;
-            return BodyMath.IsCollidable(mats.Ptr[hit.Material]);
+            if (hit.Material >= s.MaterialCount) return true;
+            return BodyMath.IsCollidable(s.Materials[hit.Material]);
         }
 
         public static bool IsGroundedOnSlopeNormal(ref CharacterStep s, V3 normal)

@@ -69,6 +69,19 @@ public unsafe sealed class PlatformerCourse : IDisposable
         TickIndex++;
     }
 
+    public void StepBackend()
+    {
+        SetInputs();
+        S.R.IntegrateDynamics(Rig.Dt);
+        S.R.IntegrateKinematics(Rig.Dt);
+        var env = new QueriesCharacterWorld<WrappedWorldQueries>(new WrappedWorldQueries(S.R.W), S.R.Sys);
+        var writer = new WorldBodyWriter(S.R.W);
+        S.R.System.UpdatePlatforms(ref env);
+        S.P.Tick(ref env, ref writer, ref S.R.System, ref S.R.Context, S.Env, S.R.World.Materials, Rig.Dt);
+        S.R.World.UpdateBroadphase();
+        TickIndex++;
+    }
+
     public void StepThreaded()
     {
         SetInputs();
@@ -119,7 +132,7 @@ public unsafe sealed class PlatformerCourse : IDisposable
 
     static ulong Mix(ulong h, float f) => (h ^ *(uint*)&f) * 1099511628211UL;
 
-    public int[] ModesSeen = new int[11];
+    public int[] ModesSeen = new int[13];
 
     public void CountModes()
     {

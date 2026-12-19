@@ -37,6 +37,7 @@ namespace Py
             Bounds = Bounds.Ptr,
             Shapes = Shapes,
             StaticTree = StaticTree,
+            DynamicTree = DynamicTree,
             Slop = Bullets.DefaultSlop
         };
 
@@ -48,7 +49,20 @@ namespace Py
             if (count == 0) return;
             bulletHits.Resize(count);
             var scene = BulletScene;
-            if (Bullets.Sweep(scene, bulletPaths.Ptr, 0, count, bulletHits.Ptr) > 0) Bullets.Apply(Bodies.Ptr, bulletHits.Ptr, count);
+            scene.Grow = Bullets.Grow(Bodies.Ptr, Shapes.Shapes.Ptr, Bounds.Ptr, dyn.SolverBodies.Ptr, 1, n);
+            var s = dyn.Shared;
+            int chunks = Bullets.Chunks(count);
+            if (s->Workers == 1 || chunks == 1)
+            {
+                if (Bullets.Sweep(scene, bulletPaths.Ptr, 0, count, bulletHits.Ptr) > 0) Bullets.Apply(Bodies.Ptr, bulletHits.Ptr, count);
+                return;
+            }
+            s->Bullet = new BulletJob { Scene = scene, Paths = bulletPaths.Ptr, Hits = bulletHits.Ptr, Count = count };
+            s->Count = chunks;
+            s->TaskNext.Value = 0;
+            StepTeam.Phase(s, StepPhase.Bullets);
+            s->Bullet = default;
+            Bullets.Apply(Bodies.Ptr, bulletHits.Ptr, count);
         }
     }
 }
