@@ -1,0 +1,120 @@
+using System;
+
+namespace Py.Character
+{
+    public unsafe struct PlatformerRules : ICharacterRules
+    {
+        public DefaultRules Base;
+        public PlatformerParams Params;
+        public PlatformerEnv Env;
+        public PlatformerInput* Inputs;
+        public PlatformerState* States;
+        public int Count;
+
+        public readonly StepParams Steps => Base.StepAndSlope;
+
+        public void UpdateGroundingUp(ref CharacterStep s)
+        {
+            if ((uint)s.Index >= (uint)Count)
+            {
+                CharacterDefaults.UpdateGroundingUp(ref s);
+                return;
+            }
+            Platformer.Prepare(ref s, ref States[s.Index], Params, Env, Base.GravityVector);
+        }
+
+        public bool CanCollideWithHit(ref CharacterStep s, in BasicHit hit) => CharacterDefaults.CanCollideWithHit(ref s, hit);
+        public bool IsGroundedOnHit<W>(ref W world, ref CharacterStep s, in BasicHit hit, GroundingEvaluation evaluation) where W : struct, ICharacterWorld => CharacterDefaults.IsGroundedOnHit(ref this, ref world, ref s, hit, evaluation, Base.StepAndSlope);
+        public void OnMovementHit<W>(ref W world, ref CharacterStep s, ref CharacterHit hit, ref V3 remainingDirection, ref float remainingDistance, V3 originalDirection, float hitDistance) where W : struct, ICharacterWorld => CharacterDefaults.OnMovementHit(ref this, ref world, ref s, ref hit, ref remainingDirection, ref remainingDistance, originalDirection, hitDistance, Base.StepAndSlope);
+        public void OverrideDynamicHitMasses(ref CharacterStep s, ref BodyMass self, ref BodyMass other, in BasicHit hit) { }
+        public void ProjectVelocityOnHits(ref CharacterStep s, ref V3 velocity, ref bool grounded, ref BasicHit groundHit, in V3 originalDirection) => CharacterDefaults.ProjectVelocityOnHits(ref s, ref velocity, ref grounded, ref groundHit, originalDirection, Base.StepAndSlope);
+        public readonly V3 Gravity(ref CharacterStep s) => (uint)s.Index < (uint)Count ? States[s.Index].Gravity : Base.GravityVector;
+
+        public void ControlVelocity<W>(ref W world, ref CharacterStep s) where W : struct, ICharacterWorld
+        {
+            if ((uint)s.Index >= (uint)Count) return;
+            Platformer.Update(ref this, ref world, ref s, ref States[s.Index], Inputs[s.Index], Params, Env);
+        }
+    }
+
+    public unsafe struct PlatformerSystem : IDisposable
+    {
+        public Buf<PlatformerState> States;
+        public Buf<PlatformerInput> Inputs;
+        public PlatformerParams Params;
+        public DefaultRules Base;
+
+        public static PlatformerSystem Create(int capacity = 64)
+        {
+            var s = default(PlatformerSystem);
+            s.States = new Buf<PlatformerState>(capacity);
+            s.Inputs = new Buf<PlatformerInput>(capacity);
+            s.Params = PlatformerParams.Default;
+            s.Base = DefaultRules.Create();
+            return s;
+        }
+
+        public readonly int Count => States.Length;
+
+        public int Add(V3 up)
+        {
+            Inputs.Add(default);
+            return States.Add(PlatformerState.At(up));
+        }
+
+        public void Remove(int index)
+        {
+            int last = States.Length - 1;
+            if (index != last)
+            {
+                States.Ptr[index] = States.Ptr[last];
+                Inputs.Ptr[index] = Inputs.Ptr[last];
+            }
+            States.Length = last;
+            Inputs.Length = last;
+        }
+
+        public readonly PlatformerRules Rules(in PlatformerEnv env) => new PlatformerRules
+        {
+            Base = Base,
+            Params = Params,
+            Env = env,
+            Inputs = Inputs.Ptr,
+            States = States.Ptr,
+            Count = M.Min(States.Length, Inputs.Length)
+        };
+
+        public readonly void UpdateRange(ref World world, ref CharacterSystem characters, ref CharacterContext ctx, in PlatformerEnv env, int start, int end, float dt)
+        {
+            var rules = Rules(env);
+            characters.UpdateRange(ref world, ref rules, ref ctx, start, end, dt);
+        }
+
+        public readonly void ApplyShapes(ref World world, in CharacterSystem characters, int start, int end)
+        {
+            Platformer.ApplyShapes(world.Bodies.Ptr, characters.Bodies.Ptr, States.Ptr, Params.StandShape, Params.CrouchShape, start, M.Min(end, States.Length));
+        }
+
+        public readonly void Tick(ref World world, ref CharacterSystem characters, ref CharacterContext ctx, in PlatformerEnv env, float dt)
+        {
+            int n = M.Min(characters.Count, States.Length);
+            characters.BeginTick(world);
+            UpdateRange(ref world, ref characters, ref ctx, env, 0, characters.Count, dt);
+            fixed (CharacterContext* c = &ctx) characters.ApplyDeferredOrdered(ref world, c, 1);
+            ApplyShapes(ref world, characters, 0, n);
+            characters.WriteBack(ref world);
+        }
+
+        public readonly void Save(ref Buf<PlatformerState> snapshot) => snapshot.CopyFrom(States);
+
+        public void Restore(in Buf<PlatformerState> snapshot) => States.CopyFrom(snapshot);
+
+        public readonly ulong Digest() => Platformer.Digest(States.Ptr, 0, States.Length);
+
+        public void Dispose()
+        {
+            States.Dispose();
+            Inputs.Dispose();
+        }
+    }
+}
