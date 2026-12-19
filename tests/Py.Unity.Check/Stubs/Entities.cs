@@ -51,6 +51,12 @@ namespace Unity.Entities
     {
     }
 
+    public interface ISystemStartStop
+    {
+        void OnStartRunning(ref SystemState state);
+        void OnStopRunning(ref SystemState state);
+    }
+
     public interface IBufferElementData
     {
     }
@@ -98,6 +104,7 @@ namespace Unity.Entities
         }
         public bool AddComponent<T>(Entity entity) => true;
         public bool AddComponentData<T>(Entity entity, T componentData) where T : unmanaged, IComponentData => true;
+        public bool RemoveComponent<T>(Entity entity) => true;
         public void RemoveComponent<T>(EntityQuery entityQuery)
         {
         }
@@ -128,9 +135,28 @@ namespace Unity.Entities
     public struct EntityQuery
     {
         public T GetSingleton<T>() where T : unmanaged, IComponentData => default;
+        public Entity GetSingletonEntity() => default;
         public readonly bool IsEmptyIgnoreFilter => true;
         public int CalculateEntityCount() => 0;
         public NativeArray<Entity> ToEntityArray(Allocator allocator) => new NativeArray<Entity>(0, allocator);
+        public void CompleteDependency()
+        {
+        }
+    }
+
+    [Flags]
+    public enum EntityQueryOptions
+    {
+        Default = 0,
+        IncludeDisabledEntities = 2
+    }
+
+    public class EntityQueryDesc
+    {
+        public ComponentType[] All = Array.Empty<ComponentType>();
+        public ComponentType[] Any = Array.Empty<ComponentType>();
+        public ComponentType[] None = Array.Empty<ComponentType>();
+        public EntityQueryOptions Options;
     }
 
     public struct SystemState
@@ -140,7 +166,9 @@ namespace Unity.Entities
         public WorldUnmanaged WorldUnmanaged => default;
 
         public EntityQuery GetEntityQuery(params ComponentType[] componentTypes) => default;
+        public EntityQuery GetEntityQuery(params EntityQueryDesc[] queries) => default;
         public ComponentTypeHandle<T> GetComponentTypeHandle<T>(bool isReadOnly = false) where T : unmanaged, IComponentData => default;
+        public EntityTypeHandle GetEntityTypeHandle() => default;
         public void RequireForUpdate(EntityQuery query)
         {
         }
@@ -153,9 +181,14 @@ namespace Unity.Entities
         }
     }
 
+    public struct EntityTypeHandle
+    {
+    }
+
     public unsafe struct ArchetypeChunk
     {
         public readonly int Count => 0;
+        public readonly NativeArray<Entity> GetNativeArray(EntityTypeHandle typeHandle) => default;
         public readonly T* GetComponentDataPtrRO<T>(ref ComponentTypeHandle<T> typeHandle) where T : unmanaged, IComponentData => null;
         public readonly T* GetComponentDataPtrRW<T>(ref ComponentTypeHandle<T> typeHandle) where T : unmanaged, IComponentData => null;
     }
@@ -168,6 +201,9 @@ namespace Unity.Entities
     public static class JobChunkExtensions
     {
         public static JobHandle ScheduleParallel<T>(this T jobData, EntityQuery query, JobHandle dependsOn) where T : struct, IJobChunk => dependsOn;
+        public static void Run<T>(this T jobData, EntityQuery query) where T : struct, IJobChunk
+        {
+        }
     }
 
     [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct)]

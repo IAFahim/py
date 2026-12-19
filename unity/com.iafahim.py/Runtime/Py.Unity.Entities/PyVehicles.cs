@@ -177,6 +177,7 @@ namespace Py.Unity
         EntityQuery pendingQuery;
         EntityQuery liveQuery;
         EntityQuery removedQuery;
+        NativeList<ArchetypeChunk> liveChunks;
         PyVehicleHost* host;
 
         public void OnCreate(ref SystemState state)
@@ -184,7 +185,7 @@ namespace Py.Unity
             worldQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyWorld>());
             pendingQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyVehicleDefinition>(), ComponentType.ReadOnly<LocalTransform>(), ComponentType.Exclude<PyBody>());
             liveQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyVehicleCleanup>(), ComponentType.ReadOnly<PyBody>(), ComponentType.ReadOnly<PyVehicleDefinition>(), ComponentType.ReadOnly<PyVehicleInput>(), ComponentType.ReadOnly<PyVehicleTable>(), ComponentType.ReadWrite<PyVehicleState>(), ComponentType.ReadWrite<PyWheel>());
-            removedQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyVehicleCleanup>(), ComponentType.Exclude<PyBody>());
+            removedQuery = PyBodies.RemovedQuery<PyVehicleCleanup, PyVehicleDefinition>(ref state);
             state.RequireForUpdate(worldQuery);
         }
 
@@ -199,7 +200,11 @@ namespace Py.Unity
             {
                 var removed = removedQuery.ToEntityArray(Allocator.Temp);
                 for (int i = 0; i < removed.Length; i++)
-                    world->Remove(entities.GetComponentData<PyVehicleCleanup>(removed[i]).Body);
+                {
+                    var e = removed[i];
+                    world->Remove(entities.GetComponentData<PyVehicleCleanup>(e).Body);
+                    entities.RemoveComponent<PyBody>(e);
+                }
                 removed.Dispose();
                 entities.RemoveComponent<PyVehicleCleanup>(removedQuery);
             }
@@ -221,30 +226,40 @@ namespace Py.Unity
                 host = (PyVehicleHost*)UnsafeUtility.Malloc(sizeof(PyVehicleHost), 64, Allocator.Persistent);
                 *host = PyVehicleHost.Create();
             }
-            var live = liveQuery.ToEntityArray(Allocator.Temp);
+            PyBodies.CollectLiveChunks(liveQuery, ref liveChunks);
+            var entityType = state.GetEntityTypeHandle();
             host->Clear();
-            for (int i = 0; i < live.Length; i++)
+            for (int chunkIndex = 0; chunkIndex < liveChunks.Length; chunkIndex++)
             {
-                var e = live[i];
-                var wheels = entities.GetBuffer<PyWheel>(e);
-                var table = entities.GetBuffer<PyVehicleTable>(e, true);
-                host->Gather(entities.GetComponentData<PyBody>(e).Id, entities.GetComponentData<PyVehicleDefinition>(e).Spec, entities.GetComponentData<PyVehicleState>(e), entities.GetComponentData<PyVehicleInput>(e),
-                    (PyWheel*)wheels.GetUnsafePtr(), wheels.Length, (float*)table.GetUnsafeReadOnlyPtr(), table.Length);
+                var live = liveChunks[chunkIndex].GetNativeArray(entityType);
+                for (int i = 0; i < live.Length; i++)
+                {
+                    var e = live[i];
+                    var wheels = entities.GetBuffer<PyWheel>(e);
+                    var table = entities.GetBuffer<PyVehicleTable>(e, true);
+                    host->Gather(entities.GetComponentData<PyBody>(e).Id, entities.GetComponentData<PyVehicleDefinition>(e).Spec, entities.GetComponentData<PyVehicleState>(e), entities.GetComponentData<PyVehicleInput>(e),
+                        (PyWheel*)wheels.GetUnsafePtr(), wheels.Length, (float*)table.GetUnsafeReadOnlyPtr(), table.Length);
+                }
             }
             host->Step(ref *world, world->FixedDelta);
-            for (int i = 0; i < live.Length; i++)
+            int vehicleIndex = 0;
+            for (int chunkIndex = 0; chunkIndex < liveChunks.Length; chunkIndex++)
             {
-                var e = live[i];
-                var vehicle = entities.GetComponentData<PyVehicleState>(e);
-                var wheels = entities.GetBuffer<PyWheel>(e);
-                host->Scatter(i, ref vehicle, (PyWheel*)wheels.GetUnsafePtr());
-                entities.SetComponentData(e, vehicle);
+                var live = liveChunks[chunkIndex].GetNativeArray(entityType);
+                for (int i = 0; i < live.Length; i++)
+                {
+                    var e = live[i];
+                    var vehicle = entities.GetComponentData<PyVehicleState>(e);
+                    var wheels = entities.GetBuffer<PyWheel>(e);
+                    host->Scatter(vehicleIndex++, ref vehicle, (PyWheel*)wheels.GetUnsafePtr());
+                    entities.SetComponentData(e, vehicle);
+                }
             }
-            live.Dispose();
         }
 
         public void OnDestroy(ref SystemState state)
         {
+            if (liveChunks.IsCreated) liveChunks.Dispose();
             if (host == null) return;
             host->Dispose();
             UnsafeUtility.Free(host, Allocator.Persistent);

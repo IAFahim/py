@@ -127,20 +127,22 @@ namespace Py.Unity
     [UpdateInGroup(typeof(FixedStepSimulationSystemGroup))]
     [UpdateAfter(typeof(PyBodySpawnSystem))]
     [UpdateBefore(typeof(PyStepSystem))]
-    public unsafe partial struct PyCharacterSystem : ISystem
+    public unsafe partial struct PyCharacterSystem : ISystem, ISystemStartStop
     {
         EntityQuery worldQuery;
         EntityQuery pendingQuery;
         EntityQuery liveQuery;
         EntityQuery removedQuery;
+        NativeList<ArchetypeChunk> liveChunks;
         PyCharacterHost* host;
+        Entity hostWorld;
 
         public void OnCreate(ref SystemState state)
         {
             worldQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyWorld>());
             pendingQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyCharacterDefinition>(), ComponentType.ReadOnly<LocalTransform>(), ComponentType.Exclude<PyBody>());
             liveQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyCharacterCleanup>(), ComponentType.ReadOnly<PyBody>(), ComponentType.ReadOnly<PyCharacterControl>(), ComponentType.ReadWrite<PyCharacterInput>(), ComponentType.ReadWrite<PyCharacterState>());
-            removedQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyCharacterCleanup>(), ComponentType.Exclude<PyBody>());
+            removedQuery = PyBodies.RemovedQuery<PyCharacterCleanup, PyCharacterDefinition>(ref state);
             state.RequireForUpdate(worldQuery);
         }
 
@@ -151,16 +153,23 @@ namespace Py.Unity
             if (world == null) return;
             var entities = state.EntityManager;
             entities.CompleteDependencyBeforeRW<LocalTransform>();
+            var worldEntity = worldQuery.GetSingletonEntity();
+            if (host != null && !hostWorld.Equals(worldEntity)) ReleaseHost();
             if (host == null)
             {
                 host = (PyCharacterHost*)UnsafeUtility.Malloc(sizeof(PyCharacterHost), 64, Allocator.Persistent);
                 *host = PyCharacterHost.Create();
+                hostWorld = worldEntity;
             }
             if (!removedQuery.IsEmptyIgnoreFilter)
             {
                 var removed = removedQuery.ToEntityArray(Allocator.Temp);
                 for (int i = 0; i < removed.Length; i++)
-                    host->Remove(ref *world, entities.GetComponentData<PyCharacterCleanup>(removed[i]).Body);
+                {
+                    var e = removed[i];
+                    host->Remove(ref *world, entities.GetComponentData<PyCharacterCleanup>(e).Body);
+                    entities.RemoveComponent<PyBody>(e);
+                }
                 removed.Dispose();
                 entities.RemoveComponent<PyCharacterCleanup>(removedQuery);
             }
@@ -177,26 +186,49 @@ namespace Py.Unity
                 pending.Dispose();
             }
             if (host->Count == 0) return;
-            var live = liveQuery.ToEntityArray(Allocator.Temp);
+            PyBodies.CollectLiveChunks(liveQuery, ref liveChunks);
+            var entityType = state.GetEntityTypeHandle();
             host->BeginInputs();
-            for (int i = 0; i < live.Length; i++)
+            for (int chunkIndex = 0; chunkIndex < liveChunks.Length; chunkIndex++)
             {
-                var e = live[i];
-                host->SetInput(entities.GetComponentData<PyBody>(e).Id, entities.GetComponentData<PyCharacterInput>(e), entities.GetComponentData<PyCharacterControl>(e));
+                var live = liveChunks[chunkIndex].GetNativeArray(entityType);
+                for (int i = 0; i < live.Length; i++)
+                {
+                    var e = live[i];
+                    host->SetInput(entities.GetComponentData<PyBody>(e).Id, entities.GetComponentData<PyCharacterInput>(e), entities.GetComponentData<PyCharacterControl>(e));
+                }
             }
             host->Tick(ref *world, world->FixedDelta);
-            for (int i = 0; i < live.Length; i++)
+            for (int chunkIndex = 0; chunkIndex < liveChunks.Length; chunkIndex++)
             {
-                var e = live[i];
-                entities.SetComponentData(e, host->StateOf(entities.GetComponentData<PyBody>(e).Id));
-                var input = entities.GetComponentData<PyCharacterInput>(e);
-                input.Jump = false;
-                entities.SetComponentData(e, input);
+                var live = liveChunks[chunkIndex].GetNativeArray(entityType);
+                for (int i = 0; i < live.Length; i++)
+                {
+                    var e = live[i];
+                    entities.SetComponentData(e, host->StateOf(entities.GetComponentData<PyBody>(e).Id));
+                    var input = entities.GetComponentData<PyCharacterInput>(e);
+                    input.Jump = false;
+                    entities.SetComponentData(e, input);
+                }
             }
-            live.Dispose();
+        }
+
+        public void OnStartRunning(ref SystemState state)
+        {
+        }
+
+        public void OnStopRunning(ref SystemState state)
+        {
+            if (worldQuery.IsEmptyIgnoreFilter) ReleaseHost();
         }
 
         public void OnDestroy(ref SystemState state)
+        {
+            ReleaseHost();
+            if (liveChunks.IsCreated) liveChunks.Dispose();
+        }
+
+        void ReleaseHost()
         {
             if (host == null) return;
             host->Dispose();

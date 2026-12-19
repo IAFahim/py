@@ -1,4 +1,5 @@
 #if PY_ENTITIES
+using Unity.Burst.Intrinsics;
 using Unity.Collections;
 using Unity.Entities;
 using Unity.Transforms;
@@ -74,6 +75,31 @@ namespace Py.Unity
             }
         }
 
+        internal static EntityQuery RemovedQuery<TCleanup, TDefinition>(ref SystemState state)
+            where TCleanup : unmanaged, ICleanupComponentData
+            where TDefinition : unmanaged, IComponentData
+        {
+            var cleanup = new[] { ComponentType.ReadOnly<TCleanup>() };
+            return state.GetEntityQuery(
+                new EntityQueryDesc { All = cleanup, None = new[] { ComponentType.ReadOnly<PyBody>() }, Options = EntityQueryOptions.IncludeDisabledEntities },
+                new EntityQueryDesc { All = cleanup, None = new[] { ComponentType.ReadOnly<TDefinition>() }, Options = EntityQueryOptions.IncludeDisabledEntities });
+        }
+
+        internal static void CollectLiveChunks(EntityQuery query, ref NativeList<ArchetypeChunk> chunks)
+        {
+            if (!chunks.IsCreated) chunks = new NativeList<ArchetypeChunk>(8, Allocator.Persistent);
+            chunks.Clear();
+            query.CompleteDependency();
+            new CollectChunks { Chunks = chunks }.Run(query);
+        }
+
+        struct CollectChunks : IJobChunk
+        {
+            public NativeList<ArchetypeChunk> Chunks;
+
+            public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask) => Chunks.Add(chunk);
+        }
+
         public static Pose PoseOf(in LocalTransform transform) => new Pose(transform.Rotation.ToPy(), transform.Position.ToPy());
     }
 
@@ -89,7 +115,7 @@ namespace Py.Unity
         {
             worldQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyWorld>());
             pendingQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyBodyDefinition>(), ComponentType.Exclude<PyBody>());
-            removedQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyBodyCleanup>(), ComponentType.Exclude<PyBody>());
+            removedQuery = PyBodies.RemovedQuery<PyBodyCleanup, PyBodyDefinition>(ref state);
             state.RequireForUpdate(worldQuery);
         }
 
@@ -104,7 +130,12 @@ namespace Py.Unity
             {
                 var removed = removedQuery.ToEntityArray(Allocator.Temp);
                 for (int i = 0; i < removed.Length; i++)
-                    world->Remove(entities.GetComponentData<PyBodyCleanup>(removed[i]).Id);
+                {
+                    var e = removed[i];
+                    world->Remove(entities.GetComponentData<PyBodyCleanup>(e).Id);
+                    entities.RemoveComponent<PyBody>(e);
+                    entities.RemoveComponent<PyDriven>(e);
+                }
                 removed.Dispose();
                 entities.RemoveComponent<PyBodyCleanup>(removedQuery);
             }
