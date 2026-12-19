@@ -1,3 +1,4 @@
+using System;
 using System.Runtime.CompilerServices;
 
 namespace Py
@@ -38,15 +39,27 @@ namespace Py
             }
 
             ulong v = bits == 32 ? value : value & ((1u << bits) - 1u);
-            Scratch |= v << Bits;
-            Bits += bits;
-            while (Bits >= 8)
+            ulong s = Scratch | (v << Bits);
+            int b = Bits + bits;
+            if (BitConverter.IsLittleEndian && Position + 8 <= Capacity)
             {
-                Data[Position++] = (byte)Scratch;
-                Scratch >>= 8;
-                Bits -= 8;
+                *(ulong*)(Data + Position) = s;
+                int adv = b >> 3;
+                Position += adv;
+                Scratch = s >> (adv << 3);
+                Bits = b & 7;
+                return true;
             }
 
+            while (b >= 8)
+            {
+                Data[Position++] = (byte)s;
+                s >>= 8;
+                b -= 8;
+            }
+
+            Scratch = s;
+            Bits = b;
             return true;
         }
 
@@ -116,11 +129,7 @@ namespace Py
                 return false;
             }
 
-            while (Bits < bits && Position < Length)
-            {
-                Scratch |= (ulong)Data[Position++] << Bits;
-                Bits += 8;
-            }
+            if (Bits < bits) Fill();
 
             if (Bits < bits)
             {
@@ -132,6 +141,26 @@ namespace Py
             Scratch >>= bits;
             Bits -= bits;
             return true;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        void Fill()
+        {
+            int take = (64 - Bits) >> 3;
+            if (BitConverter.IsLittleEndian && Position + 8 <= Length)
+            {
+                ulong word = *(ulong*)(Data + Position) & (ulong.MaxValue >> (64 - (take << 3)));
+                Scratch |= word << Bits;
+                Position += take;
+                Bits += take << 3;
+                return;
+            }
+
+            while (Bits <= 56 && Position < Length)
+            {
+                Scratch |= (ulong)Data[Position++] << Bits;
+                Bits += 8;
+            }
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -148,11 +177,7 @@ namespace Py
             int zeros = 0;
             while (true)
             {
-                while (Bits <= 56 && Position < Length)
-                {
-                    Scratch |= (ulong)Data[Position++] << Bits;
-                    Bits += 8;
-                }
+                if (Bits <= 56) Fill();
 
                 if (Failed || Bits == 0)
                 {
