@@ -506,8 +506,10 @@ namespace Py
             for (; i < count; i++) One(px, py, pz, vx, vy, vz, gravity, linear, quadratic, nx, ny, nz, gx, gy, gz, dt, i);
         }
 
+        public static int StepRange(in ProjectileJob job, in World world, int start, int end, ProjectileHit* hits, out int killed) => StepRange(job, world, start, end, hits, out killed, true);
+
         [SkipLocalsInit]
-        public static int StepRange(in ProjectileJob job, in World world, int start, int end, ProjectileHit* hits, out int killed)
+        internal static int StepRange(in ProjectileJob job, in World world, int start, int end, ProjectileHit* hits, out int killed, bool batch)
         {
             float* nx = stackalloc float[Chunk];
             float* ny = stackalloc float[Chunk];
@@ -517,6 +519,9 @@ namespace Py
             var rayIn = stackalloc RayCastInput[Chunk];
             var rayOut = stackalloc RayCastHit[Chunk];
             var rayLane = stackalloc int[Chunk];
+            var balls = stackalloc Ball[Chunk];
+            int* ballLane = stackalloc int[Chunk];
+            bool prune = batch && world.StaticTreeCurrent;
             var laneHits = stackalloc ProjectileHit[Chunk * Passes];
             int* hitCount = stackalloc int[Chunk];
             byte* dead = stackalloc byte[Chunk];
@@ -544,12 +549,17 @@ namespace Py
                 }
                 for (int pass = 0; pass < Passes && active > 0; pass++)
                 {
-                    int rays = 0;
+                    int rays = 0, spheres = 0;
                     for (int a = 0; a < active; a++)
                     {
                         ref var ln = ref lanes[a];
                         var d = ln.End - ln.Start;
-                        if (job.Radius[ln.Slot] != 0f || (d.x == 0f && d.y == 0f && d.z == 0f)) continue;
+                        if (d.x == 0f && d.y == 0f && d.z == 0f) continue;
+                        if (job.Radius[ln.Slot] != 0f)
+                        {
+                            ballLane[spheres++] = a;
+                            continue;
+                        }
                         ref var ri = ref rayIn[rays];
                         ri.Origin = ln.Start;
                         ri.Direction = d;
@@ -559,7 +569,8 @@ namespace Py
                         rayLane[rays++] = a;
                     }
                     if (rays > 0) world.CastRays(rayIn, rayOut, 0, rays);
-                    int r = 0, moving = 0;
+                    if (spheres > 0) SphereCasts(job, world, lanes, ballLane, spheres, prune, balls);
+                    int r = 0, moving = 0, sp = 0;
                     for (int a = 0; a < active; a++)
                     {
                         ref var ln = ref lanes[a];
@@ -581,8 +592,21 @@ namespace Py
                             subKey = rh.SubKey;
                             material = rh.Material;
                         }
-                        else if (job.Radius[slot] != 0f && !(d.x == 0f && d.y == 0f && d.z == 0f))
-                            hit = SphereCast(world, ln.Start, job.Radius[slot], d, job.Filter[slot], job.Ignore[slot], out f, out point, out normal, out body, out subKey, out material);
+                        else if (sp < spheres && ballLane[sp] == a)
+                        {
+                            ref var bh = ref balls[sp++];
+                            if (bh.Body == Pending) hit = SphereCast(world, ln.Start, job.Radius[slot], d, job.Filter[slot], job.Ignore[slot], out f, out point, out normal, out body, out subKey, out material);
+                            else
+                            {
+                                hit = bh.Body >= 0;
+                                f = bh.Fraction;
+                                point = bh.Position;
+                                normal = bh.Normal;
+                                body = bh.Body;
+                                subKey = bh.SubKey;
+                                material = bh.Material;
+                            }
+                        }
                         else
                         {
                             hit = false;
@@ -674,6 +698,98 @@ namespace Py
             return written;
         }
 
+        const int Shared = 32;
+        const int Pending = int.MinValue;
+        const int MinGroup = 4;
+        const float Group = 4f;
+
+        struct Ball
+        {
+            public V3 Position;
+            public V3 Normal;
+            public float Fraction;
+            public int Body;
+            public int SubKey;
+            public ushort Material;
+        }
+
+        struct Collect : IBodyCollector
+        {
+            public int* Ids;
+            public int Count;
+
+            public bool Add(int body)
+            {
+                if (Count == Shared)
+                {
+                    Count = Shared + 1;
+                    return false;
+                }
+                Ids[Count++] = body;
+                return true;
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static float Pad(V3 a, V3 b, float r) => (M.CMax(M.Abs(a)) + M.CMax(M.Abs(b)) + r + 1f) * (1f / 4096f);
+
+        [SkipLocalsInit]
+        static void SphereCasts(in ProjectileJob job, in World world, Lane* lanes, int* which, int count, bool prune, Ball* results)
+        {
+            int* buffer = stackalloc int[2 * Shared];
+            int* shared = prune ? buffer : null;
+            for (int q = 0; q < count;)
+            {
+                int e = q + 1, n = -1, m = -1;
+                if (shared != null)
+                {
+                    var s0 = lanes[which[q]].Start;
+                    while (e < count && M.CMax(M.Abs(lanes[which[e]].Start - s0)) <= Group) e++;
+                    if (e - q >= MinGroup)
+                    {
+                        var lo = new V3(float.MaxValue);
+                        var hi = new V3(-float.MaxValue);
+                        for (int k = q; k < e; k++)
+                        {
+                            ref var ln = ref lanes[which[k]];
+                            float r = job.Radius[ln.Slot];
+                            var pad = new V3(Pad(ln.Start, ln.End, r) + r);
+                            lo = M.Min(lo, M.Min(ln.Start, ln.End) - pad);
+                            hi = M.Max(hi, M.Max(ln.Start, ln.End) + pad);
+                        }
+                        if (M.CMax(hi - lo) <= 4f * Group)
+                        {
+                            var box = new Aabb(lo, hi);
+                            var c = new Collect { Ids = shared };
+                            world.StaticTree.OverlapPruned(box, ref c);
+                            if (c.Count <= Shared)
+                            {
+                                n = c.Count;
+                                if (world.DynamicTreeCurrent)
+                                {
+                                    var d = new Collect { Ids = shared + Shared };
+                                    world.DynamicTree.Overlap(box, ref d);
+                                    if (d.Count <= Shared) m = d.Count;
+                                }
+                            }
+                        }
+                    }
+                }
+                for (; q < e; q++)
+                {
+                    ref var o = ref results[q];
+                    if (n < 0)
+                    {
+                        o.Body = Pending;
+                        continue;
+                    }
+                    ref var ln = ref lanes[which[q]];
+                    int slot = ln.Slot;
+                    Cast(world, ln.Start, job.Radius[slot], ln.End - ln.Start, job.Filter[slot], job.Ignore[slot], shared, n, m, out o.Fraction, out o.Position, out o.Normal, out o.Body, out o.SubKey, out o.Material);
+                }
+            }
+        }
+
         [SkipLocalsInit]
         public static bool SphereCast(in World world, V3 center, float radius, V3 translation, in Filter filter, int ignoreBody, out float fraction, out V3 position, out V3 normal, out int body, out int subKey, out ushort material)
         {
@@ -713,6 +829,69 @@ namespace Py
         }
 
         [SkipLocalsInit]
+        static bool Cast(in World world, V3 center, float radius, V3 translation, in Filter filter, int ignoreBody, int* shared, int sharedCount, int movingCount, out float fraction, out V3 position, out V3 normal, out int body, out int subKey, out ushort material)
+        {
+            fixed (ShapeStore* store = &world.Shapes)
+            {
+                var v = default(SphereVisitor);
+                v.Bodies = world.Bodies.Ptr;
+                v.Bounds = world.Bounds.Ptr;
+                v.Materials = world.Materials.Ptr;
+                v.Store = store;
+                v.Sphere.Type = ShapeType.Sphere;
+                v.Sphere.Radius = radius;
+                v.Sphere.Orientation = Q.Identity;
+                v.Sphere.LocalBounds = new Aabb(-new V3(radius), new V3(radius));
+                v.Start = new Pose(Q.Identity, center);
+                v.Translation = translation;
+                v.Filter = filter;
+                v.Ignore = ignoreBody;
+                v.Best = 1f;
+                v.Body = -1;
+                var bb = Aabb.Transform(v.Start, v.Sphere.LocalBounds);
+                var origin = bb.Center;
+                v.Inflate = bb.Extents * 0.5f;
+                v.InvDelta = new V3(1f / translation.x, 1f / translation.y, 1f / translation.z);
+                v.Above = Aabb.RayAbove(origin, v.InvDelta);
+                v.Below = Aabb.RayBelow(origin, v.InvDelta);
+                if (Many(shared, sharedCount, origin, translation, ref v)) world.StaticTree.SweepPruned(origin, translation, v.Inflate, 1f, ref v);
+                if (movingCount < 0 || Many(shared + Shared, movingCount, origin, translation, ref v)) world.DynamicTree.Sweep(origin, translation, v.Inflate, v.Best, ref v);
+                fraction = v.Best;
+                position = v.Position;
+                normal = v.Normal;
+                body = v.Body;
+                subKey = v.SubKey;
+                material = v.Material;
+                return v.Body >= 0;
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static bool Many(int* shared, int count, V3 origin, V3 translation, ref SphereVisitor v)
+        {
+            var end = origin + translation;
+            var pad = new V3(Pad(origin, end, M.CMax(v.Inflate))) + v.Inflate;
+            var lo = M.Min(origin, end) - pad;
+            var hi = M.Max(origin, end) + pad;
+            int only = -1, live = 0;
+            var bounds = v.Bounds;
+            for (int k = 0; k < count; k++)
+            {
+                int id = shared[k];
+                ref var b = ref bounds[id];
+                if (b.min.x > hi.x || b.max.x < lo.x || b.min.y > hi.y || b.max.y < lo.y || b.min.z > hi.z || b.max.z < lo.z || !v.Passes(id)) continue;
+                if (++live > 1) return true;
+                only = id;
+            }
+            if (live == 1)
+            {
+                float max = v.Best;
+                v.Visit(only, ref max);
+            }
+            return false;
+        }
+
+        [SkipLocalsInit]
         struct SphereVisitor : ISweepVisitor
         {
             public Body* Bodies;
@@ -735,6 +914,17 @@ namespace Py
             public int SubKey;
             public ushort Material;
 
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public bool Passes(int body)
+            {
+                ref var b = ref Bodies[body];
+                if (body == Ignore || !b.IsAlive || (b.Mode & Modes.NoQuery) != 0 || !Py.Filter.IsEnabled(Filter, b.Filter)) return false;
+                var resp = Materials[b.Material].Response;
+                if (resp != CollisionResponse.Collide && resp != CollisionResponse.CollideRaiseEvents) return false;
+                var bb = Bounds[body];
+                return new Aabb(bb.min - Inflate, bb.max + Inflate).RayHit(Above, Below, InvDelta, Best, out _);
+            }
+
             public bool Visit(int body, ref float maxFraction)
             {
                 ref var b = ref Bodies[body];
@@ -744,7 +934,7 @@ namespace Py
                 float max = Best;
                 var bb = Bounds[body];
                 if (!new Aabb(bb.min - Inflate, bb.max + Inflate).RayHit(Above, Below, InvDelta, max, out _)) return true;
-                if (!Cast(*Store, Sphere, Start, Translation, b.Shape, b.Pose, max, out float f, out var p, out var n, out int sk)) return true;
+                if (!Narrowphase(*Store, Sphere, Start, Translation, b.Shape, b.Pose, max, out float f, out var p, out var n, out int sk)) return true;
                 if (f > Best || (f == Best && Body >= 0 && body >= Body)) return true;
                 Best = f;
                 Position = p;
@@ -757,7 +947,7 @@ namespace Py
             }
         }
 
-        static bool Cast(in ShapeStore store, in Shape cs, in Pose start, in V3 translation, int targetShape, in Pose targetPose, float maxFraction, out float fraction, out V3 position, out V3 normal, out int subKey)
+        static bool Narrowphase(in ShapeStore store, in Shape cs, in Pose start, in V3 translation, int targetShape, in Pose targetPose, float maxFraction, out float fraction, out V3 position, out V3 normal, out int subKey)
         {
             ref var ts = ref store.Shapes.Ptr[targetShape];
             subKey = 0;
