@@ -8,6 +8,7 @@
     <Project Path="tests/Py.Tests/Py.Tests.csproj" />
     <Project Path="tests/Py.Character.Tests/Py.Character.Tests.csproj" />
     <Project Path="tests/Py.Vehicles.Tests/Py.Vehicles.Tests.csproj" />
+    <Project Path="tests/Py.Examples/Py.Examples.csproj" />
     <Project Path="tests/Py.Unity.Tests/Py.Unity.Tests.csproj" />
   </Folder>
   <Folder Name="/tests/unity-check/">
