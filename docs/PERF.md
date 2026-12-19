@@ -930,3 +930,31 @@ All six goldens are byte-identical at `-w 1` and `-w 4`; `solver 1000 10000 5000
 
 Prepare is about 10 to 15% faster at 50k and 200k (typical 23 to 19.5 ms at 50k), as expected from writing about 10% fewer bytes. Solve and whole frames are inside this VM's noise: in the common case solve never touched the two arrays, so it streams the same bytes minus four lines per block the prefetcher may have pulled in. The cold split leaves 200k solve well above 10k per manifold, so the next step is still the Morton order plus cache-blocked wavefront from #52.
 
+
+# Clip planes up front and the contact block at its real size (`core/perf-narrow`)
+
+## What changed
+
+- `Contacts.Clip` computed each reference edge's side plane (a cross product, a square root and a divide) inside the loop that clips the incident polygon, so every square root and divide waited on the previous edge's data-dependent clipping branches. The planes are now computed for all edges first (into `stackalloc` scratch, with a per-edge skip flag for degenerate edges), then the clipping loop reads them. Same expressions in the same order, so the bits are main's; only the planes of edges after the polygon is already empty are now computed and ignored. `[SkipLocalsInit]` on `Clip` and `BoxPair` (every scratch slot is written before it is read).
+- `ContactBlock` kept `Size = 2624` after `core/contact-cold` moved the 256 bytes of impulse tallies out, so every block still carried 256 bytes of padding. It is now `Size = 2368` (37 cache lines, still a multiple of 64): about 4.4 MB less to write in `Prepare` and stream in the solver at 50,000 boxes.
+- `BoxPairCorpusTests` pins the raw bits of 200,000 random box pairs (sizes, bevels, axis-aligned, nearly parallel and random rotations, touching, overlapping and separated) through `Contacts.BoxPair`, taken from main before the change.
+
+## Results
+
+Every golden byte-identical at `-w 1` and `-w 4`; `solver 1000 10000 nosleep` gives 63865E0DA8E586B4 and 65CA2907805109A8, `solver 10000 w=4` 74228CCD738E91B2 (main's); 0 B allocated.
+
+`Py.Bench stages 50000 nosleep <stage>`, one worker pinned with `taskset -c 2`, main and branch as alternating processes, each number a median of 21:
+
+| stage | main ms | branch ms |
+|---|---|---|
+| narrow | 65.49, 65.65, 65.56 | 62.32, 61.62, 62.40 |
+| prepare | 18.06, 18.34, 19.09, 19.04 | 14.00, 17.07, 16.34, 16.51 |
+| solve | 17.73, 17.38, 10.88, 17.94 | 11.55, 17.91, 10.66, 17.61 |
+
+Narrowphase is about 5 % faster and prepare about 10 % faster; solve stays inside this VM's bimodal noise (the same binary lands near 11 or near 17 ms from process to process). Whole 50k frames moved by 20 % between runs of the same binary in this window, so no frame-level number is claimed.
+
+## Tried and dropped
+
+- `BoxPair` with the 15 axis tests written out as straight-line code (nine `r` locals, an inlined edge helper, no `stackalloc`): bit-identical, but narrowphase 67.9 to 68.4 ms against 64.9 to 65.9 on main. With the edge helper not inlined: 87.6 to 88.6 ms.
+- `BoxPair` with the nine edge-axis norms computed before the edge loop (the trick that helped `Clip`): 63.8 to 64.6 ms, slower than `Clip` alone (61.6 to 62.4).
+- `perf annotate` of `BoxPair` shows its cost spread over about a thousand instructions with no instruction above 4 %; the next real cut in narrowphase is not computing the manifold at all (persistent contacts, opt-in today, see #52).
