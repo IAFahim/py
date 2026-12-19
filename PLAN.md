@@ -204,3 +204,37 @@ Landed on `core/unity` (details and the step-by-step Unity check in `docs/UNITY.
 - [ ] Character controller on the Unity Physics backend: the queries it makes are all on `IQueries` now; `CharacterQueries` still reads `World*` directly and needs to take `Q : struct, IQueries` and read body facts (dynamic or not, bounds) through it (character thread).
 - [x] Run `PhysicsLayoutMatchesUnityPhysics` and `UnityPhysicsQuerySurfaceMatchesPy` in the editor (docs/UNITY.md): both pass against Unity Physics 7.0.0.
 - [ ] Profile in the player (IL2CPP and CoreCLR, x86 and ARM) and compare with the .NET numbers. The goldens already match in all three players (CoreCLR x64, IL2CPP x64, IL2CPP ARM64).
+
+## 9. Multiplayer games (feature thread)
+
+What a shipping multiplayer game needs from physics, compared with Unity Physics, the two Unity samples (CharacterControllerSamples' Platformer and the ECS Network Racing sample), Jolt, PhysX and Box2D v3. Branches `core/feat-*`, `character/feat-*`, `vehicle/feat-*`. Every item keeps the gates in section 0: deterministic, 0 B warm, a benchmark per public method, goldens unchanged unless the item says why.
+
+Netcode:
+
+1. [ ] **Snapshot deltas.** Encode a snapshot against an acknowledged baseline (XOR, then zero-run and literal blocks) and decode it back bit for bit, as pure kernels with a SIMD zero scan, so a server can send state at a fraction of the snapshot size.
+
+2. [ ] **Lag compensation.** A ring of per-tick poses for chosen bodies (players' hitboxes) and ray and shape queries against the world as it was at a past tick, without restoring a whole snapshot.
+
+3. [ ] **Render interpolation and error smoothing.** Pose interpolation between two ticks for rendering, and a decaying visual offset after a rollback correction so remote bodies do not pop.
+
+Physics:
+
+4. [ ] **Ragdoll joints.** Cone and twist limits on ball joints (in the fields ball joints leave unused, so `Joint` keeps its size and every golden), and a ragdoll builder that makes the bodies and joints of a humanoid from a bone list.
+
+5. [ ] **Volumes.** Buoyancy and water drag, wind, directional and point (planet) gravity zones and explosions with falloff, as kernels over the force columns.
+
+6. [ ] **Time of impact.** Opt-in bullet bodies swept against the world each step, so a thin, fast, spinning body cannot miss a thin wall.
+
+7. [ ] **Projectiles.** Many ballistic projectiles (gravity, drag) swept per tick in one batched query, with hit results for game code.
+
+8. [ ] **Mesh against mesh** and heightfield against mesh contacts (gap in item 2.4).
+
+9. [ ] **Destruction.** Pre-fractured compounds that split into dynamic pieces past an impulse threshold, deterministic and rewindable.
+
+10. [ ] **Ropes and cloth.** Position-based particle chains and grids pinned to bodies, stepped by tick and captured in snapshots.
+
+Characters and vehicles (after the two Unity samples):
+
+11. [ ] **Platformer movement.** Swimming in water volumes, climbing, ledge grab, wall run, dash, jump pads, rope swing and gravity zones (planets), as character modes with tests (section 5 lists the first ones).
+
+12. [ ] **Racing sample parity.** Check the ECS Network Racing sample's car feel and netcode loop (prediction, rollback, interpolated remote cars) against `Py.Vehicles` with a test scene.
