@@ -63,6 +63,9 @@ namespace Py
         int dynamicVersion;
         int broadphaseStamp;
         int builtDynamicVersion;
+        int bulletCount;
+        Buf<BulletPath> bulletPaths;
+        Buf<BulletHit> bulletHits;
 
         public static World Create(int capacity = 1024)
         {
@@ -202,6 +205,7 @@ namespace Py
             WakeAround(id);
             if (b.IsDynamic) dynamicVersion++;
             else staticStamp ^= StaticKey(id, b);
+            if ((b.Flags & BodyFlags.Bullet) != 0) bulletCount--;
             b = default;
             Motions.Ptr[id] = default;
             if (Spans.Length > 0) spansClean = 0;
@@ -402,6 +406,8 @@ namespace Py
             TorqueX.Dispose();
             TorqueY.Dispose();
             TorqueZ.Dispose();
+            bulletPaths.Dispose();
+            bulletHits.Dispose();
             DisposeDynamics();
         }
     }

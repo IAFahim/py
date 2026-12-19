@@ -197,6 +197,7 @@ namespace Py
             BreakJoints();
             Lap(13);
             WriteBack();
+            if (bulletCount > 0) SweepBullets();
             Lap(14);
             BuildEvents();
             Lap(15);

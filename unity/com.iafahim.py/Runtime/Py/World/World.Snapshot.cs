@@ -400,6 +400,7 @@ namespace Py
             FinishBroadphase();
             dyn.Fresh = true;
             dyn.FreshTick = Tick;
+            RecountBullets();
         }
 
         void RestoreStatic()
