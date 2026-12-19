@@ -338,7 +338,7 @@ Stability, with `persist` (tests in `PersistentContactTests`): a 10-box tower st
 
 ## What changed
 
-- `Solver.PersistentContacts` (default off) with `PersistentDistance` (0.005 m), `PersistentAngle` (0.005 rad) and `PersistentFrames` (32). Off, the step runs the old `StepKernels.Narrow` and the caches stay empty.
+- `Solver.PersistentContacts` (default off when it landed; on by default since `core/persistent-default`, opt out with `Solver.DisablePersistentContacts`) with `PersistentDistance` (0.005 m, now 0.001 m), `PersistentAngle` (0.005 rad, now 0.001 rad) and `PersistentFrames` (32). Off, the step runs the old `StepKernels.Narrow` and the caches stay empty.
 - On, `StepKernels.NarrowCached` walks the sorted pair keys with a cursor into last step's sorted `ContactCache` and `GapCache` (each worker finds its start with a binary search on its first key, so 1 and 4 workers read the same entries). An entry is reused when both shape ids are unchanged, its age is under `PersistentFrames`, A's pose in B's frame moved at most the distance and turned at most the angle since the entry was made. A reused manifold keeps its normal, features and points in B's frame and recomputes only the depths: the point on A is carried with the relative rotation and translation since the full collide and projected on the stored normal. Otherwise the pair is fully collided (`Contacts.Persist`) and a new entry is stored with age 0. Each worker appends to its own cache buffers in key order, and they are concatenated like the manifolds, so the cache is sorted for the next step.
 - A separated box pair keeps a gap entry: the SAT separation over the 15 box axes at the last full collide (a lower bound on the distance) and the reach of A. The pair is skipped while `gap - (|dp| + 2 |dq.xyz| reach)` stays above the current contact margin, which bounds how far any point of A can have come closer, so no contact inside the margin is ever hidden (`AKeptGapNeverHidesAContactWithinTheMargin` checks it against GJK and `ConvexPair` over random poses).
 - Snapshots. The header keeps 128 bytes: the `SolverSettings` copy is replaced by its nine float fields and two ints (`Persistent`, `Reserved`), so it has no padding. When the option is or was in use, a 64-byte `PersistentState` segment (distance, angle, frames, enabled, cache counts) follows the header and the `ContactCache` and `GapCache` segments follow the free list; all three have length 0 otherwise, so an off world has main's exact layout, size and digest. `Restore` reads the settings and caches back, so a rewind replays bit for bit (`RewindReplaysBitForBitInTheSameAndAnotherWorld`, 1 and 4 workers, digest every tick).
@@ -578,7 +578,7 @@ The characters alone miss 16.6 ms by about 1 ms with all 12 threads. The whole f
 
 # Character rest (`character/rest`)
 
-Opt-in: `CharacterSystem.Rest.Enabled` is off by default, like `Solver.PersistentContacts`. Default behaviour, the `phases` digests and every existing golden are unchanged. The new `town-rest` golden is the `town` scenario with rest on; it matches at 1 and 4 workers and leaves `town` at tick 4.
+Opt-in: `CharacterSystem.Rest.Enabled` is off by default, as `Solver.PersistentContacts` was at the time. Default behaviour, the `phases` digests and every existing golden are unchanged. The new `town-rest` golden is the `town` scenario with rest on; it matches at 1 and 4 workers and leaves `town` at tick 4.
 
 ## What resting skips
 
