@@ -68,6 +68,50 @@ With the default solver (1 x 4 substeps) a car at rest ends each frame at 1.5 ti
 
 `VehicleBatch.Step` takes `VehicleBody` arrays and any `IWheelGround`, for tests and hosts with their own physics. `VehicleBatch.ApplyReactions` sends the same reactions to an `IImpulseSink`.
 
+## Multiplayer: prediction, rollback and the racing sample
+
+`src/Py.Vehicles/Net` is an engine-free netcode loop in the style of the ECS Network Racing sample (Netcode for Entities): a server-authoritative world, client prediction of the local car with rollback and resimulation on every snapshot, remote cars interpolated about 100 ms behind, error smoothing on the local car, and lag-compensated shots. It is plain data and kernels like the rest of py; the transport is the game's (a lossy `NetLink` simulator is included for tests). `src/Py/Net` holds the two generic parts.
+
+| Type | Role |
+|---|---|
+| `NetLink` (`Py`) | simulated one-way link: latency and jitter in ticks, loss, seeded xorshift, reordering; flat packet slots, `Send(tick, data, length)`, `Receive(tick, dst, capacity)` |
+| `TickRing` (`Py`) | ring of byte blobs keyed by tick (64-byte aligned slots): `Begin`/`Commit`, `Put`, `Get`, `Has`, `Forget`, `Newest` |
+| `VehicleSim` | a `World` plus the vehicle columns (`Buf`s) and `Step()` (broadphase, `VehicleWorld.Step`, `StoreMotions`, `Wake`, `ApplyReactions`, `World.Step(Workers)`); `Capture`/`Restore` one blob = header + world snapshot + `VehicleState` + `WheelState` + the inputs used last tick; `CarDigest`, `Digest` |
+| `VehicleNetServer` | steps the sim with each client's input for the tick (a late input is replaced by the newest one it has, else the last one used), keeps `History` snapshots in a `TickRing`, encodes each client's snapshot with `SnapshotDelta` against the newest tick that client acknowledged (empty baseline when none is left), records a `PoseHistory` of every car and answers `ShotCommand`s at the shooter's tick and fraction |
+| `VehicleNetClient` | stores its inputs per tick, decodes snapshots against its own ring, and on the next `Step(input, serverTick)` restores the newest snapshot and resimulates up to the tick it had predicted (`serverTick + Lead`), then corrects the rendered pose with `PoseInterp.Correct` and decays it with `SmoothingRate` per tick; remote cars render from the poses of received snapshots at `RenderTick + RenderFraction`, a clock kept `InterpolationDelay` ticks behind the newest snapshot |
+
+Packets are raw structs (`InputPacketHeader` + the last `Redundancy` inputs, ack and optional shot; `SnapshotPacketHeader` + delta). One server tick, as the tests and benchmarks run it:
+
+```
+server.Receive(client, packet, length);      // per input packet that arrived
+server.Step();
+n = server.WriteSnapshot(client, dst, cap);  // per client, every SendInterval ticks
+client.Receive(packet, length);              // per snapshot that arrived
+client.Step(localInput, serverTickEstimate); // rollback + resimulate + predict
+n = client.WriteInput(dst, cap);             // or WriteInput(dst, cap, shot, true)
+```
+
+Proof (`tests/Py.Vehicles.Tests/NetLoopTests.cs`): with 6 ticks of latency and no loss, every tick each client predicted equals the server's car bit for bit (`CarDigest`, 1,220 ticks over 4 clients); with 6 ticks of latency, 0 to 3 of jitter, 10 % loss both ways and inputs that change in steps, 95 % of corrections land exactly on the server's pose (the worst is 142 mm off, after the server replaced late inputs), the rendered pose's per-tick jerk stays under 13.4 mm against 97 mm unsmoothed, and the error and offset are exactly zero once the link is clean; resimulation (13.7 ticks per snapshot on average) gives the same server and client digests on 1 and 4 workers; a shot aimed at the interpolated pose a client saw hits that car through `PoseHistory` while the same ray against the present world misses (the car moved 5.9 m); warm server and client ticks allocate 0 B.
+
+### The racing sample's car
+
+`VehiclePresets.RacingCar`, `WriteRacingTable`, `WriteRacingWheels` and `RacingCarBody` translate the sample's `CarBase` prefab (Unity Vehicles authoring on a 1,200 kg body):
+
+| Sample (Unity Vehicles) | py |
+|---|---|
+| mass 1200, centre of mass (0, -0.5, 0), angular damping 0.05, box collider 3 x 1.3 x 8 at (0, 0.4, 0.2) | `RacingMass`, `RacingCenterOfMass`, `RacingAngularDamping`, `RacingSize`, `RacingShapeCenter` |
+| engine max 10,000 rpm, idle 700, 300 N·m, curve (0, 0.5) to (1, 1) with flat tangents, 12 samples, inertia 0.5, average of driven wheels | `EngineMaxAngularVelocity` 1047.2, `EngineIdleAngularVelocity` 73.3 (rpm x 0.10472), `EngineMaxTorque` 300, 12 smoothstep samples, `EngineInertia` 0.5, `EngineSpeedSource.Average` |
+| gears 8, 5.5, 4, 3, 2.2, 1.7, reverse -7, final 3, automatic, shift 6000 / 2000 rpm | table entries 12 to 18, `FinalDriveRatio` 3, `ShiftUpAngularVelocity` 628.3, `ShiftDownAngularVelocity` 209.4 |
+| steer speed 5, sensitivity 1 / 0.2 at 100 m/s, 25° front, Ackermann 0.7 | `SteerSpeed` 5, `SteerSensitivity*`, `MaxSteerAngle` 0.436 rad, `Ackermann` 0.7 |
+| brake 40,000 N·m, front 1 / rear 0.5, handbrake rear 1, motor front 1 / rear 0.8 | `MaxBrakeTorque`, `BrakeShare`, `HandbrakeShare`, `MotorShare` |
+| wheels r 0.5, width 0.3, 30 kg, travel 0.1, damping 6000, anti-roll 10,000, friction (0.2, 2.4) to (0.6, 1.8), circle 0.6, at (-1.26 / 1.35, -0.27, 2.88 / -1.84) | same values in `WheelSpec` |
+| spring 30 N/mm | 60 N/mm (deviation, below) |
+| no aero drag or downforce, engine braking declared but unused | `DragCoefficient` 0, `DownforceCoefficient` 0 (py has no engine braking either) |
+
+Deviation: with the centre of mass 1.36 m ahead of the rear axle the rear wheels carry 61 % of the weight, 3,590 N each, more than a 30 N/mm spring gives over 0.1 m of travel (3,000 N), so the rear suspension bottoms out; in the sample the car then rests on Unity Vehicles' wheel-protector colliders, which py does not have, and in py the chassis box drags. The preset uses 60 N/mm (sag 40 to 60 % of travel, damping ratio about 0.64).
+
+What py does with it (`RacingParityTests`, flat ground and a bumpy heightfield): rests at 0.83 m with every wheel inside its travel, 0 to 100 km/h in 5.25 s, rev-limited top speed of 369.6 km/h in 6th gear at 10,000 rpm (the sample has no drag, so its top speed is the rev limit: 1047.2 / (1.7 x 3) x 0.5 m/s; set `DragCoefficient` for a real one), 100 to 0 km/h in 1.58 s over 21.7 m, 337° of full-lock turn in 5 s at 44 to 60 km/h staying upright (lowest up·Y 0.9998), crosses a heightfield with bumps of up to ±0.15 m upright, and replays bit for bit through capture and restore. The sample documents no performance numbers to compare with; these are the arcade figures its tuning implies (grip 2.4 g peak, 7,200 N·m at the wheels in first gear).
+
 ## Tests and benchmark
 
 - `tests/Py.Vehicles.Tests`: `ReferenceTests` (the 26 behaviours of the reference), `DrivingTests`, `DeterminismTests` (rewind, order, parallel, zero warm allocation, random inputs), `WorldTests` (including `StoreMotions` over two ranges plus `Wake` against `Store`, bit for bit, with resting, waking and disabled cars), `SpinTests` (closed-form slices against the loop), `SleepTests` (a car falls asleep and skips its step, drives off on throttle, reverses on the brake, turns its wheels asleep, follows a pushed platform, wakes under a dropped box, parallel and rewind replays), `WorldStepTests` (a car on static ground, driving, pushing a free crate and parked on a free platform under `World.Step`), `BatchedRayTests` (`VehicleWorld.Step` against stepping each car with one ray at a time, on a bumpy mesh with cars on cars and mixed ray and sphere wheels, bit for bit), `AllocationTests` (every public method with zero warm allocation), `LaneTests` (the lane solver against the scalar one for 1 to 8 wheels and 1 to 12 sub-steps, `Lanes.Atan2` against `M.Atan2`, the angle wrap against `%`, all bit for bit) and `HookTests` (landing and lifting events, surface ids, the grip table, disabled vehicles).

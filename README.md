@@ -12,6 +12,18 @@ What it holds:
 
 All warm paths are unmanaged structs and flat buffers with zero managed allocation.
 
+## Hosting on .NET (game servers, tools)
+
+Add this to the project that runs py (the app, not the library):
+
+```xml
+<ItemGroup>
+  <RuntimeHostConfigurationOption Include="System.Runtime.TieredCompilation.CallCountingDelayMs" Value="0" />
+</ItemGroup>
+```
+
+By default .NET waits for 100 ms without any new method being compiled before it recompiles hot methods with full optimisation, and a busy app keeps compiling new methods, so py's step can run on first-pass code for seconds. Measured on a 4-core Xeon: 1,000 boxes 14.3 to 2.2 ms per step, 2,000 characters 17.4 to 2.1 ms per frame and 1,000 vehicles 7.5 to 0.9 ms per frame over the first seconds of a run; once everything is optimised the two settings run at the same speed and give the same bits. `DOTNET_TC_CallCountingDelayMs=0` in the environment does the same. NativeAOT (`-p:PyAot=true` in `tools/Py.Golden`) needs no JIT at all. Unity (IL2CPP, Burst) is not affected. py's own benchmarks, tools and tests set it in `Directory.Build.targets`.
+
 ## Build and test
 
 ```sh

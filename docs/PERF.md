@@ -958,3 +958,40 @@ Narrowphase is about 5 % faster and prepare about 10 % faster; solve stays insid
 - `BoxPair` with the 15 axis tests written out as straight-line code (nine `r` locals, an inlined edge helper, no `stackalloc`): bit-identical, but narrowphase 67.9 to 68.4 ms against 64.9 to 65.9 on main. With the edge helper not inlined: 87.6 to 88.6 ms.
 - `BoxPair` with the nine edge-axis norms computed before the edge loop (the trick that helped `Clip`): 63.8 to 64.6 ms, slower than `Clip` alone (61.6 to 62.4).
 - `perf annotate` of `BoxPair` shows its cost spread over about a thousand instructions with no instruction above 4 %; the next real cut in narrowphase is not computing the manifold at all (persistent contacts, opt-in today, see #52).
+
+# Optimised code from the first second (`core/perf-warm`)
+
+## What was wrong
+
+The .NET JIT compiles a method quickly first (tier 0, no inlining) and recompiles it with full optimisation after 30 calls, but only once no new method has been compiled for 100 ms (`TC_CallCountingDelayMs`). Every newly compiled method restarts that wait, and with dynamic PGO a hot method goes through tier 0, an instrumented tier and then tier 1. In py's benchmarks the step therefore ran on tier-0 code for about 2.5 s; in a game server, which keeps compiling new code as players join and new paths run, it can stay there longer. `DOTNET_JitDisasmSummary=1` on `solver 256 256` shows `ContactSolver.SolveWide`, `StepShared.Colors` and `World.Advance` reaching tier 1 only after roughly 600 ticks, and a profile of the slow ticks is full of `V3.op_Addition`, `V3..ctor` and `Y3.op_Multiply` compiled as separate tier-0 calls.
+
+## What changed
+
+- `Directory.Build.targets` sets `System.Runtime.TieredCompilation.CallCountingDelayMs = 0` (a `RuntimeHostConfigurationOption`, written to `runtimeconfig.json`) for py's executables (`Py.Bench`, `Py.Character.Bench`, `Py.Vehicles.Bench`, `Py.Golden`, `Py.Audit`) and test projects. `Py.Micro` is left alone because BenchmarkDotNet runs its own warm-up.
+- README has a "Hosting on .NET" section with the same item for apps that run py. A library cannot set this for its host.
+- No library code changes, so no result or golden changes.
+
+## Results
+
+One worker pinned with `taskset -c 1`, settled ms per step (mean of the last 60 of 300 ticks) for each scene in the order run, digests unchanged in every row:
+
+| run | default | delay 0 | tiering off |
+|---|---|---|---|
+| `solver 256 256 256`, scene 1 / 2 / 3 | 4.05 / 4.02 / 1.19 | 0.52 / 0.53 / 0.52 | 0.55 / 0.55 / 0.54 |
+| `solver 1000 10000 1000`, scene 1 / 2 / 3 | 3.02 (median tick 14.34) / 26.84 / 2.17 | 2.15 / 26.87 / 2.14 | 2.36 / 29.48 / 2.36 |
+
+`Py.Character.Bench 2000 60`: 18.75 and 17.40 ms per frame by default, 2.61 and 2.08 ms with the delay at 0. `Py.Vehicles.Bench` (2 sub-steps, one core): 1,000 vehicles 7.50 ms per frame by default, 0.88 ms with the delay at 0; at 10,000 and above, where the run is long enough to tier up, both are the same within noise. Turning tiering off (`TieredCompilation=0`) also removes the slow start but runs about 8 to 10 % slower once warm (no dynamic PGO), so the delay is the better knob.
+
+The first tick costs a little more JIT (worst tick 67.6 ms against 54.3 ms in `solver 256`), and the test suites take the same time.
+
+## Tried and dropped
+
+- `[MethodImpl(AggressiveOptimization)]` on the 221 py methods that have loops or more than 40 lines (through a `(MethodImplOptions)512` constant, since netstandard2.1 lacks the name): the first scene was fast (0.65 ms at 256 boxes), but small methods without the attribute stayed on tier 0 behind it and the warm step was about 20 % slower than with the delay at 0. Changing the host setting is simpler and loses nothing.
+
+# Tried on 19 Dec and dropped (no change merged)
+
+Each was bit-identical where it touched library code (digests checked); none was faster on the 4 vCPU Xeon VM.
+
+- **Colouring from a one-byte "moves" array** instead of reading `BodyState.InvMass` (64-byte rows, 3.2 MB at 50,000 bodies) for both bodies of every manifold: the colour phase at 50,000 boxes on 4 workers stayed at 1.9 to 3.0 ms against 2.5 to 3.0 on main. Its cost is the stream over the manifolds and the second slot pass, not the mass lookups.
+- **Prepare in block order.** Prepare walks pairs in key order and writes each manifold into a lane of a block chosen by colour, so the writes are scattered across the 40 MB of blocks. A pair pass that records each manifold's pair and warm-contact range, then a pass over slots in block order (every block filled lane after lane), gave the same bits but took 31 to 57 ms against 16 to 19 ms: reading manifolds, pair infos, bodies and materials in random order costs far more than the scattered writes.
+- **Body order for the solver (#52 item 2, first check).** Creating the 50,000-box pile column by column (each stack's boxes next to each other) instead of layer by layer moved `stages 50000 nosleep solve` by less than the run-to-run noise (10.3 to 15.6 ms against 12.0 to 14.9). A Morton-ordered solver index is not worth building on this evidence at 50,000 bodies.
