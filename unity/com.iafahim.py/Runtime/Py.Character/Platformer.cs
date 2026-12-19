@@ -72,7 +72,7 @@ namespace Py.Character
         {
             ref var b = ref *s.State;
             if (M.LengthSq(st.Up) <= 0f) st.Up = b.Pose.rot * V3.Up;
-            var g = GravityAt(env, b.Pose.pos + st.Up * p.CenterHeight, s.SelfBody.Filter, baseGravity);
+            var g = GravityAt(env, b.Pose.pos + st.Up * p.CenterHeight, s.SelfFilter, baseGravity);
             st.Gravity = g;
             float gl = M.LengthSq(g);
             if (gl > 1e-12f) st.Up = g * (-1f / M.Length(g));
@@ -118,7 +118,7 @@ namespace Py.Character
 
             var can = p.Abilities;
             float depth = 0f;
-            bool water = (can & PlatformerAbilities.Swim) != 0 && WaterDepth(env, b.Pose.pos + up * p.CenterHeight, s.SelfBody.Filter, out depth) && (st.Flags & PlatformerFlags.Launched) == 0;
+            bool water = (can & PlatformerAbilities.Swim) != 0 && WaterDepth(env, b.Pose.pos + up * p.CenterHeight, s.SelfFilter, out depth) && (st.Flags & PlatformerFlags.Launched) == 0;
             if (water) st.Flags |= PlatformerFlags.InWater;
             else st.Flags &= ~PlatformerFlags.InWater;
 
@@ -246,8 +246,7 @@ namespace Py.Character
         static bool HasTag(ref CharacterStep s, ushort material, byte tag)
         {
             if (tag == 0) return false;
-            ref var mats = ref s.World->Materials;
-            return material < mats.Length && BodyMath.HasPhysicsTag(mats.Ptr[material].CustomTags, tag);
+            return material < s.MaterialCount && BodyMath.HasPhysicsTag(s.Materials[material].CustomTags, tag);
         }
 
         static void Locomotion<R, W>(ref R rules, ref W world, ref CharacterStep s, ref PlatformerState st, PlatformerButtons held, PlatformerButtons pressed, V3 planar, in PlatformerParams p, in PlatformerEnv env) where R : struct, ICharacterRules where W : struct, ICharacterWorld
@@ -309,8 +308,7 @@ namespace Py.Character
         {
             if (p.StandShape < 0) return true;
             ref var b = ref *s.State;
-            ref var self = ref s.SelfBody;
-            var input = new DistanceInput(p.StandShape, new Pose(b.Pose.rot, b.Pose.pos + up * Gap), 0f, self.Filter, s.Self);
+            var input = new DistanceInput(p.StandShape, new Pose(b.Pose.rot, b.Pose.pos + up * Gap), 0f, s.SelfFilter, s.Self);
             var c = new AllCollector<DistanceHit>(0f, s.Context->DistanceHits);
             world.DistanceAll(ref s, input, ref c);
             s.Context->DistanceHits = c.Hits;
@@ -626,6 +624,17 @@ namespace Py.Character
             if (standShape < 0 || crouchShape < 0) return;
             for (int i = start; i < end; i++)
                 bodies[characterBodies[i]].Shape = (states[i].Flags & PlatformerFlags.Crouched) != 0 ? crouchShape : standShape;
+        }
+
+        public static void ApplyShapes<B>(ref B bodies, CharacterCollider* colliders, int* characterBodies, PlatformerState* states, int standShape, int crouchShape, int start, int end) where B : struct, IBodyWriter
+        {
+            if (standShape < 0 || crouchShape < 0) return;
+            for (int i = start; i < end; i++)
+            {
+                int shape = (states[i].Flags & PlatformerFlags.Crouched) != 0 ? crouchShape : standShape;
+                colliders[i].Shape = shape;
+                bodies.SetShape(characterBodies[i], shape);
+            }
         }
 
         public static ulong Digest(PlatformerState* states, int start, int end)

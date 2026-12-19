@@ -20,6 +20,33 @@ namespace Py.Character
         bool BodyDistance(int shape, in Pose pose, int body, float maxDistance, out float distance, out V3 normal);
     }
 
+    public interface IBodyWriter
+    {
+        void ApplyImpulse(in DeferredImpulse impulse);
+        void SetPose(int body, in Pose pose);
+        void SetShape(int body, int shape);
+    }
+
+    [System.Serializable]
+    public struct CharacterCollider
+    {
+        public int Shape;
+        public Filter Filter;
+    }
+
+    public unsafe struct WorldBodyWriter : IBodyWriter
+    {
+        public World* World;
+
+        public WorldBodyWriter(World* world) => World = world;
+
+        public void ApplyImpulse(in DeferredImpulse impulse) => CharacterSystem.ApplyBody(ref *World, impulse);
+
+        public void SetPose(int body, in Pose pose) => World->Bodies.Ptr[body].Pose = pose;
+
+        public void SetShape(int body, int shape) => World->Bodies.Ptr[body].Shape = shape;
+    }
+
     public unsafe struct PyCharacterWorld : ICharacterWorld
     {
         public World* World;
@@ -80,6 +107,7 @@ namespace Py.Character
         public int* BodyOfCharacter;
         public int* CharacterOfBody;
         public int CharacterOfBodyCount;
+        public CharacterSystem* System;
 
         public QueriesCharacterWorld(T queries)
         {
@@ -87,6 +115,16 @@ namespace Py.Character
             BodyOfCharacter = null;
             CharacterOfBody = null;
             CharacterOfBodyCount = 0;
+            System = null;
+        }
+
+        public QueriesCharacterWorld(T queries, CharacterSystem* system)
+        {
+            Queries = queries;
+            BodyOfCharacter = null;
+            CharacterOfBody = null;
+            CharacterOfBodyCount = 0;
+            System = system;
         }
 
         public readonly int SelfBody(in CharacterStep s) => BodyOfCharacter == null ? s.Self : BodyOfCharacter[s.Index];
@@ -112,7 +150,7 @@ namespace Py.Character
             Queries.CastRay(q, ref collector);
         }
 
-        public bool BodyDistance(ref CharacterStep s, int body, out float distance, out V3 normal) => Queries.BodyDistance(s.SelfBody.Shape, s.State->Pose, body, 1f, out distance, out normal);
+        public bool BodyDistance(ref CharacterStep s, int body, out float distance, out V3 normal) => Queries.BodyDistance(s.SelfShape, s.State->Pose, body, 1f, out distance, out normal);
 
         public bool BodyComponents(int body, out Pose pose, out BodyVelocity velocity, out BodyMass mass) => Queries.BodyComponents(body, out pose, out velocity, out mass);
 
@@ -120,7 +158,11 @@ namespace Py.Character
 
         public bool BodyPose(int body, out Pose pose) => Queries.BodyPose(body, out pose);
 
-        public readonly int CharacterOf(int body) => (uint)body < (uint)CharacterOfBodyCount ? CharacterOfBody[body] : CharacterConstants.None;
+        public readonly int CharacterOf(int body)
+        {
+            if (CharacterOfBody == null) return System == null ? CharacterConstants.None : System->CharacterOf(body);
+            return (uint)body < (uint)CharacterOfBodyCount ? CharacterOfBody[body] : CharacterConstants.None;
+        }
     }
 
     public unsafe struct WorldBodyQueries : IBodyQueries

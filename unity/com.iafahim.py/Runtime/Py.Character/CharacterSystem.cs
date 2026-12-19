@@ -8,6 +8,7 @@ namespace Py.Character
         public Buf<CharacterState> States;
         public Buf<CharacterProperties> Props;
         public Buf<int> Bodies;
+        public Buf<CharacterCollider> Colliders;
         public Buf<StoredCharacterData> Stored;
         public Buf<CharacterRestState> RestStates;
         public Buf<StatefulHit> Stateful;
@@ -33,6 +34,7 @@ namespace Py.Character
             s.States = new Buf<CharacterState>(capacity);
             s.Props = new Buf<CharacterProperties>(capacity);
             s.Bodies = new Buf<int>(capacity);
+            s.Colliders = new Buf<CharacterCollider>(capacity);
             s.Stored = new Buf<StoredCharacterData>(capacity);
             s.RestStates = new Buf<CharacterRestState>(capacity);
             s.Stateful = new Buf<StatefulHit>(M.Max(1, capacity * statefulCapacity));
@@ -63,9 +65,41 @@ namespace Py.Character
         public int Attach(in World world, int body, in CharacterProperties props)
         {
             EnsureMaps(world);
-            int i = States.Add(CharacterState.At(world.Bodies.Ptr[body].Pose));
+            ref var wb = ref world.Bodies.Ptr[body];
+            int i = AddEntry(body, wb.Pose, new CharacterCollider { Shape = wb.Shape, Filter = wb.Filter }, props);
+            characterOfBody.Ptr[body] = i;
+            return i;
+        }
+
+        public int Attach(int body, Pose pose, in CharacterCollider collider, in CharacterProperties props)
+        {
+            GrowMaps(body + 1);
+            int i = AddEntry(body, pose, collider, props);
+            characterOfBody.Ptr[body] = i;
+            return i;
+        }
+
+        public void Rebind(int index, int body)
+        {
+            GrowMaps(body + 1);
+            int old = Bodies.Ptr[index];
+            if ((uint)old < (uint)characterOfBody.Length && characterOfBody.Ptr[old] == index) characterOfBody.Ptr[old] = CharacterConstants.None;
+            Bodies.Ptr[index] = body;
+            characterOfBody.Ptr[body] = index;
+        }
+
+        void GrowMaps(int n)
+        {
+            while (characterOfBody.Length < n) characterOfBody.Add(CharacterConstants.None);
+            while (platformOfBody.Length < n) platformOfBody.Add(CharacterConstants.None);
+        }
+
+        int AddEntry(int body, in Pose pose, in CharacterCollider collider, in CharacterProperties props)
+        {
+            int i = States.Add(CharacterState.At(pose));
             Props.Add(props);
             Bodies.Add(body);
+            Colliders.Add(collider);
             Stored.Add(default);
             RestStates.Add(default);
             StatefulCounts.Add(0);
@@ -73,7 +107,6 @@ namespace Py.Character
             for (int k = 0; k < StatefulCapacity; k++) Stateful.Add(default);
             StaticRegions.Add(default);
             StaticRegionIds.Resize(StaticRegions.Length * StaticRegionCapacity);
-            characterOfBody.Ptr[body] = i;
             return i;
         }
 
@@ -86,6 +119,7 @@ namespace Py.Character
                 States.Ptr[index] = States.Ptr[last];
                 Props.Ptr[index] = Props.Ptr[last];
                 Bodies.Ptr[index] = Bodies.Ptr[last];
+                Colliders.Ptr[index] = Colliders.Ptr[last];
                 Stored.Ptr[index] = Stored.Ptr[last];
                 RestStates.Ptr[index] = RestStates.Ptr[last];
                 StatefulCounts.Ptr[index] = StatefulCounts.Ptr[last];
@@ -100,6 +134,7 @@ namespace Py.Character
             States.Length = last;
             Props.Length = last;
             Bodies.Length = last;
+            Colliders.Length = last;
             Stored.Length = last;
             RestStates.Length = last;
             StatefulCounts.Length = last;
@@ -116,9 +151,7 @@ namespace Py.Character
 
         public bool BeginMaps(in World world)
         {
-            int n = world.Bodies.Length;
-            while (characterOfBody.Length < n) characterOfBody.Add(CharacterConstants.None);
-            while (platformOfBody.Length < n) platformOfBody.Add(CharacterConstants.None);
+            GrowMaps(world.Bodies.Length);
             if (StaticKey != world.StaticTreeStamp || StaticSource != world.Bounds.Ptr)
             {
                 StaticKey = world.StaticTreeStamp;
@@ -140,6 +173,14 @@ namespace Py.Character
             if (platformOfBody.Ptr[body] >= 0) return;
             platformOfBody.Ptr[body] = PlatformBodies.Add(body);
             Platforms.Add(TrackedTransform.At(world.Bodies.Ptr[body].Pose));
+        }
+
+        public void AddPlatform(int body, Pose pose)
+        {
+            GrowMaps(body + 1);
+            if (platformOfBody.Ptr[body] >= 0) return;
+            platformOfBody.Ptr[body] = PlatformBodies.Add(body);
+            Platforms.Add(TrackedTransform.At(pose));
         }
 
         public void RemovePlatform(int body)
@@ -176,6 +217,16 @@ namespace Py.Character
             }
         }
 
+        public void UpdatePlatforms<W>(ref W world) where W : struct, ICharacterWorld
+        {
+            for (int i = 0; i < PlatformBodies.Length; i++)
+            {
+                ref var t = ref Platforms.Ptr[i];
+                t.Previous = t.Current;
+                if (world.BodyPose(PlatformBodies.Ptr[i], out var pose)) t.Current = pose;
+            }
+        }
+
         public void StoreCharacterData() => StoreCharacterData(0, States.Length);
 
         public void StoreCharacterData(int start, int end)
@@ -198,6 +249,8 @@ namespace Py.Character
             BeginRange(0, States.Length);
         }
 
+        public void BeginTick() => BeginRange(0, States.Length);
+
         public void BeginRange(int start, int end)
         {
             StoreCharacterData(start, end);
@@ -206,6 +259,8 @@ namespace Py.Character
 
         public CharacterStep StepFor(World* world, CharacterSystem* self, CharacterContext* ctx, int index, float dt)
         {
+            int body = self->Bodies.Ptr[index];
+            ref var wb = ref world->Bodies.Ptr[body];
             return new CharacterStep
             {
                 World = world,
@@ -213,8 +268,32 @@ namespace Py.Character
                 Context = ctx,
                 State = self->States.Ptr + index,
                 Props = self->Props.Ptr + index,
+                Materials = world->Materials.Ptr,
+                MaterialCount = world->Materials.Length,
+                Index = index,
+                Self = body,
+                SelfShape = wb.Shape,
+                SelfFilter = wb.Filter,
+                Dt = dt
+            };
+        }
+
+        public CharacterStep StepFor(CharacterSystem* self, CharacterContext* ctx, in Buf<Material> materials, int index, float dt)
+        {
+            ref var c = ref self->Colliders.Ptr[index];
+            return new CharacterStep
+            {
+                World = null,
+                System = self,
+                Context = ctx,
+                State = self->States.Ptr + index,
+                Props = self->Props.Ptr + index,
+                Materials = materials.Ptr,
+                MaterialCount = materials.Length,
                 Index = index,
                 Self = self->Bodies.Ptr[index],
+                SelfShape = c.Shape,
+                SelfFilter = c.Filter,
                 Dt = dt
             };
         }
@@ -241,6 +320,51 @@ namespace Py.Character
                     CharacterUpdate.UpdateCharacter(ref rules, ref env, ref s);
                 }
             }
+        }
+
+        public void UpdateRange<R, W>(ref R rules, ref W env, ref CharacterContext ctx, in Buf<Material> materials, int start, int end, float dt) where R : struct, ICharacterRules where W : struct, ICharacterWorld
+        {
+            fixed (CharacterSystem* self = &this)
+            fixed (CharacterContext* c = &ctx)
+            {
+                for (int i = start; i < end; i++)
+                {
+                    var s = StepFor(self, c, materials, i, dt);
+                    CharacterUpdate.UpdateCharacter(ref rules, ref env, ref s);
+                }
+            }
+        }
+
+        public void ApplyDeferredOrdered<B>(ref B bodies, CharacterContext* contexts, int contextCount) where B : struct, IBodyWriter
+        {
+            for (int i = 0; i < DeferredRanges.Length; i++)
+            {
+                var r = DeferredRanges.Ptr[i];
+                if (r.Count == 0 || (uint)r.Context >= (uint)contextCount) continue;
+                var list = contexts[r.Context].Deferred.Ptr;
+                for (int k = 0; k < r.Count; k++)
+                {
+                    ref var imp = ref list[r.Start + k];
+                    int ci = CharacterOf(imp.Body);
+                    if (ci >= 0) ApplyCharacter(ci, imp);
+                    else bodies.ApplyImpulse(imp);
+                }
+                DeferredRanges.Ptr[i] = default;
+            }
+            for (int c = 0; c < contextCount; c++) contexts[c].ClearDeferred();
+        }
+
+        public readonly void WriteBack<B>(ref B bodies, int start, int end) where B : struct, IBodyWriter
+        {
+            for (int i = start; i < end; i++) bodies.SetPose(Bodies.Ptr[i], States.Ptr[i].Pose);
+        }
+
+        public void Tick<R, W, B>(ref R rules, ref W env, ref B bodies, ref CharacterContext ctx, in Buf<Material> materials, float dt) where R : struct, ICharacterRules where W : struct, ICharacterWorld where B : struct, IBodyWriter
+        {
+            BeginTick();
+            UpdateRange(ref rules, ref env, ref ctx, materials, 0, States.Length, dt);
+            fixed (CharacterContext* c = &ctx) ApplyDeferredOrdered(ref bodies, c, 1);
+            WriteBack(ref bodies, 0, States.Length);
         }
 
         public void ApplyDeferred(ref World world, ref CharacterContext ctx)
@@ -308,7 +432,7 @@ namespace Py.Character
             if (imp.Displacement.x != 0f || imp.Displacement.y != 0f || imp.Displacement.z != 0f) States.Ptr[ci].Pose.pos += imp.Displacement;
         }
 
-        static void ApplyBody(ref World world, in DeferredImpulse imp)
+        internal static void ApplyBody(ref World world, in DeferredImpulse imp)
         {
             bool moved = imp.Displacement.x != 0f || imp.Displacement.y != 0f || imp.Displacement.z != 0f;
             if (BodyMath.HasVelocityAndMass(world, imp.Body))
@@ -375,6 +499,7 @@ namespace Py.Character
             States.Dispose();
             Props.Dispose();
             Bodies.Dispose();
+            Colliders.Dispose();
             Stored.Dispose();
             RestStates.Dispose();
             Stateful.Dispose();

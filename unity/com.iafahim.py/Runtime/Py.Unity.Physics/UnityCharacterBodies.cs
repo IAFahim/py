@@ -5,7 +5,7 @@ using UDistanceHit = Unity.Physics.DistanceHit;
 
 namespace Py.Unity
 {
-    public struct UnityCharacterBodies : IBodyQueries
+    public struct UnityCharacterBodies : IBodyQueries, IBodyWriter
     {
         public UnityPhysicsQueries Queries;
         public PhysicsWorld World;
@@ -47,6 +47,46 @@ namespace Py.Unity
             distance = hit.Distance;
             normal = hit.SurfaceNormal.ToPy();
             return true;
+        }
+
+        public void ApplyImpulse(in DeferredImpulse impulse)
+        {
+            int body = impulse.Body;
+            if ((uint)body < (uint)World.NumDynamicBodies)
+            {
+                var motions = World.MotionVelocities;
+                var v = motions[body];
+                if (v.InverseMass > 0f)
+                {
+                    v.LinearVelocity += impulse.LinearVelocityChange.ToUnity();
+                    v.AngularVelocity += impulse.AngularVelocityChange.ToUnity();
+                    motions[body] = v;
+                }
+            }
+            var d = impulse.Displacement;
+            if ((d.x == 0f && d.y == 0f && d.z == 0f) || (uint)body >= (uint)World.Bodies.Length) return;
+            var bodies = World.Bodies;
+            var b = bodies[body];
+            b.WorldFromBody.pos += d.ToUnity();
+            bodies[body] = b;
+        }
+
+        public void SetPose(int body, in Pose pose)
+        {
+            if ((uint)body >= (uint)World.Bodies.Length) return;
+            var bodies = World.Bodies;
+            var b = bodies[body];
+            b.WorldFromBody = pose.ToUnity();
+            bodies[body] = b;
+        }
+
+        public void SetShape(int body, int shape)
+        {
+            if ((uint)body >= (uint)World.Bodies.Length || (uint)shape >= (uint)Queries.Shapes.Length || !Queries.Shapes[shape].IsCreated) return;
+            var bodies = World.Bodies;
+            var b = bodies[body];
+            b.Collider = Queries.Shapes[shape];
+            bodies[body] = b;
         }
 
         public bool BodyComponents(int body, out Pose pose, out BodyVelocity velocity, out BodyMass mass)
