@@ -478,33 +478,58 @@ namespace Py
             var refPoint = default(V3);
             for (int i = 0; i < count; i++) refPoint += v[i];
             if (count > 0) refPoint /= count;
-            double vol = 0, cx = 0, cy = 0, cz = 0;
-            double xx = 0, yy = 0, zz = 0, xy = 0, xz = 0, yz = 0;
+            var sums = default(MassSums);
             for (int f = 0; f < faceCount; f++)
             {
                 int fi = faces[f].FirstIndex;
                 int fc = faces[f].Count;
                 var a = v[faceIndices[fi]] - refPoint;
                 for (int k = 1; k + 1 < fc; k++)
-                {
-                    var b = v[faceIndices[fi + k]] - refPoint;
-                    var c = v[faceIndices[fi + k + 1]] - refPoint;
-                    double ax = a.x, ay = a.y, az = a.z, bx = b.x, by = b.y, bz = b.z, qx = c.x, qy = c.y, qz = c.z;
-                    double det = ax * (by * qz - bz * qy) - ay * (bx * qz - bz * qx) + az * (bx * qy - by * qx);
-                    vol += det / 6.0;
-                    double sx = ax + bx + qx, sy = ay + by + qy, sz = az + bz + qz;
-                    cx += det * sx / 24.0;
-                    cy += det * sy / 24.0;
-                    cz += det * sz / 24.0;
-                    double k120 = det / 120.0;
-                    xx += k120 * (ax * ax + bx * bx + qx * qx + sx * sx);
-                    yy += k120 * (ay * ay + by * by + qy * qy + sy * sy);
-                    zz += k120 * (az * az + bz * bz + qz * qz + sz * sz);
-                    xy += k120 * (ax * ay + bx * by + qx * qy + sx * sy);
-                    xz += k120 * (ax * az + bx * bz + qx * qz + sx * sz);
-                    yz += k120 * (ay * az + by * bz + qy * qz + sy * sz);
-                }
+                    sums.Add(a, v[faceIndices[fi + k]] - refPoint, v[faceIndices[fi + k + 1]] - refPoint);
             }
+            return FinishMass(ref sums, refPoint, v, count, bounds);
+        }
+
+        struct MassSums
+        {
+            public double Vol, Cx, Cy, Cz, Xx, Yy, Zz, Xy, Xz, Yz;
+
+            public void Add(V3 a, V3 b, V3 c)
+            {
+                double ax = a.x, ay = a.y, az = a.z, bx = b.x, by = b.y, bz = b.z, qx = c.x, qy = c.y, qz = c.z;
+                double det = ax * (by * qz - bz * qy) - ay * (bx * qz - bz * qx) + az * (bx * qy - by * qx);
+                Vol += det / 6.0;
+                double sx = ax + bx + qx, sy = ay + by + qy, sz = az + bz + qz;
+                Cx += det * sx / 24.0;
+                Cy += det * sy / 24.0;
+                Cz += det * sz / 24.0;
+                double k120 = det / 120.0;
+                Xx += k120 * (ax * ax + bx * bx + qx * qx + sx * sx);
+                Yy += k120 * (ay * ay + by * by + qy * qy + sy * sy);
+                Zz += k120 * (az * az + bz * bz + qz * qz + sz * sz);
+                Xy += k120 * (ax * ay + bx * by + qx * qy + sx * sy);
+                Xz += k120 * (ax * az + bx * bz + qx * qz + sx * sz);
+                Yz += k120 * (ay * az + by * bz + qy * qz + sy * sz);
+            }
+
+            public void Negate()
+            {
+                Vol = -Vol;
+                Cx = -Cx;
+                Cy = -Cy;
+                Cz = -Cz;
+                Xx = -Xx;
+                Yy = -Yy;
+                Zz = -Zz;
+                Xy = -Xy;
+                Xz = -Xz;
+                Yz = -Yz;
+            }
+        }
+
+        static MassProperties FinishMass(ref MassSums m, V3 refPoint, V3* v, int count, Aabb bounds)
+        {
+            double vol = m.Vol;
             if (!(vol > 1e-12))
             {
                 var e = bounds.IsValid ? bounds.Extents : default;
@@ -517,13 +542,13 @@ namespace Py
                     AngularExpansion = M.Length(e) * 0.5f
                 };
             }
-            double ox = cx / vol, oy = cy / vol, oz = cz / vol;
-            xx -= vol * ox * ox;
-            yy -= vol * oy * oy;
-            zz -= vol * oz * oz;
-            xy -= vol * ox * oy;
-            xz -= vol * ox * oz;
-            yz -= vol * oy * oz;
+            double ox = m.Cx / vol, oy = m.Cy / vol, oz = m.Cz / vol;
+            double xx = m.Xx - vol * ox * ox;
+            double yy = m.Yy - vol * oy * oy;
+            double zz = m.Zz - vol * oz * oz;
+            double xy = m.Xy - vol * ox * oy;
+            double xz = m.Xz - vol * ox * oz;
+            double yz = m.Yz - vol * oy * oz;
             double tr = xx + yy + zz;
             var a3 = stackalloc double[9];
             a3[0] = (tr - xx) / vol;
