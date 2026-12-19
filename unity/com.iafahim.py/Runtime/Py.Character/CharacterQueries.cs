@@ -4,12 +4,11 @@ namespace Py.Character
     {
         public static int CastAll<W>(ref W world, ref CharacterStep s, in Pose from, V3 direction, float length) where W : struct, ICharacterWorld
         {
-            ref var self = ref s.SelfBody;
             CastInput input;
             input.Start = from;
-            input.Shape = self.Shape;
+            input.Shape = s.SelfShape;
             input.Translation = direction * length;
-            input.Filter = self.Filter;
+            input.Filter = s.SelfFilter;
             input.IgnoreBody = s.Self;
             var c = new AllCollector<CastHit>(1f, s.Context->CastHits);
             world.CastAll(ref s, input, ref c);
@@ -19,12 +18,11 @@ namespace Py.Character
 
         public static int DistanceAll<W>(ref W world, ref CharacterStep s, in Pose pose, float maxDistance) where W : struct, ICharacterWorld
         {
-            ref var self = ref s.SelfBody;
             DistanceInput input;
             input.Pose = pose;
-            input.Shape = self.Shape;
+            input.Shape = s.SelfShape;
             input.MaxDistance = maxDistance;
-            input.Filter = self.Filter;
+            input.Filter = s.SelfFilter;
             input.IgnoreBody = s.Self;
             var c = new AllCollector<DistanceHit>(maxDistance, s.Context->DistanceHits);
             world.DistanceAll(ref s, input, ref c);
@@ -37,8 +35,7 @@ namespace Py.Character
             hit = default;
             distance = 0f;
             if (length <= 0f) return false;
-            ref var self = ref s.SelfBody;
-            var input = new RayInput(start, start + direction * length, self.Filter, s.Self);
+            var input = new RayInput(start, start + direction * length, s.SelfFilter, s.Self);
             var c = new AllCollector<RayHit>(1f, s.Context->RayHits);
             world.RayAll(ref s, input, ref c);
             s.Context->RayHits = c.Hits;

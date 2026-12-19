@@ -9,7 +9,7 @@ namespace Py.Character
         public static void UpdateCharacter<R, W>(ref R rules, ref W world, ref CharacterStep s) where R : struct, ICharacterRules where W : struct, ICharacterWorld
         {
             PrefetchCharacter(ref s);
-            if (s.System->Rest.Enabled && TryRest(ref rules, ref world, ref s)) return;
+            if (s.System->Rest.Enabled && s.World != null && TryRest(ref rules, ref world, ref s)) return;
             UpdateAwake(ref rules, ref world, ref s);
         }
 

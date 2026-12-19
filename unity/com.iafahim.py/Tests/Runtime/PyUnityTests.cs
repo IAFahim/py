@@ -240,6 +240,47 @@ namespace Py.Unity
             world.Dispose();
             shapes.Dispose();
         }
+
+        [Test]
+        public void CharacterControllerLandsOnUnityPhysics()
+        {
+            var groundCollider = global::Unity.Physics.BoxCollider.Create(new global::Unity.Physics.BoxGeometry { Center = new float3(0f, -0.5f, 0f), Orientation = quaternion.identity, Size = new float3(20f, 1f, 20f), BevelRadius = 0f });
+            var ballCollider = global::Unity.Physics.SphereCollider.Create(new global::Unity.Physics.SphereGeometry { Center = new float3(0f, 0.5f, 0f), Radius = 0.5f });
+            var shapes = new global::Unity.Collections.NativeArray<global::Unity.Entities.BlobAssetReference<global::Unity.Physics.Collider>>(1, global::Unity.Collections.Allocator.Temp);
+            shapes[0] = ballCollider;
+            var world = new global::Unity.Physics.PhysicsWorld(1, 1, 0);
+            var dynamics = world.DynamicBodies;
+            dynamics[0] = new global::Unity.Physics.RigidBody { Collider = ballCollider, WorldFromBody = new RigidTransform(quaternion.identity, new float3(0f, 1f, 0f)), Entity = global::Unity.Entities.Entity.Null, Scale = 1f };
+            var statics = world.StaticBodies;
+            statics[0] = new global::Unity.Physics.RigidBody { Collider = groundCollider, WorldFromBody = RigidTransform.identity, Entity = global::Unity.Entities.Entity.Null, Scale = 1f };
+            var motions = world.MotionVelocities;
+            motions[0] = new global::Unity.Physics.MotionVelocity { InverseMass = 0f };
+            world.CollisionWorld.BuildBroadphase(ref world, 1f / 60f, float3.zero, true);
+
+            var characters = Py.Character.CharacterSystem.Create(4);
+            characters.Attach(0, new Pose(Q.Identity, new V3(0f, 1f, 0f)), new Py.Character.CharacterCollider { Shape = 0, Filter = Filter.Default }, Py.Character.CharacterProperties.Default);
+            var ctx = Py.Character.CharacterContext.Create();
+            var inputs = new Buf<Py.Character.BasicInput>(1);
+            inputs.Add(default);
+            var rules = Py.Character.BasicRules.Create(inputs);
+            var bodies = new UnityCharacterBodies(world, new UnityPhysicsQueries(world.CollisionWorld, shapes));
+            var env = new Py.Character.QueriesCharacterWorld<UnityCharacterBodies>(bodies, &characters);
+            var materials = default(Buf<Material>);
+            for (int i = 0; i < 90; i++) characters.Tick(ref rules, ref env, ref bodies, ref ctx, materials, 1f / 60f);
+
+            Assert.IsTrue(characters.States.Ptr[0].IsGrounded);
+            Assert.AreEqual(1, characters.States.Ptr[0].GroundHit.Body);
+            Assert.AreEqual(0f, characters.States.Ptr[0].Pose.pos.y, 0.05f);
+            Assert.AreEqual(characters.States.Ptr[0].Pose.pos.y, world.DynamicBodies[0].WorldFromBody.pos.y);
+
+            inputs.Dispose();
+            ctx.Dispose();
+            characters.Dispose();
+            world.Dispose();
+            shapes.Dispose();
+            ballCollider.Dispose();
+            groundCollider.Dispose();
+        }
 #endif
     }
 }

@@ -10,6 +10,9 @@ namespace Py.Vehicles
         public int Lead;
         public int InterpolationDelay;
         public float SmoothingRate;
+        public bool Quantised;
+        public BodyQuant Quant;
+        public StateView View;
 
         public static VehicleNetSettings Default(int maxStateBytes) => new VehicleNetSettings
         {
@@ -22,6 +25,15 @@ namespace Py.Vehicles
             InterpolationDelay = 6,
             SmoothingRate = 0.1f,
         };
+
+        public static VehicleNetSettings Relevant(int maxStateBytes, float deltaTime, float radius, int budget)
+        {
+            var s = Default(maxStateBytes);
+            s.Quantised = true;
+            s.Quant = BodyQuant.Default(deltaTime);
+            s.View = StateView.Around(default, radius, budget);
+            return s;
+        }
     }
 
     public struct ShotCommand

@@ -73,8 +73,12 @@ namespace Py.Character
         public CharacterContext* Context;
         public CharacterState* State;
         public CharacterProperties* Props;
+        public Material* Materials;
+        public int MaterialCount;
         public int Index;
         public int Self;
+        public int SelfShape;
+        public Filter SelfFilter;
         public float Dt;
 
         public readonly ref CharacterState Body => ref *State;

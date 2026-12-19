@@ -23,6 +23,8 @@ public static unsafe class PlatformerBench
     static PlatformerEnv Env;
     static PlatformerRules Rules;
     static PyCharacterWorld CEnv;
+    static QueriesCharacterWorld<WorldBodyQueries> QEnv;
+    static WorldBodyWriter Writer;
     static Buf<PlatformerState> saved;
     static Buf<PlatformerState> snapshot;
     static CharacterState savedBody;
@@ -208,6 +210,8 @@ public static unsafe class PlatformerBench
     struct SystemCreate : IOp { public float Run(int i) { var s = PlatformerSystem.Create(64); int c = s.States.Capacity; s.Dispose(); return c; } }
     struct SystemAddRemove : IOp { public float Run(int i) { int k = life.Add(V3.Up); life.Remove(i & 31); return k; } }
     struct SystemApplyShapes : IOp { public float Run(int i) { P->ApplyShapes(ref *W, *Sys, 0, count); return W->Bodies.Ptr[Sys->Bodies.Ptr[i]].Shape; } }
+    struct ApplyShapesBackendKernel : IOp { public float Run(int i) { Platformer.ApplyShapes(ref Writer, Sys->Colliders.Ptr, Sys->Bodies.Ptr, P->States.Ptr, P->Params.StandShape, P->Params.CrouchShape, 0, count); return Sys->Colliders.Ptr[i].Shape; } }
+    struct SystemApplyShapesBackend : IOp { public float Run(int i) { P->ApplyShapes(ref Writer, ref *Sys, 0, count); return Sys->Colliders.Ptr[i].Shape; } }
     struct SystemDigest : IOp { public float Run(int i) => P->Digest() & 0xff; }
     struct SystemSave : IOp { public float Run(int i) { P->Save(ref snapshot); return snapshot.Length; } }
     struct SystemRestore : IOp { public float Run(int i) { P->Restore(snapshot); return P->States.Length; } }
@@ -224,6 +228,37 @@ public static unsafe class PlatformerBench
             float x = Sys->States.Ptr[0].Pose.pos.x;
             Sys->Restore(charSnap);
             P->Restore(saved);
+            return x;
+        }
+    }
+
+    struct SystemUpdateRangeBackend : IOp
+    {
+        public float Run(int i)
+        {
+            P->Save(ref saved);
+            Sys->Save(ref charSnap);
+            Sys->BeginRange(0, count);
+            P->UpdateRange(ref QEnv, ref *Sys, ref *Ctx, Env, W->Materials, 0, count, Dt);
+            Ctx->ClearDeferred();
+            float x = Sys->States.Ptr[0].Pose.pos.x;
+            Sys->Restore(charSnap);
+            P->Restore(saved);
+            return x;
+        }
+    }
+
+    struct SystemTickBackend : IOp
+    {
+        public float Run(int i)
+        {
+            P->Save(ref saved);
+            Sys->Save(ref charSnap);
+            P->Tick(ref QEnv, ref Writer, ref *Sys, ref *Ctx, Env, W->Materials, Dt);
+            float x = Sys->States.Ptr[0].Pose.pos.x;
+            Sys->Restore(charSnap);
+            P->Restore(saved);
+            Sys->WriteBack(ref *W);
             return x;
         }
     }
@@ -295,6 +330,8 @@ public static unsafe class PlatformerBench
         Console.WriteLine($"  PlatformerSystem.Tick + broadphase, 1 worker: {whole:F2} ms/tick");
         charSnap = new CharacterSnapshot { States = new Buf<CharacterState>(n), Props = new Buf<CharacterProperties>(n), Stateful = new Buf<StatefulHit>(n * Sys->StatefulCapacity), StatefulCounts = new Buf<int>(n), Platforms = new Buf<TrackedTransform>(4), RestStates = new Buf<CharacterRestState>(n) };
         Rules = P->Rules(Env);
+        QEnv = new QueriesCharacterWorld<WorldBodyQueries>(new WorldBodyQueries(W), Sys);
+        Writer = new WorldBodyWriter(W);
         for (int i = 0; i < N; i++)
         {
             var s = Begin(i);
@@ -330,11 +367,15 @@ public static unsafe class PlatformerBench
         total += Methods.Measure<SystemCreate>("PlatformerSystem.Create+Dispose", 64, 4);
         total += Methods.Measure<SystemAddRemove>("PlatformerSystem.Add+Remove");
         total += Methods.Measure<SystemApplyShapes>($"PlatformerSystem.ApplyShapes ({n} chars)", 16, 4);
+        total += Methods.Measure<ApplyShapesBackendKernel>($"Platformer.ApplyShapes<WorldBodyWriter> ({n} chars)", 16, 4);
+        total += Methods.Measure<SystemApplyShapesBackend>($"PlatformerSystem.ApplyShapes<WorldBodyWriter> ({n} chars)", 16, 4);
         total += Methods.Measure<SystemDigest>($"PlatformerSystem.Digest ({n} states)", 16, 4);
         total += Methods.Measure<SystemSave>($"PlatformerSystem.Save ({n} states)", 16, 4);
         total += Methods.Measure<SystemRestore>($"PlatformerSystem.Restore ({n} states)", 16, 4);
         total += Methods.Measure<SystemUpdateRange>($"PlatformerSystem.UpdateRange ({n} chars, +save/restore)", 1, 3);
         total += Methods.Measure<SystemTick>($"PlatformerSystem.Tick ({n} chars, +save/restore)", 1, 3);
+        total += Methods.Measure<SystemUpdateRangeBackend>($"PlatformerSystem.UpdateRange<QueriesCharacterWorld> ({n} chars, +save/restore)", 1, 3);
+        total += Methods.Measure<SystemTickBackend>($"PlatformerSystem.Tick<QueriesCharacterWorld, WorldBodyWriter> ({n} chars, +save/restore)", 1, 3);
         charSnap.Dispose();
         Free();
         Console.WriteLine($"  allocated during timed method rounds: {total} B (Create+Dispose allocates native memory only)");

@@ -80,6 +80,7 @@ namespace Py
         public const int RefitTree = 31;
         public const int RebuildTree = 32;
         public const int DampMovedBounds = 33;
+        public const int Bullets = 34;
     }
 
     [StructLayout(LayoutKind.Explicit, Size = 128)]
@@ -140,6 +141,7 @@ namespace Py
         public int* Ids;
         public int IdCount;
         public World* Owner;
+        public BulletJob Bullet;
 
         public static void Run(StepShared* s, int phase, int id)
         {
@@ -172,6 +174,10 @@ namespace Py
                 case StepPhase.RefitTree:
                     for (int k = Interlocked.Increment(ref s->TaskNext.Value) - 1; k < s->Count; k = Interlocked.Increment(ref s->TaskNext.Value) - 1)
                         s->Owner->RefitPiece(k);
+                    break;
+                case StepPhase.Bullets:
+                    for (int k = Interlocked.Increment(ref s->TaskNext.Value) - 1; k < s->Count; k = Interlocked.Increment(ref s->TaskNext.Value) - 1)
+                        Py.Bullets.SweepChunk(s->Bullet, k);
                     break;
                 case StepPhase.RebuildTree:
                     for (int k = Interlocked.Increment(ref s->TaskNext.Value) - 1; k < s->Count; k = Interlocked.Increment(ref s->TaskNext.Value) - 1)

@@ -18,6 +18,7 @@ public unsafe sealed class Town : IDisposable
     public int SplitChunk;
     public bool RebuildTree;
     public bool GenericQueries;
+    public bool Backend;
 
     public Town(int characters, int contexts)
     {
@@ -97,6 +98,11 @@ public unsafe sealed class Town : IDisposable
     public void Step(int batchSize = 0, int[]? order = null, int[]? assign = null)
     {
         SetInputs();
+        if (Backend)
+        {
+            StepBackend(batchSize);
+            return;
+        }
         R.PhysicsStep();
         if (SplitChunk > 0)
         {
@@ -125,6 +131,23 @@ public unsafe sealed class Town : IDisposable
         else R.System.WriteBack(ref R.World);
         R.World.UpdateBroadphase();
         if (RebuildTree) R.World.RebuildBroadphase();
+        TickIndex++;
+    }
+
+    void StepBackend(int batchSize)
+    {
+        var env = new QueriesCharacterWorld<WrappedWorldQueries>(new WrappedWorldQueries(R.W), R.Sys);
+        var writer = new WorldBodyWriter(R.W);
+        R.IntegrateDynamics(Rig.Dt);
+        R.IntegrateKinematics(Rig.Dt);
+        R.System.UpdatePlatforms(ref env);
+        R.System.BeginTick();
+        if (batchSize <= 0) batchSize = Count;
+        for (int start = 0; start < Count; start += batchSize)
+            R.System.UpdateRange(ref Rules, ref env, ref Contexts[(start / batchSize) % ContextCount], R.World.Materials, start, Math.Min(Count, start + batchSize), Rig.Dt);
+        R.System.ApplyDeferredOrdered(ref writer, Contexts, ContextCount);
+        R.System.WriteBack(ref writer, 0, Count);
+        R.World.UpdateBroadphase();
         TickIndex++;
     }
 
@@ -185,5 +208,35 @@ public unsafe sealed class Town : IDisposable
         Inputs.Dispose();
         characterOfBody.Dispose();
         R.Dispose();
+    }
+}
+
+public unsafe struct WrappedWorldQueries : IBodyQueries
+{
+    public World* W;
+
+    public WrappedWorldQueries(World* world) => W = world;
+
+    public bool CastRay<C>(in RayInput input, ref C collector) where C : struct, ICollector<RayHit> => W->CastRay(input, ref collector);
+    public bool CastShape<C>(in CastInput input, ref C collector) where C : struct, ICollector<CastHit> => W->CastShape(input, ref collector);
+    public bool Distance<C>(in DistanceInput input, ref C collector) where C : struct, ICollector<DistanceHit> => W->Distance(input, ref collector);
+    public void OverlapAabb<C>(in Aabb box, in Filter filter, ref C collector) where C : struct, IBodyCollector => W->OverlapAabb(box, filter, ref collector);
+    public bool BodyComponents(int body, out Pose pose, out BodyVelocity velocity, out BodyMass mass) => BodyMath.GetBodyComponents(*W, body, out pose, out velocity, out mass);
+    public bool IsDynamic(int body) => BodyMath.IsDynamic(*W, body);
+
+    public bool BodyPose(int body, out Pose pose)
+    {
+        bool ok = (uint)body < (uint)W->Bodies.Length && W->Bodies.Ptr[body].IsAlive;
+        pose = ok ? W->Bodies.Ptr[body].Pose : Pose.Identity;
+        return ok;
+    }
+
+    public bool BodyDistance(int shape, in Pose pose, int body, float maxDistance, out float distance, out V3 normal)
+    {
+        distance = 0f;
+        normal = default;
+        if ((uint)body >= (uint)W->Bodies.Length) return false;
+        ref var other = ref W->Bodies.Ptr[body];
+        return Narrow.DistanceShape(W->Shapes, shape, pose, other.Shape, other.Pose, maxDistance, out distance, out _, out normal, out _);
     }
 }
