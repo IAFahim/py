@@ -288,6 +288,7 @@ namespace Py.Unity
             int workers = PyBodies.WorkersFor(py.Workers, host->Count, 64);
             if (workers > 1 && workers > contextCount)
             {
+                if (contexts != null) state.CompleteDependency();
                 contexts = (CharacterContext*)PyMemory.Realloc(contexts, contextCount * sizeof(CharacterContext), workers * sizeof(CharacterContext), 64);
                 for (; contextCount < workers; contextCount++) contexts[contextCount] = CharacterContext.Create(0, contextCount);
             }

@@ -106,6 +106,53 @@ namespace Py.Unity
         }
 
         [Test]
+        public void GrowingWorkerScratchBetweenUpdatesKeepsTheSameResult()
+        {
+            long live = PyMemory.Live;
+            var serial = UpdateWithLimits(new[] { 1, 1, 1, 1, 1 });
+            Assert.AreEqual(serial, UpdateWithLimits(new[] { 2, 4, 1, 3, 4 }));
+            Assert.AreEqual(live, PyMemory.Live);
+        }
+
+        static ulong UpdateWithLimits(int[] limits)
+        {
+            var py = PyWorld.Create(200, limits[0]);
+            var asset = ScriptableObject.CreateInstance<PyCharacterAsset>();
+            try
+            {
+                using var ecs = new global::Unity.Entities.World("py worker limit changes");
+                var entities = ecs.EntityManager;
+                var owner = entities.CreateEntity();
+                entities.AddComponentData(owner, py);
+                int floor = py.Value->Shapes.AddBox(new V3(0f, -0.5f, 0f), new V3(400f, 0.5f, 20f), Q.Identity);
+                py.Value->AddStatic(floor, Pose.Identity, Filter.Default);
+                for (int i = 0; i < 193; i++) Runner(entities, asset, i * 2f);
+                var controller = ecs.CreateSystem<PyCharacterSystem>();
+                var step = ecs.CreateSystem<PyStepSystem>();
+                int tick = 0;
+                foreach (int limit in limits)
+                {
+                    py.Workers = limit;
+                    entities.SetComponentData(owner, py);
+                    for (int i = 0; i < 12; i++)
+                    {
+                        ecs.SetTime(new global::Unity.Core.TimeData(++tick * Dt, Dt));
+                        controller.Update(ecs.Unmanaged);
+                        step.Update(ecs.Unmanaged);
+                    }
+                }
+                entities.CompleteDependencyBeforeRW<PyWorld>();
+                Assert.AreEqual(tick, py.Value->Tick);
+                return py.Value->Digest();
+            }
+            finally
+            {
+                py.Dispose();
+                Object.DestroyImmediate(asset);
+            }
+        }
+
+        [Test]
         public void CrossingRunnerAndCarReplayTheImpactAcrossWorkerCounts()
         {
             CollectionAssert.AreEqual(ControllerTrace(1, true), ControllerTrace(4, true));
