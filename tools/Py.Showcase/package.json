@@ -5,6 +5,7 @@
   "scripts": {
     "build": "node build.mjs",
     "verify": "dotnet run -c Release -- verify",
+    "report": "dotnet run -c Release -- report",
     "test": "node check.mjs",
     "test:all": "node check.mjs --all"
   },
