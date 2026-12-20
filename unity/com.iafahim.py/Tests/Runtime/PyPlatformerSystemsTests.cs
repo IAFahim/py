@@ -16,6 +16,92 @@ namespace Py.Unity
             CollectionAssert.AreEqual(Trace(1), Trace(4));
         }
 
+        public struct Cohort : IComponentData { }
+
+        [Test]
+        public void CrouchingShapeIdsAndDigestsIgnoreProfileArchetypeOrder()
+        {
+            CollectionAssert.AreEqual(CrouchTrace(false, 1), CrouchTrace(true, 2));
+        }
+
+        static ulong[] CrouchTrace(bool reverse, int workers)
+        {
+            const int count = 68;
+            var py = PyWorld.Create(96, workers);
+            var actor = ScriptableObject.CreateInstance<PyCharacterAsset>();
+            var profile = ScriptableObject.CreateInstance<PyPlatformerAsset>();
+            try
+            {
+                using var ecs = new global::Unity.Entities.World("py crouch order");
+                var entities = ecs.EntityManager;
+                entities.AddComponentData(entities.CreateEntity(), py);
+                int floor = py.Value->Shapes.AddBox(-V3.Up * 0.5f, new V3(30f, 0.5f, 30f), Q.Identity);
+                py.Value->AddStatic(floor, Pose.Identity, Filter.Default);
+                int firstBody = py.Value->Bodies.Length;
+                var actors = new Entity[count];
+                var profiles = new PyPlatformerDefinition[count];
+                for (int j = 0; j < count; j++)
+                {
+                    int i = reverse ? count - 1 - j : j;
+                    var e = actors[i] = entities.CreateEntity();
+                    if (j % 2 == 0) entities.AddComponent<Cohort>(e);
+                    actor.Radius = i % 2 == 0 ? 0.375f : 0.5f;
+                    profile.CrouchHeight = 1.125f + i / 128f;
+                    var definition = actor.ToDefinition();
+                    var control = actor.ToControl();
+                    var position = new float3(i % 8 * 3, 0.01f, i / 8 * 3);
+                    entities.AddComponentData(e, new PySpawnOrder { Value = i });
+                    entities.AddComponentData(e, LocalTransform.FromPositionRotation(position, quaternion.identity));
+                    entities.AddComponentData(e, definition);
+                    entities.AddComponentData(e, control);
+                    entities.AddComponentData(e, new PyCharacterInput());
+                    entities.AddComponentData(e, new PyCharacterState());
+                    profiles[i] = profile.ToDefinition(definition, control);
+                }
+                var controller = ecs.CreateSystem<PyCharacterSystem>();
+                var step = ecs.CreateSystem<PyStepSystem>();
+                int firstShape = -1;
+                var trace = new ulong[16];
+                for (int tick = 0; tick < trace.Length; tick++)
+                {
+                    if (tick == 8)
+                    {
+                        firstShape = py.Value->Shapes.Shapes.Length;
+                        for (int j = 0; j < count; j++)
+                        {
+                            int i = reverse ? count - 1 - j : j;
+                            entities.AddComponentData(actors[i], profiles[i]);
+                            entities.AddComponentData(actors[i], new PyPlatformerInput { Held = PlatformerButtons.Crouch });
+                            entities.AddComponentData(actors[i], new PyPlatformerState());
+                        }
+                    }
+                    ecs.SetTime(new global::Unity.Core.TimeData((tick + 1) / 60d, 1f / 60f));
+                    controller.Update(ecs.Unmanaged);
+                    step.Update(ecs.Unmanaged);
+                    entities.CompleteAllTrackedJobs();
+                    trace[tick] = py.Value->Digest();
+                }
+                Assert.AreEqual(firstShape + count, py.Value->Shapes.Shapes.Length);
+                for (int i = 0; i < count; i++)
+                {
+                    int body = entities.GetComponentData<PyBody>(actors[i]).Id;
+                    Assert.AreEqual(firstBody + i, body);
+                    int shape = py.Value->Bodies[body].Shape;
+                    Assert.AreEqual(firstShape + i, shape);
+                    var capsule = py.Value->Shapes.Shapes[shape];
+                    Assert.AreEqual(profiles[i].Settings.Radius, capsule.Radius);
+                    Assert.AreEqual(profiles[i].CrouchHeight, capsule.B.y + capsule.Radius);
+                }
+                return trace;
+            }
+            finally
+            {
+                py.Dispose();
+                Object.DestroyImmediate(actor);
+                Object.DestroyImmediate(profile);
+            }
+        }
+
         static ulong[] Trace(int workers)
         {
             var py = PyWorld.Create(160, workers);
