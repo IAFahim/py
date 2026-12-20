@@ -17,7 +17,9 @@ static class Repo
 
     public static string Rel(string root, string path) => Path.GetRelativePath(root, path).Replace('\\', '/');
 
-    public static string Guid(string rel) => Convert.ToHexStringLower(MD5.HashData(Encoding.UTF8.GetBytes("com.iafahim.py/" + rel)));
+    public static string Guid(string rel) => rel == "studio-demos.json"
+        ? "83d67e98b39ae01ebbce582fb50daf8b"
+        : Convert.ToHexStringLower(MD5.HashData(Encoding.UTF8.GetBytes("com.iafahim.py/" + rel)));
 
     public static IEnumerable<string> Sources(string dir) => Directory
         .EnumerateFiles(dir, "*.cs", SearchOption.AllDirectories)

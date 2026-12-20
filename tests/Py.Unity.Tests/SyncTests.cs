@@ -33,9 +33,9 @@ public class SyncTests
             string rel = Repo.Rel(pkg, e);
             string meta = e + ".meta";
             Assert.True(File.Exists(meta), $"{rel} has no .meta; run tools/sync-unity.sh");
-            var m = Regex.Match(File.ReadAllText(meta), "^guid: ([0-9a-f]{32})$", RegexOptions.Multiline);
+            var m = Regex.Match(File.ReadAllText(meta), "^guid: ([0-9a-f]{32})\\r?$", RegexOptions.Multiline);
             Assert.True(m.Success, rel);
-            Assert.Equal(Repo.Guid(rel), m.Groups[1].Value);
+            Assert.True(Repo.Guid(rel) == m.Groups[1].Value, $"{rel} has an unexpected GUID");
             Assert.True(guids.Add(m.Groups[1].Value), rel);
         }
         foreach (var meta in Directory.EnumerateFiles(pkg, "*.meta", SearchOption.AllDirectories))

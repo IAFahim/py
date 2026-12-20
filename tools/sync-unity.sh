@@ -48,6 +48,7 @@ meta() {
   local path="$1" rel="$2"
   local guid
   guid="$(printf '%s' "com.iafahim.py/$rel" | md5sum | cut -c1-32)"
+  if [ "$rel" = "studio-demos.json" ]; then guid=83d67e98b39ae01ebbce582fb50daf8b; fi
   {
     printf 'fileFormatVersion: 2\nguid: %s\n' "$guid"
     if [ -d "$path" ]; then
