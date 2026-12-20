@@ -9,7 +9,8 @@ namespace Py.Unity
         struct Profile
         {
             public PlatformerParams Settings;
-            public uint Seen;
+            public float CrouchHeight;
+            public bool Seen;
             public bool Active;
             public bool EvaluateGrounding;
         }
@@ -24,12 +25,14 @@ namespace Py.Unity
         PlatformerSystem controller;
         Buf<Profile> profiles;
         Buf<Capsule> capsules;
-        uint frame;
+        int firstPending;
+        int lastPending;
         internal PyPlatformerEnvironment Environment;
 
         internal void Begin(int count)
         {
-            frame++;
+            firstPending = int.MaxValue;
+            lastPending = -1;
             while (controller.Count < count) controller.Add(V3.Up);
             profiles.Resize(count);
             Environment.Clear();
@@ -47,20 +50,47 @@ namespace Py.Unity
                 profile.EvaluateGrounding = characters.Props.Ptr[index].EvaluateGrounding;
                 profile.Active = true;
             }
-            profile.Seen = frame;
-            profile.Settings = definition.Settings;
+            profile.Seen = true;
             ref var settings = ref profile.Settings;
+            float radius = settings.Radius;
+            int shape = settings.CrouchShape;
+            settings = definition.Settings;
             settings.StandShape = characters.Colliders.Ptr[index].Shape;
-            settings.CrouchShape = !state.Crouched && (settings.Abilities & (PlatformerAbilities.Roll | PlatformerAbilities.Crouch)) == 0
-                ? settings.StandShape
-                : CrouchingShape(ref world.Shapes, settings.Radius, definition.CrouchHeight);
+            if (!state.Crouched && (settings.Abilities & (PlatformerAbilities.Roll | PlatformerAbilities.Crouch)) == 0)
+            {
+                profile.CrouchHeight = 0f;
+                settings.CrouchShape = settings.StandShape;
+            }
+            else
+            {
+                float height = M.Max(definition.CrouchHeight, 2f * settings.Radius);
+                if (height != profile.CrouchHeight || radius != settings.Radius || (uint)shape >= (uint)world.Shapes.Shapes.Length)
+                {
+                    profile.CrouchHeight = height;
+                    shape = CharacterConstants.None;
+                    firstPending = M.Min(firstPending, body);
+                    lastPending = M.Max(lastPending, body);
+                }
+                settings.CrouchShape = shape;
+            }
             state.Held &= ~input.Pressed;
             controller.Inputs.Ptr[index] = new PlatformerInput { Look = input.Look.ToPy(), Buttons = input.Pressed | input.Held };
         }
 
+        void ResolveCapsules(ref ShapeStore shapes, in CharacterSystem characters)
+        {
+            for (int body = firstPending; body <= lastPending; body++)
+            {
+                int index = characters.CharacterOf(body);
+                if ((uint)index >= (uint)profiles.Length) continue;
+                ref var profile = ref profiles.Ptr[index];
+                if (!profile.Seen || profile.Settings.CrouchShape >= 0) continue;
+                profile.Settings.CrouchShape = CrouchingShape(ref shapes, profile.Settings.Radius, profile.CrouchHeight);
+            }
+        }
+
         int CrouchingShape(ref ShapeStore shapes, float radius, float height)
         {
-            height = M.Max(height, 2f * radius);
             for (int i = 0; i < capsules.Length; i++)
             {
                 ref var entry = ref capsules.Ptr[i];
@@ -83,15 +113,17 @@ namespace Py.Unity
 
         internal void Prepare(ref World world, ref CharacterSystem characters)
         {
+            if (firstPending <= lastPending) ResolveCapsules(ref world.Shapes, characters);
             for (int i = 0; i < profiles.Length; i++)
             {
                 ref var profile = ref profiles.Ptr[i];
                 if (!profile.Active) continue;
-                if (profile.Seen != frame)
+                if (!profile.Seen)
                 {
                     Deactivate(ref world, ref characters, i);
                     continue;
                 }
+                profile.Seen = false;
                 ref var state = ref controller.States.Ptr[i];
                 if (state.Mode != PlatformerMode.Rope) continue;
                 if ((profile.Settings.Abilities & PlatformerAbilities.Rope) != 0 && Environment.HasAnchor(state)) continue;
@@ -111,6 +143,7 @@ namespace Py.Unity
             characters.Props.Ptr[index].EvaluateGrounding = profile.EvaluateGrounding;
             controller.States.Ptr[index] = default;
             profile.Active = false;
+            profile.Seen = false;
         }
 
         internal void Remove(int index)
