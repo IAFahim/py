@@ -53,17 +53,26 @@ namespace Py
             if (settings.MaxPacket < 0 || stride * slots > int.MaxValue || slots > 1 << 27)
                 throw new ArgumentOutOfRangeException(nameof(settings));
             link.Settings.MaxPacket = (int)stride;
-            link.Data = AlignedBuf<byte>.Exact(slots * link.Settings.MaxPacket);
-            link.Data.Resize(slots * link.Settings.MaxPacket);
-            link.Due = new Buf<long>(slots);
-            link.Due.Resize(slots);
-            link.Order = new Buf<long>(slots);
-            link.Order.Resize(slots);
-            link.Lengths = new Buf<int>(slots);
-            link.Lengths.Resize(slots);
-            link.schedule = new Buf<int>(slots);
-            link.Clear();
-            return link;
+            bool ready = false;
+            try
+            {
+                link.Data = AlignedBuf<byte>.Exact(slots * link.Settings.MaxPacket);
+                link.Data.Resize(slots * link.Settings.MaxPacket);
+                link.Due = new Buf<long>(slots);
+                link.Due.Resize(slots);
+                link.Order = new Buf<long>(slots);
+                link.Order.Resize(slots);
+                link.Lengths = new Buf<int>(slots);
+                link.Lengths.Resize(slots);
+                link.schedule = new Buf<int>(slots);
+                link.Clear();
+                ready = true;
+                return link;
+            }
+            finally
+            {
+                if (!ready) link.Dispose();
+            }
         }
 
         public readonly bool IsCreated => Due.IsCreated;
