@@ -83,16 +83,20 @@ namespace Py.Unity
     public struct PyBodyCleanup : ICleanupComponentData
     {
         public int Id;
+        internal int SpawnShapePlusOne;
     }
 
     struct PySuspendedShape : IComponentData
     {
         int indexPlusOne;
 
-        internal static void Save(EntityManager entities, Entity e, in World world, int body, bool suspended = false)
+        internal static void Save(EntityManager entities, Entity e, in World world, int body, bool suspended = false, int spawnShapePlusOne = 0)
         {
             if (suspended || entities.HasComponent<Disabled>(e))
-                entities.AddComponentData(e, new PySuspendedShape { indexPlusOne = world.BodyRef(body).Shape + 1 });
+                entities.AddComponentData(e, new PySuspendedShape
+                {
+                    indexPlusOne = spawnShapePlusOne > 0 ? spawnShapePlusOne : world.Bodies[body].Shape + 1
+                });
         }
 
         internal static PySuspendedShape Take(EntityManager entities, Entity e)
@@ -377,8 +381,9 @@ namespace Py.Unity
                 for (int i = 0; i < removed.Length; i++)
                 {
                     var e = removed[i];
-                    int id = entities.GetComponentData<PyBodyCleanup>(e).Id;
-                    PySuspendedShape.Save(entities, e, *world, id);
+                    var cleanup = entities.GetComponentData<PyBodyCleanup>(e);
+                    int id = cleanup.Id;
+                    PySuspendedShape.Save(entities, e, *world, id, spawnShapePlusOne: cleanup.SpawnShapePlusOne);
                     retired.Retire(id);
                     world->Remove(id);
                     entities.RemoveComponent<PyBody>(e);
@@ -398,7 +403,7 @@ namespace Py.Unity
                 var pose = body.Mode != PyBodyMode.Static && entities.HasComponent<LocalTransform>(e) ? PyBodies.PoseOf(entities.GetComponentData<LocalTransform>(e)) : body.Pose;
                 int id = PyBodies.Add(ref *world, body, pose, PySuspendedShape.Take(entities, e));
                 entities.AddComponentData(e, new PyBody { Id = id });
-                entities.AddComponentData(e, new PyBodyCleanup { Id = id });
+                entities.AddComponentData(e, new PyBodyCleanup { Id = id, SpawnShapePlusOne = world->Bodies[id].Shape + 1 });
                 if (body.Mode == PyBodyMode.Kinematic) entities.AddComponent<PyDriven>(e);
             }
             pending.Dispose();
