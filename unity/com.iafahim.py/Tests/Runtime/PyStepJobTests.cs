@@ -12,6 +12,71 @@ namespace Py.Unity
     {
         const int Ticks = 90;
 
+        [Test]
+        public void BurstWheelReactionsOnADynamicRaftAreIndependentOfGatherOrder()
+        {
+            var car = UnityEngine.ScriptableObject.CreateInstance<PyVehicleAsset>();
+            try
+            {
+                CollectionAssert.AreEqual(Raft(car, false), Raft(car, true));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(car);
+            }
+        }
+
+        static ulong[] Raft(PyVehicleAsset car, bool reorder)
+        {
+            var world = World.Create(16);
+            var host = PyVehicleHost.Create();
+            try
+            {
+                int deck = world.Shapes.AddBox(V3.Zero, new V3(9f, 0.35f, 17f), Q.Identity);
+                int raft = world.AddDynamic(deck, new Pose(Q.Identity, new V3(0, -0.35f, 0)), 9600f, Filter.Default);
+                world.MotionRef(raft).GravityFactor = 0;
+                var definition = car.ToDefinition();
+                int first = PyVehicleHost.AddChassis(ref world, definition, new Pose(Q.Identity, new V3(-2.55f, 0.722f, -1.13f)));
+                int second = PyVehicleHost.AddChassis(ref world, definition, new Pose(Q.Identity, new V3(2.17f, 0.741f, 0.62f)));
+                int count = car.Wheels.Length;
+                PyWheel* wheels = stackalloc PyWheel[2 * count];
+                for (int i = 0; i < 2 * count; i++) wheels[i] = new PyWheel { Spec = car.ToWheel(i % count) };
+                float* table = stackalloc float[car.TableLength];
+                for (int i = 0; i < car.TableLength; i++) table[i] = car.TableValue(i);
+                var states = new PyVehicleState[2];
+                var hashes = new ulong[Ticks];
+                var job = new PyVehicleTickJob { World = &world, Host = &host, DeltaTime = world.FixedDelta };
+                for (int tick = 0; tick < Ticks; tick++)
+                {
+                    int flip = reorder && tick % 3 != 2 ? 1 : 0;
+                    host.Clear();
+                    for (int j = 0; j < 2; j++)
+                    {
+                        int index = j ^ flip;
+                        var input = new PyVehicleInput { Throttle = 1, Steering = index == 0 ? -0.25f : 0.16f };
+                        host.Gather(index == 0 ? first : second, definition.Spec, states[index], input,
+                            wheels + index * count, count, table, car.TableLength);
+                    }
+                    world.UpdateBroadphase();
+                    job.Schedule().Complete();
+                    if (tick == 0) Assert.AreEqual(2 * count, world.Pushes.Length);
+                    for (int j = 0; j < 2; j++)
+                    {
+                        int index = j ^ flip;
+                        host.Scatter(j, ref states[index], wheels + index * count);
+                    }
+                    world.Step();
+                    hashes[tick] = world.Digest();
+                }
+                return hashes;
+            }
+            finally
+            {
+                host.Dispose();
+                world.Dispose();
+            }
+        }
+
         [BurstCompile(FloatPrecision.High, FloatMode.Strict, CompileSynchronously = true)]
         struct ControlProbe : IJob
         {
