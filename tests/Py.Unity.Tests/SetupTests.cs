@@ -118,6 +118,151 @@ public unsafe class SetupTests : IDisposable
     }
 
     [Fact]
+    public void ExistingShapeNumbersAndDefaultMotionStayCompatible()
+    {
+        Assert.Equal(0, (int)PyShapeKind.Box);
+        Assert.Equal(1, (int)PyShapeKind.Sphere);
+        Assert.Equal(2, (int)PyShapeKind.Capsule);
+        Assert.Equal(3, (int)PyShapeKind.Cylinder);
+        var asset = UnityEngine.ScriptableObject.CreateInstance<PyBodyAsset>();
+        var definition = Defined(asset, new UVector3(2f, 5f, 0f), UVector3.one);
+        Assert.Equal(Material.Default, definition.Material);
+        Assert.Equal(Filter.Default, definition.Filter);
+        var legacy = new PyBodyDefinition
+        {
+            Mode = PyBodyMode.Dynamic,
+            Material = Material.Default,
+            Filter = Filter.Default,
+            Mass = 1f,
+            Size = new V3(0.5f)
+        };
+        int a = PyBodies.Add(ref w, definition, definition.Pose);
+        int b = PyBodies.Add(ref w, legacy, definition.Pose);
+        var defaults = Motion.FromMass(w.Shapes[w.BodyRef(a).Shape].Mass, 1f);
+        Assert.Equal(defaults, w.MotionRef(a));
+        Assert.Equal(defaults, w.MotionRef(b));
+        Assert.Equal(BodyFlags.Alive | BodyFlags.Dynamic, w.BodyRef(a).Flags);
+    }
+
+    [Fact]
+    public void CylinderUsesFullHeightAndWidestRadialScale()
+    {
+        var asset = UnityEngine.ScriptableObject.CreateInstance<PyBodyAsset>();
+        asset.Shape = PyShapeKind.Cylinder;
+        asset.Radius = 0.25f;
+        asset.Height = 2f;
+        asset.Center = new UVector3(0.5f, 1f, -1f);
+        var definition = Defined(asset, new UVector3(0f, 6f, 0f), new UVector3(-2f, -3f, 4f));
+        int id = PyBodies.Add(ref w, definition, definition.Pose);
+        ref var shape = ref w.Shapes[w.BodyRef(id).Shape];
+        Assert.Equal(ShapeType.Cylinder, shape.Type);
+        Assert.Equal(new V3(1f, 3f, -4f), shape.A);
+        Assert.Equal(new V3(1f, 3f, 20f), shape.C);
+        Assert.Equal(new V3(0f, 0f, -5f), shape.LocalBounds.min);
+        Assert.Equal(new V3(2f, 6f, -3f), shape.LocalBounds.max);
+        w.UpdateBroadphase();
+        Assert.True(w.CastRay(new RayInput(new V3(1, 14, -4), new V3(1, 10, -4), Filter.Default), out RayHit hit));
+        Assert.Equal(id, hit.Body);
+        Assert.Equal(12f, hit.Position.y, 1e-4f);
+    }
+
+    [Theory]
+    [InlineData(PyShapeKind.Box)]
+    [InlineData(PyShapeKind.Capsule)]
+    [InlineData(PyShapeKind.Cylinder)]
+    public void StartingSpinUsesWorldDegreesAndTheActualSpawnRotation(PyShapeKind shape)
+    {
+        var asset = UnityEngine.ScriptableObject.CreateInstance<PyBodyAsset>();
+        asset.Shape = shape;
+        asset.InitialLinearVelocity = new UVector3(3f, 0f, -1f);
+        asset.InitialAngularVelocity = new UVector3(0f, 180f, 0f);
+        asset.LinearDamping = 0f;
+        asset.AngularDamping = 0.4f;
+        asset.GravityFactor = 0f;
+        var definition = Defined(asset, default, UVector3.one);
+        var pose = new Pose(M.AxisAngle(V3.Right, M.Pi * 0.5f), new V3(3f, 7f, 0f));
+        int id = PyBodies.Add(ref w, definition, pose);
+        var motion = w.MotionRef(id);
+        Assert.Equal(new V3(3f, 0f, -1f), motion.Linear);
+        var spin = (pose.rot * motion.CenterOfMass.rot) * motion.Angular;
+        Assert.InRange(M.Length(spin - V3.Up * M.Pi), 0f, 1e-5f);
+        Assert.Equal(0f, motion.LinearDamping);
+        Assert.Equal(0.4f, motion.AngularDamping);
+        Assert.Equal(0f, motion.GravityFactor);
+        w.Step();
+        Assert.Equal(7f, w.BodyRef(id).Pose.pos.y, 1e-5f);
+        Assert.True(w.BodyRef(id).Pose.pos.x > pose.pos.x);
+        asset.Mode = PyBodyMode.Kinematic;
+        int platform = Add(asset, new UVector3(-4f, 7f, 0f));
+        Assert.Equal(Motion.Kinematic, w.MotionRef(platform));
+    }
+
+    [Theory]
+    [InlineData(CollisionResponse.CollideRaiseEvents, 5, false, true)]
+    [InlineData(CollisionResponse.RaiseTriggerEvents, 5, false, true)]
+    [InlineData(CollisionResponse.RaiseTriggerEvents, 5, true, true)]
+    [InlineData(CollisionResponse.RaiseTriggerEvents, -5, false, false)]
+    [InlineData(CollisionResponse.None, 5, false, false)]
+    public void SurfacePolicyAndGroupReachRealContacts(CollisionResponse response, int group, bool kinematic, bool reports)
+    {
+        var sensor = UnityEngine.ScriptableObject.CreateInstance<PyBodyAsset>();
+        sensor.Mode = PyBodyMode.Static;
+        sensor.Shape = PyShapeKind.Cylinder;
+        sensor.Response = response;
+        sensor.FrictionCombine = CombinePolicy.Minimum;
+        sensor.RestitutionCombine = CombinePolicy.ArithmeticMean;
+        sensor.GroupIndex = group;
+        if (group > 0) sensor.CollidesWith = 0;
+        int target = Add(sensor, new UVector3(0f, 5f, 0f));
+        var material = w.Materials[w.BodyRef(target).Material];
+        Assert.Equal(response, material.Response);
+        Assert.Equal(CombinePolicy.Minimum, material.FrictionCombine);
+        Assert.Equal(CombinePolicy.ArithmeticMean, material.RestitutionCombine);
+        Assert.Equal(group, w.BodyRef(target).Filter.GroupIndex);
+        var mover = UnityEngine.ScriptableObject.CreateInstance<PyBodyAsset>();
+        mover.Shape = PyShapeKind.Sphere;
+        mover.Mode = kinematic ? PyBodyMode.Kinematic : PyBodyMode.Dynamic;
+        mover.ReportTriggers = kinematic;
+        mover.GroupIndex = group;
+        int actor = Add(mover, new UVector3(0.75f, 5f, 0f));
+        w.Step();
+        Assert.Equal(reports ? 1 : 0, w.Events.Length);
+        if (!reports) return;
+        var contact = w.Events[0];
+        Assert.Equal(target, contact.BodyA);
+        Assert.Equal(actor, contact.BodyB);
+        Assert.Equal(ContactKind.Enter, contact.Kind);
+        Assert.Equal(response == CollisionResponse.RaiseTriggerEvents, contact.IsTrigger != 0);
+        if (contact.IsTrigger != 0) Assert.Equal(0.75f, w.BodyRef(actor).Pose.pos.x);
+    }
+
+    [Fact]
+    public void CylinderDefinitionPreviewAndSpawnReuseReservedStorage()
+    {
+        var asset = UnityEngine.ScriptableObject.CreateInstance<PyBodyAsset>();
+        asset.Shape = PyShapeKind.Cylinder;
+        asset.Response = CollisionResponse.RaiseTriggerEvents;
+        w.Shapes.Shapes.Reserve(64);
+        int first = Add(asset, default);
+        PyGizmos.Body(Defined(asset, default, UVector3.one), default, UQuaternion.identity);
+        var shapes = w.Shapes.Shapes.Ptr;
+        var bodies = w.Bodies.Ptr;
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 60; i++)
+        {
+            var position = new UVector3(i, 8f, 0f);
+            var definition = Defined(asset, position, UVector3.one);
+            PyGizmos.Body(definition, position, UQuaternion.identity);
+            PyBodies.Add(ref w, definition, definition.Pose);
+        }
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+        Assert.Equal(0, bytes);
+        Assert.True(shapes == w.Shapes.Shapes.Ptr && bodies == w.Bodies.Ptr);
+        Assert.Equal(w.BodyRef(first).Material, w.BodyRef(first + 60).Material);
+        Assert.Equal(2, w.Materials.Length);
+    }
+
+    [Fact]
     public void CharacterAssetDefaultsAreTheLibrarysOwn()
     {
         var asset = UnityEngine.ScriptableObject.CreateInstance<PyCharacterAsset>();

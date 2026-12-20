@@ -8,9 +8,10 @@ namespace Py.Unity
 {
     public enum PyShapeKind : byte
     {
-        Box,
-        Sphere,
-        Capsule
+        Box = 0,
+        Sphere = 1,
+        Capsule = 2,
+        Cylinder = 3
     }
 
     public enum PyBodyMode : byte
@@ -30,6 +31,13 @@ namespace Py.Unity
         public float Mass;
         public PyShapeKind Shape;
         public PyBodyMode Mode;
+        public byte OverrideMotion;
+        public byte ReportTriggers;
+        public V3 InitialLinearVelocity;
+        public V3 InitialAngularVelocity;
+        public float LinearDamping;
+        public float AngularDamping;
+        public float GravityFactor;
     }
 
     public struct PyBodyCleanup : ICleanupComponentData
@@ -68,6 +76,14 @@ namespace Py.Unity
         internal readonly int Capsule(ref ShapeStore shapes, V3 a, V3 b, float radius) =>
             Matches(shapes, ShapeType.Capsule, a, b, radius) ? indexPlusOne - 1 : shapes.AddCapsule(a, b, radius);
 
+        internal readonly int Cylinder(ref ShapeStore shapes, V3 center, float radius, float halfHeight)
+        {
+            const int sides = 20;
+            if (Matches(shapes, ShapeType.Cylinder, center, default, 0f) &&
+                shapes[indexPlusOne - 1].C.Equals(new V3(radius, halfHeight, sides))) return indexPlusOne - 1;
+            return shapes.AddCylinder(center, Q.Identity, radius, halfHeight, sides);
+        }
+
         internal readonly int Box(ref ShapeStore shapes, V3 center, V3 size) =>
             Matches(shapes, ShapeType.Box, center, size, 0f) ? indexPlusOne - 1 : shapes.AddBox(center, size, Q.Identity);
     }
@@ -96,6 +112,8 @@ namespace Py.Unity
             {
                 case PyShapeKind.Sphere:
                     return saved.Sphere(ref shapes, body.Center, body.Size.x);
+                case PyShapeKind.Cylinder:
+                    return saved.Cylinder(ref shapes, body.Center, body.Size.x, body.Size.y);
                 case PyShapeKind.Capsule:
                     var halfSegment = new V3(0f, body.Size.y, 0f);
                     return saved.Capsule(ref shapes, body.Center - halfSegment, body.Center + halfSegment, body.Size.x);
@@ -117,15 +135,34 @@ namespace Py.Unity
         {
             int shape = AddShape(ref world.Shapes, body, saved);
             ushort material = MaterialIndex(ref world, body.Material);
+            int id;
             switch (body.Mode)
             {
                 case PyBodyMode.Dynamic:
-                    return world.AddDynamic(shape, pose, body.Mass, body.Filter, material);
+                    id = world.AddDynamic(shape, pose, body.Mass, body.Filter, material);
+                    if (body.OverrideMotion != 0)
+                    {
+                        ref var motion = ref world.MotionRef(id);
+                        motion.Linear = body.InitialLinearVelocity;
+                        if (!body.InitialAngularVelocity.Equals(V3.Zero))
+                            motion.Angular = M.Conjugate(pose.rot * motion.CenterOfMass.rot) * body.InitialAngularVelocity;
+                        motion.LinearDamping = body.LinearDamping;
+                        motion.AngularDamping = body.AngularDamping;
+                        motion.GravityFactor = body.GravityFactor;
+                    }
+                    break;
                 case PyBodyMode.Kinematic:
-                    return world.AddKinematic(shape, pose, body.Filter, material);
+                    id = world.AddKinematic(shape, pose, body.Filter, material);
+                    break;
                 default:
-                    return world.AddStatic(shape, pose, body.Filter, material);
+                    id = world.AddStatic(shape, pose, body.Filter, material);
+                    break;
             }
+            if (body.Material.Response == CollisionResponse.CollideRaiseEvents)
+                world.BodyRef(id).Flags |= BodyFlags.ReportContacts;
+            if (body.ReportTriggers != 0 || body.Material.Response == CollisionResponse.RaiseTriggerEvents)
+                world.BodyRef(id).Flags |= BodyFlags.ReportTriggers;
+            return id;
         }
 
         internal static EntityQuery RemovedQuery<TCleanup, TDefinition>(ref SystemState state, params ComponentType[] required)
