@@ -140,6 +140,7 @@ namespace Py
             v.Fields = null;
 #endif
             bool layered = LayeredRaysReady;
+            int singleStatic = StaticTree.Items.Length == 1 && StaticTree.Wide.Length != 0 ? StaticTree.Items.Ptr[0] : -1;
             int end = start + count;
             for (int b0 = start; b0 < end; b0 += RayBlock)
             {
@@ -164,7 +165,12 @@ namespace Py
                     v.SubKey = 0;
                     v.Normal = default;
                     v.Slot = i - b0;
-                    StaticTree.SweepPruned(input.Origin, v.Delta, default, 1f, ref v);
+                    if (singleStatic >= 0)
+                    {
+                        float max = 1f;
+                        v.Visit(singleStatic, ref max);
+                    }
+                    else StaticTree.SweepPruned(input.Origin, v.Delta, default, 1f, ref v);
                     if (layered) DynamicTree.SweepLayered(input.Origin, v.Delta, default, v.Best, input.Filter, ref v);
                     else DynamicTree.Sweep(input.Origin, v.Delta, default, v.Best, ref v);
                     ref var slot = ref slots[i - b0];

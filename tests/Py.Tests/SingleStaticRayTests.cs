@@ -13,6 +13,17 @@ public unsafe class SingleStaticRayTests
         Assert.Equal(BitConverter.SingleToInt32Bits(expected.z), BitConverter.SingleToInt32Bits(actual.z));
     }
 
+    static void Same(in RayCastHit expected, in RayCastHit actual)
+    {
+        Assert.Equal(expected.Body, actual.Body);
+        Assert.Equal(expected.SubKey, actual.SubKey);
+        Assert.Equal(expected.Material, actual.Material);
+        Assert.Equal(BitConverter.SingleToInt32Bits(expected.Distance), BitConverter.SingleToInt32Bits(actual.Distance));
+        Same(expected.Point, actual.Point);
+        Same(expected.Normal, actual.Normal);
+        Same(expected.PointVelocity, actual.PointVelocity);
+    }
+
     static int Compare(in World world, RayCastInput* inputs, int count)
     {
         RayCastHit* hits = stackalloc RayCastHit[count + 2];
@@ -26,13 +37,7 @@ public unsafe class SingleStaticRayTests
             RayCastHit single;
             world.CastRays(inputs + i, &single, 0, 1);
             if (single.Body >= 0) found++;
-            Assert.Equal(single.Body, hits[i].Body);
-            Assert.Equal(single.SubKey, hits[i].SubKey);
-            Assert.Equal(single.Material, hits[i].Material);
-            Assert.Equal(BitConverter.SingleToInt32Bits(single.Distance), BitConverter.SingleToInt32Bits(hits[i].Distance));
-            Same(single.Point, hits[i].Point);
-            Same(single.Normal, hits[i].Normal);
-            Same(single.PointVelocity, hits[i].PointVelocity);
+            Same(single, hits[i]);
         }
         return found;
     }
@@ -87,6 +92,58 @@ public unsafe class SingleStaticRayTests
             inputs[n].Filter = Ground;
             world.BodyRef(hidden).Mode = 0;
             Compare(world, inputs, n);
+        }
+        finally
+        {
+            world.Dispose();
+        }
+    }
+
+    [Theory]
+    [InlineData(ShapeType.Box, true)]
+    [InlineData(ShapeType.Mesh, false)]
+    [InlineData(ShapeType.Heightfield, true)]
+    public void SingleStaticAndMovingBodiesMatchTreeAcrossBlocks(ShapeType type, bool layered)
+    {
+        var world = World.Create(16);
+        try
+        {
+            world.DynamicTree.Layered = layered;
+            int box = world.Shapes.AddBox(default, new V3(0.25f), Q.Identity);
+            int shape = type switch
+            {
+                ShapeType.Mesh => world.Shapes.AddMesh(new[] { V3.Zero, 2f * V3.Right, 2f * V3.Forward, new V3(2f, 0f, 2f) },
+                    new[] { 0, 2, 1, 1, 2, 3 }),
+                ShapeType.Heightfield => world.Shapes.AddHeightfield(new float[9], 3, 3, new V3(1f)),
+                _ => world.Shapes.AddBox(new V3(1f, -0.25f, 1f), new V3(1f, 0.25f, 1f), Q.Identity)
+            };
+            int floor = world.AddStatic(shape, Pose.Identity, Ground);
+            int platform = world.AddKinematic(box, new Pose(Q.Identity, new V3(0.5f)), new Filter(2, 2));
+            world.MotionRef(platform).Linear = V3.Right;
+            world.UpdateBroadphase();
+            Assert.Equal(1, world.StaticTree.Items.Length);
+            const int count = 35;
+            RayCastInput* inputs = stackalloc RayCastInput[count + 1];
+            RayCastHit* hits = stackalloc RayCastHit[count + 1];
+            RayCastHit* expected = stackalloc RayCastHit[count + 1];
+            for (int i = 1; i <= count; i++)
+                inputs[i] = new RayCastInput
+                {
+                    Origin = new V3(i % 7 == 0 ? 3f : 0.5f, 2f, 0.5f),
+                    Direction = V3.Down, MaxDistance = 3f, Filter = i % 3 == 0 ? Ground : Filter.Default,
+                    IgnoreBody = i % 5 == 0 ? floor : i % 2 == 0 ? platform : -1
+                };
+            world.CastRays(inputs, hits, 1, count);
+            Assert.Equal(platform, hits[1].Body);
+            Same(V3.Right, hits[1].PointVelocity);
+            Assert.Equal(floor, hits[2].Body);
+            Assert.Equal(floor, hits[3].Body);
+            Assert.Equal(-1, hits[7].Body);
+            world.AddStatic(box, new Pose(Q.Identity, 100f * V3.Right), Ground);
+            world.UpdateBroadphase();
+            Assert.Equal(2, world.StaticTree.Items.Length);
+            world.CastRays(inputs, expected, 1, count);
+            for (int i = 1; i <= count; i++) Same(expected[i], hits[i]);
         }
         finally
         {
