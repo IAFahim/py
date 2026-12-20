@@ -47,6 +47,12 @@ namespace Py.Vehicles
             return true;
         }
 
+        public static bool Advance(ReadOnlySpan<Gate> gates, ref RaceProgress progress, V3 from, V3 to, long tick, int laps)
+        {
+            if (laps < 1 || laps == int.MaxValue || Finished(progress, laps) || (progress.Lap > 0 && tick <= progress.LastTick)) return false;
+            return Advance(gates, ref progress, from, to, tick);
+        }
+
         public static int Score(in RaceProgress progress, int gateCount) =>
             progress.Lap == 0 ? 0 : (progress.Lap - 1) * gateCount + (progress.Next == 0 ? gateCount : progress.Next);
 
