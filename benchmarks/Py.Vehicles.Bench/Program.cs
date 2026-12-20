@@ -13,7 +13,17 @@ namespace Py.Vehicles.Bench
         public static int Main(string[] args)
         {
             if (Array.IndexOf(args, "--net-memory") >= 0) return NetMemory.Run();
-            if (Array.IndexOf(args, "--net-loop") >= 0) return NetLoop.Run();
+            int network = Array.IndexOf(args, "--net-loop");
+            if (network >= 0)
+            {
+                int kib = 128;
+                if (network + 1 < args.Length && (!int.TryParse(args[network + 1], out kib) || kib < 1 || kib > 32767))
+                {
+                    Console.Error.WriteLine("Supply a prediction budget between 1 and 32767 KiB per tick.");
+                    return 1;
+                }
+                return NetLoop.Run(kib);
+            }
             int methods = Array.IndexOf(args, "--methods");
             if (methods >= 0)
             {

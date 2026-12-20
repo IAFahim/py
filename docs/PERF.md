@@ -1,3 +1,87 @@
+# Py performance
+
+## Multiplayer and world budgets, 21 December 2026
+
+Start with the cost of the whole simulation. A faster queue, smaller history or cheaper setup does not scale every frame by the same factor. These are x64 .NET 10 Release numbers on Ryzen 5 8500G Linux PCs, with tiered compilation off. All measurements are specific to their workloads.
+
+### Driving under delay and loss
+
+[NetLoop](../benchmarks/Py.Vehicles.Bench/NetLoop.cs) drives eight cars in one authoritative simulation plus one predicted simulation per client. The local network simulator uses three ticks of latency, up to two more ticks of jitter and 5% loss in each direction. Each direction has 96 slots of 1,200 bytes. The test runs 160 ticks before timing 512 more. It includes resimulation, encoding, delivery and decoding. No socket, renderer or external transport runs in this test.
+
+The baseline is 21939aa with the new benchmark driver. The updated runtime is the one shipped with this report. The comparison used nine alternating pairs pinned to CPU 5 on a second Linux machine. The tables give medians across runs. Percentage changes use the median of the paired ratios. The memory column counts live Py native bytes across server, clients and simulated links, including Py allocator headers. It excludes the managed heap, the harness packet pointer and process overhead.
+
+| Clients | Median µs per tick, before → after | Paired time change | p99 µs, before → after | Native bytes, before → after | Native calls during timed ticks |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 163.90 → 155.45 | −4.78% | 810.03 → 838.36 | 26,131,280 → 9,103,408 | 41 → 46 |
+| 4 | 525.30 → 502.26 | −4.19% | 1,020.83 → 988.75 | 78,685,544 → 35,971,176 | 112 → 118 |
+| 8 | 1,006.03 → 965.49 | −4.36% | 1,731.57 → 1,671.13 | 148,744,392 → 71,776,200 | 215 → 190 |
+
+Each pair matched final server and client simulation digests, entity bytes and resimulation counts. With eight clients, the run replayed 32,570 ticks and emitted 1,167,950 bytes of entity packets. The timed thread allocated zero managed bytes. New peaks in contacts and solver scratch still caused native allocations. One-client p99 rose 3.54% in paired comparisons. A separate seven-pair run on a shared developer PC saw 4.12% fewer instructions across the three loops and greater timing variance.
+
+### Tune the memory budget
+
+Use the optional argument to `--net-loop` to set the per-tick prediction budget in KiB. The configured history is 64 ticks. Choose a budget that fits peak solver state as well as the initial vehicle state. The harness fails on any capture failure.
+
+| Per-tick budget | Live native bytes at eight clients | Result for this trace |
+|---:|---:|---|
+| 128 KiB | 71,776,200 | Reference run |
+| 32 KiB | 21,444,552 | Same digest |
+| 16 KiB | 13,055,944 | Same digest |
+| 8 KiB | 8,861,640 | Same digest |
+| 4 KiB | — | Failed at one client with 621 capture failures |
+
+Keep margin for new geometry, more bodies and harder impacts. These smaller budgets are configuration changes. The default benchmark remains 128 KiB.
+
+### Replication setup
+
+[NetMemory](../benchmarks/Py.Vehicles.Bench/NetMemory.cs) isolates constructor requests to the Py allocator after creating a vehicle simulation. It uses `Production`, 128 KiB per tick, a 50 m view and a 600-byte packet budget. Each of nine paired runs takes the median of 11 creates after three warm-ups. The client cost is for one client. Initialization times depend on allocator reuse and page faults.
+
+| Cars / connected clients | Server native bytes, before → after | Server setup µs | Client native bytes, before → after | Client setup µs |
+|---|---:|---:|---:|---:|
+| 1 / 1 | 8,441,216 → 46,036 | 106.2 → 3.1 | 16,805,456 → 8,410,240 | 209.9 → 104.1 |
+| 8 / 8 | 9,574,496 → 918,096 | 137.3 → 24.9 | 16,938,704 → 8,514,816 | 6,480.5 → 105.8 |
+| 32 / 8 | 13,007,008 → 3,568,880 | 214.1 → 81.5 | 17,403,664 → 8,872,256 | 6,534.9 → 112.1 |
+
+The one-car server needs about 1/183 of its former replication allocation. The advertised snapshot buffer shrank from 229,440 bytes to 327 for one car or 600 for eight or 32. This is a bound for the caller's buffer. Wire traffic stayed the same. Lifecycle mode skips unused channels. The other presets still support full joins.
+
+### Smaller kernels and trade-offs
+
+- In seven alternating pairs, the simulated NetLink queue got 1.41× faster for a single client, 1.69× for 64 bursty clients and 2.39× for 32 saturated clients. With 64 mostly idle links reserving 4,096 slots each, sparse traffic reached 320×. A 96-byte payload with 4,096 slots uses 622,784 bytes per link, up from 606,384 because of the index. At 1,200 bytes and 96 slots, each link fell from 133,808 to 120,000 bytes.
+- In five pairs, tracking 4,096 ascending hitbox IDs changed append time from 741.72 to 6.66 ns per ID, lookup from 1,116.25 to 66.33 ns and reverse removal from 750.21 to 4.55 ns. At 64 IDs, append fell from 16.30 to 6.82 ns. Inserting in the middle still moves entries. This measures registration and lookup, excluding raycasts.
+- Pooled target identity costs memory and some hit-test time. In seven pairs with 64 cars and 64 ticks, adding generation checks took cached shots from 143 to 152 ns, fresh interpolated shots from 1,537 to 1,548 ns and server setup from 1,213,008 to 1,229,904 native bytes. The two-argument pose history retains its original native storage. A vehicle's shot result now carries the target generation. Input packet layouts are unchanged.
+- In five runs, saving and restoring 10,000 characters with 12,520 active contacts took 467.8 µs with dense snapshots and 135.5 µs with packed hits. Snapshot payload capacity fell from 12,845,056 to 5,046,272 bytes. Both profiles used zero managed bytes after warm-up. The packed representation is opt-in. It can grow as the peak contact count increases. Skipping unused slope work in movement also cut instructions by 1.69% across a separate 120-frame character run.
+
+### World scratch and collision trees
+
+Seven alternating pairs isolated world scratch changes at fixed scene capacity. The worlds matched digests. After 32 warm-up steps, the updated worlds made no more native allocations in these fixed-contact scenes. Warm timings use one worker unless indicated.
+
+| Workload | Retained native bytes, before → after | Paired step time change |
+|---|---:|---:|
+| 128 empty worlds | 136,326,144 → 36,307,968 | −45.33% |
+| 128 worlds, eight moving bodies, capacity 16 | 19,186,688 → 8,301,568 | −15.40% |
+| 128 worlds, eight moving bodies, default capacity | 143,541,248 → 39,758,848 | −15.96% |
+| Eight worlds, eight moving bodies out of 4,096 | 40,496,448 → 15,641,408 | −2.34% |
+| Eight busy worlds, 511 moving bodies each | 9,532,352 → 6,790,080 | −1.10% |
+| 32 small worlds, four workers | 13,680,080 → 2,693,888 | −17.83% |
+
+A separate allocation trace found a short-lived task stack on every binary-to-wide tree conversion. Pending nodes now hold their own work links until their four source lanes are written. The regression case dropped from 150 native allocations to zero over 50 rebuilds. Seven alternating pairs measured 70.09 → 27.14 ns for eight items and 22.74 → 18.75 µs for 4,096. Across the four tree sizes, retired instructions dropped 22.22% and cycles dropped 24.86%. The x64 JIT emitted 1,139 bytes for the new collapse method versus 1,233 for the original entry point.
+
+### Reproduce
+
+Build in Release. On Linux pin repeated runs to the same idle core and alternate revisions. Check the digest, capture failures and memory counters alongside time. For a historical baseline, copy the benchmark drivers into a separate checkout while keeping its original runtime.
+
+```sh
+export DOTNET_TieredCompilation=0
+dotnet run -c Release --project benchmarks/Py.Vehicles.Bench -- --net-loop 128
+dotnet run -c Release --project benchmarks/Py.Vehicles.Bench -- --net-loop 16
+dotnet run -c Release --project benchmarks/Py.Vehicles.Bench -- --net-memory
+dotnet run -c Release --project benchmarks/Py.Character.Bench -- rollback 10000 400
+dotnet run -c Release --project benchmarks/Py.Bench -- hitbox-ids
+dotnet run -c Release --project benchmarks/Py.Bench -- memory default 128 384
+dotnet run -c Release --project benchmarks/Py.Bench -- memory small 32 128 4
+dotnet run -c Release --project benchmarks/Py.Micro -- --filter '*NetLinkBench*' '*LagGenerationBench*' '*WideBench.Collapse*'
+```
+
 # Performance pass on the core step (`core/perf`)
 
 ## Method
