@@ -105,9 +105,15 @@ namespace Py.Unity
             CollectionAssert.AreEqual(ControllerTrace(1), ControllerTrace(4));
         }
 
-        static ulong[] ControllerTrace(int workers)
+        [Test]
+        public void CrossingRunnerAndCarReplayTheImpactAcrossWorkerCounts()
         {
-            const int Players = 193, Cars = 49, Frames = 120;
+            CollectionAssert.AreEqual(ControllerTrace(1, true), ControllerTrace(4, true));
+        }
+
+        static ulong[] ControllerTrace(int workers, bool crossing = false)
+        {
+            int players = crossing ? 65 : 193, cars = crossing ? 17 : 49, frames = crossing ? 420 : 120;
             var py = PyWorld.Create(320, workers);
             var actor = ScriptableObject.CreateInstance<PyCharacterAsset>();
             var asset = ScriptableObject.CreateInstance<PyVehicleAsset>();
@@ -120,46 +126,66 @@ namespace Py.Unity
                 int floor = world->Shapes.AddBox(new V3(0f, -0.5f, 0f), new V3(350f, 0.5f, 350f), Q.Identity);
                 world->AddStatic(floor, Pose.Identity, Filter.Default);
                 int crate = world->Shapes.AddBox(V3.Zero, new V3(0.45f, 0.45f, 0.45f), Q.Identity);
-                for (int i = 0; i < 32; i++)
+                for (int i = 0; !crossing && i < 32; i++)
                     world->AddDynamic(crate, new Pose(Q.Identity, new V3(-50f, 0.46f, 2f * i)), 10f, Filter.Default);
-                var runners = new Entity[Players];
-                var vehicles = new Entity[Cars];
-                for (int i = 0; i < Players; i++)
+                var runners = new Entity[players];
+                var vehicles = new Entity[cars];
+                for (int i = 0; i < players; i++)
                 {
                     var e = runners[i] = Runner(entities, actor, 0f);
+                    if (crossing)
+                    {
+                        entities.SetComponentData(e, LocalTransform.FromPosition(new float3(-60f, 0.05f, 2f * i)));
+                        continue;
+                    }
                     float side = i < 97 ? -1f : 1f;
                     entities.SetComponentData(e, LocalTransform.FromPosition(new float3(-50f + side * 2f, 0.05f, 2f * (i % 97))));
                     entities.SetComponentData(e, new PyCharacterInput { Move = new float3(-side, 0f, 0f) });
                 }
-                for (int i = 0; i < Cars; i++)
+                for (int i = 0; i < cars; i++)
                 {
                     var e = vehicles[i] = Vehicle(entities, asset);
-                    entities.SetComponentData(e, LocalTransform.FromPosition(new float3(4f + 5f * i, 0.8f, 0f)));
+                    var position = crossing ? new float3(5f + 6f * i, 0.75f, 0f) : new float3(4f + 5f * i, 0.8f, 0f);
+                    entities.SetComponentData(e, LocalTransform.FromPosition(position));
                 }
                 var systems = new[] { ecs.CreateSystem<PyCharacterSystem>(), ecs.CreateSystem<PyVehicleSystem>(), ecs.CreateSystem<PyStepSystem>() };
-                var trace = new ulong[Frames];
+                var trace = new ulong[frames];
                 double time = 0;
-                for (int i = 0; i < Frames; i++)
+                int car = -1, pedestrian = -1;
+                bool impact = false;
+                for (int i = 0; i < frames; i++)
                 {
-                    if (i == 47)
-                        for (int j = 0; j < Players; j += 7) entities.SetComponentData(runners[j], new PyCharacterInput { Jump = true });
-                    if (i == 68)
-                        for (int j = 0; j < Cars; j += 3) entities.SetComponentData(vehicles[j], new PyVehicleInput { Steering = 0.35f, Brake = 0.8f });
+                    if (!crossing && i == 47)
+                        for (int j = 0; j < players; j += 7) entities.SetComponentData(runners[j], new PyCharacterInput { Jump = true });
+                    if (!crossing && i == 68)
+                        for (int j = 0; j < cars; j += 3) entities.SetComponentData(vehicles[j], new PyVehicleInput { Steering = 0.35f, Brake = 0.8f });
                     Tick(ecs, systems, 1, ref time);
+                    if (crossing && i == 0)
+                    {
+                        car = entities.GetComponentData<PyBody>(vehicles[0]).Id;
+                        pedestrian = entities.GetComponentData<PyBody>(runners[56]).Id;
+                        world->BodyRef(car).Flags |= BodyFlags.ReportContacts;
+                    }
+                    for (int j = 0; j < world->Events.Length; j++)
+                    {
+                        var contact = world->Events.Ptr[j];
+                        if ((contact.BodyA == car && contact.BodyB == pedestrian) || (contact.BodyB == car && contact.BodyA == pedestrian)) impact = true;
+                    }
                     ulong hash = world->Digest();
-                    for (int j = 0; j < Players; j++)
+                    for (int j = 0; j < players; j++)
                     {
                         var state = entities.GetComponentData<PyCharacterState>(runners[j]);
                         hash = PyHash.Mix(hash ^ math.asuint(state.Velocity.x) ^ ((ulong)math.asuint(state.Velocity.y) << 32));
                     }
-                    for (int j = 0; j < Cars; j++)
+                    for (int j = 0; j < cars; j++)
                     {
                         var wheels = entities.GetBuffer<PyWheel>(vehicles[j], true);
                         for (int w = 0; w < wheels.Length; w++) hash = PyHash.Mix(hash ^ math.asuint(wheels[w].State.AngularVelocity));
                     }
                     trace[i] = hash;
                 }
-                Assert.AreEqual(Frames, world->Tick);
+                if (crossing) Assert.IsTrue(impact);
+                Assert.AreEqual(frames, world->Tick);
                 Assert.Greater(entities.GetComponentData<LocalTransform>(vehicles[1]).Position.z, 1f);
                 return trace;
             }
