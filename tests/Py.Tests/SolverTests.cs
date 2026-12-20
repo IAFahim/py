@@ -6,10 +6,10 @@ namespace Py.Tests;
 
 public unsafe class SolverTests
 {
-    static World Scene(out int ground)
+    static World Scene(out int ground, float extent = 50f)
     {
         var w = World.Create();
-        int g = w.Shapes.AddBox(new V3(0f, -0.5f, 0f), new V3(50f, 0.5f, 50f), Q.Identity);
+        int g = w.Shapes.AddBox(new V3(0f, -0.5f, 0f), new V3(extent, 0.5f, extent), Q.Identity);
         ground = w.AddStatic(g, Pose.Identity, Filter.Default);
         return w;
     }
@@ -486,7 +486,7 @@ public unsafe class SolverTests
 
     static World Pile(int count, ulong seed)
     {
-        var w = Scene(out _);
+        var w = Scene(out _, 100f);
         int box = w.Shapes.AddBox(V3.Zero, new V3(0.4f, 0.3f, 0.5f), Q.Identity);
         int ball = w.Shapes.AddSphere(V3.Zero, 0.35f);
         int cap = w.Shapes.AddCapsule(new V3(0f, -0.3f, 0f), new V3(0f, 0.3f, 0f), 0.25f);

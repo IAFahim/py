@@ -7,8 +7,8 @@ namespace Py.Tests;
 
 public unsafe class FeatureSpeedTests
 {
-    const ulong VolumeGolden = 0xC810E4A1F0355B70ul;
-    const ulong VolumeKernelGolden = 0x98776889EE1DA852ul;
+    const ulong VolumeGolden = 0x14FB5C32D8EC017Dul;
+    const ulong VolumeKernelGolden = 0x3299E34EC56175BEul;
     const ulong PileGolden = 0x19D516A672E3CDA2ul;
     const ulong PoseGolden = 0x8FBB860BA1ABB208ul;
     const ulong ProjectileGolden = 0x23526980851BFF3Bul;
