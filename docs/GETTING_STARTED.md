@@ -234,6 +234,8 @@ public static void Shove(ref World world, int body, V3 impulse) =>
 
 Other things you can do to a body: `world.Remove(id)`, `world.SetMass(id, mass)`, `world.SetStaticPose(id, pose)` for a static body you move rarely, `world.SetBullet(id, true)` for small fast bodies, and `world.Wake(id)` if it fell asleep.
 
+Removing a body retires its queued pushes, forces, torques, mode spans and cached contact impulses. The joint slots stay in place, disabled with both endpoints cleared. Removing a support wakes its sleeping partners. Reusing a slot with `AddDynamic` or `Revive` starts a new lifetime. Attach fresh joints and queue new inputs after spawning. If a replacement immediately touches the same partner, the next tick reports the previous pair's `Leave` followed by the new pair's `Enter`. Events carry numeric IDs, so keep an ownership history when routing them to game objects.
+
 ### Change a collider on a physics tick
 
 Create both shapes and materials before the first snapshot. Choose one at a tick boundary after all earlier jobs have finished. This example switches a barrier between two existing shapes.
@@ -245,7 +247,7 @@ public static bool SetBarrier(ref World world, int body, int open, int closed, u
 
 `TrySetCollider` returns false for a missing or dead body, an invalid shape index or an unknown material. Repeating an unchanged assignment succeeds without waking the body. A replacement preserves the body ID, pose and reporting flags. A dynamic body keeps its mass, linear velocity and world spin. Its centre of mass and inertia follow the new shape. A kinematic body keeps its driven pivot. The supplied filter becomes the base filter. An active `ModeSpan` with `ReplaceFilter` takes precedence until it ends.
 
-`Step` refreshes the broadphase. For queries between editing and stepping, call `world.UpdateBroadphase()` once after the edits. Enable `BodyFlags.ReportContacts` or `BodyFlags.ReportTriggers` on a participant to receive events. The world snapshot stores the selected shape index, material and filter. Replay uses the same preloaded shape collection.
+`Step` refreshes the broadphase. For queries between editing and stepping, call `world.UpdateBroadphase()` once after the edits. Enable `BodyFlags.ReportContacts` or `BodyFlags.ReportTriggers` on a participant to receive events. When a touching pair switches between a solid contact and a trigger, it reports a leave for the old response followed by an enter for the new one. The world snapshot stores the selected shape index, material and filter. Replay uses the same preloaded shape collection.
 
 ## 5. Joints
 

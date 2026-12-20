@@ -165,6 +165,47 @@ public unsafe class WorldScratchTests
     }
 
     [Fact]
+    public void ReusingAContactSlotAllocatesNothingAfterWarmup()
+    {
+        var w = Scene(16);
+        try
+        {
+            w.BodyRef(0).Flags |= BodyFlags.ReportContacts;
+            var body = w.Bodies[1];
+            var motion = w.Motions[1];
+            w.Step();
+            for (int i = 0; i < 8; i++)
+            {
+                w.Remove(1);
+                w.Revive(1, body, motion);
+                w.Step();
+            }
+            allocations = 0;
+            Assert.True(PyMemory.SetAllocator(&Allocate, &Release));
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            bool revived = true;
+            for (int i = 0; i < 128; i++)
+            {
+                w.AddPush(new Push { Body = 1, VelocityChange = V3.Up });
+                w.AddSpan(new ModeSpan { Body = 1, EndTick = w.Tick + 1, SetMode = Modes.NoCollide });
+                w.Remove(1);
+                revived &= w.Revive(1, body, motion);
+                w.Step();
+            }
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.True(revived);
+            Assert.Equal(0L, bytes);
+            Assert.Equal(0L, allocations);
+            Assert.Equal(2, w.Events.Length);
+        }
+        finally
+        {
+            PyMemory.ResetAllocator();
+            w.Dispose();
+        }
+    }
+
+    [Fact]
     public void StaticBodiesDoNotNeedSolverStates()
     {
         var w = Scene(4096, 4095);

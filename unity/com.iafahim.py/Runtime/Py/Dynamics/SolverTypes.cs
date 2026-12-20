@@ -80,6 +80,7 @@ namespace Py
         public int A;
         public int B;
         public byte Trigger;
+        internal byte Retired;
         public ushort KeyA;
         public V3 Point;
         public V3 Normal;
