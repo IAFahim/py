@@ -1,5 +1,15 @@
 # Py performance
 
+## Body removal and response changes, 21 December 2026
+
+When you call `World.Remove`, Py clears pending inputs, forces, mass updates and cached contact data, detaches joints and wakes sleeping partners. The next event pass closes the old owner's overlap before reporting a new one even if the body ID has already been reused. A change from solid to trigger or back during contact also closes the old interaction and opens the new one. Keep an application-level generation with each replicated actor ID so you can distinguish the previous owner of a leave event.
+
+This extra work is measurable. On a Linux x64 machine, eleven alternating Release pairs with 512 active contacts measured 63.9 ns to remove and revive an unrelated slot before the cleanup and 1,665 ns after it. A complete tick including removal of a linked body increased 3.32% in the paired comparison. The warm loop retained no new native blocks and allocated no managed bytes. `SlotRetirementBench` and `JointRetirementBench` reproduce the routines. The implementation scans active contacts and constraints on removal. A game with frequent mass despawns should measure that separately from normal ticks.
+
+### Replay compatibility
+
+Use the same simulation version on predicting clients and servers. The previous pile fixtures let a new body inherit a constraint from a removed body. Both pile digests first change at tick 300. In the soak scene two broken walls left stale gaps associated with the reused body slots. Only the world digests at ticks 128 and 600 change there. The subsystem digests agree at all 1,200 ticks. The four remaining fixtures stay identical. All seven scenarios matched on one and four workers in .NET, CoreCLR and a clean Linux x64 IL2CPP build. The first incremental IL2CPP build crashed during Burst static initialization. Moving the scratch Burst cache and player output aside and rebuilding fixed both subsequent launches.
+
 ## ECS character and vehicle ticks, 21 December 2026
 
 Unity 7000.0.0a23 on Linux x64, Ryzen 5 8500G, four Unity job workers, Burst forced to compile synchronously, no graphics. The baseline is the controller and step systems in `3c7377e`. The candidate schedules input and output as chunk jobs, splits larger groups across workers, and applies the deferred writes in simulation order. Both use automatic Py worker selection in this table.
