@@ -14,10 +14,10 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Module | Types | Methods | Kernels | Wrappers | Benchmarked | Missing | Alloc yes | Alloc no | Alloc measured | Alloc unknown | SIMD |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Py | 76 | 601 | 342 | 68 | 601 | 0 | 447 | 0 | 153 | 1 | 184 |
+| Py | 76 | 602 | 343 | 66 | 602 | 0 | 448 | 0 | 153 | 1 | 184 |
 | Py.Character | 34 | 243 | 109 | 37 | 243 | 0 | 107 | 0 | 136 | 0 | 49 |
 | Py.Vehicles | 23 | 117 | 69 | 20 | 117 | 0 | 94 | 0 | 20 | 3 | 18 |
-| all | 133 | 961 | 520 | 125 | 961 | 0 | 648 | 0 | 309 | 4 | 251 |
+| all | 133 | 962 | 521 | 123 | 962 | 0 | 649 | 0 | 309 | 4 | 251 |
 
 ## Py
 
@@ -137,15 +137,16 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
+| `Buf.Exact(int)` | kernel | Py.Micro: VehicleStorageBench.Exact | yes: Py.Tests: DestructionTests.UpdateAllocatesNothingWarmWithAndWithoutBreaks via Destructibles.Update | no |
 | `Buf.AsSpan()` | instance | Py.Micro: MemoryBench.BufAsSpan | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
-| `Buf.Reserve(int)` | wrapper -> PyMemory.Realloc | Py.Micro: MemoryBench.BufReserveHeld; Py.Micro: MemoryBench.BufGrowAndDispose; +2 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
+| `Buf.Reserve(int)` | instance | Py.Micro: MemoryBench.BufReserveHeld; Py.Micro: MemoryBench.BufGrowAndDispose; +2 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `Buf.Resize(int)` | instance | Py.Micro: MemoryBench.BufResize; Py.Micro: ShapeBuildBench.AddSphere; +7 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `Buf.AddRange(T*, int)` | instance | Py.Micro: MemoryBench.BufAddRange; Py.Micro: MemoryBench.BufRemoveAtSwapBack | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `Buf.Add(in T)` | instance | Py.Micro: MemoryBench.BufAdd; Py.Bench: SoakBench.Run; +11 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `Buf.Clear()` | instance | Py.Micro: BulletBench.GatherThousand; Py.Micro: ClothBench.ApplyPushes; +107 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `Buf.RemoveAtSwapBack(int)` | instance | Py.Micro: MemoryBench.BufRemoveAtSwapBack | measured | no |
 | `Buf.CopyFrom(in Buf<T>)` | instance | Py.Micro: MemoryBench.BufCopyFrom | yes: Py.Character.Tests: CharacterSnapshotTests.SparseRollbackUsesLessNativeStorageAndNoWarmAllocations via CharacterSystem.Save | no |
-| `Buf.Dispose()` | wrapper -> PyMemory.Free | Py.Micro: MemoryBench.BufGrowAndDispose | measured | no |
+| `Buf.Dispose()` | wrapper -> PyMemory.Free | Py.Micro: MemoryBench.BufGrowAndDispose; Py.Micro: VehicleStorageBench.Rounded; +1 more | measured | no |
 
 ### Bullets (`src/Py/Dynamics/Bullets.cs`)
 
@@ -359,7 +360,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 |---|---|---|---|---|
 | `Filter.IsEnabled(in Filter, in Filter)` | kernel | Py.Micro: GeometryBench.FilterIsEnabled | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `Filter.Union(in Filter, in Filter)` | kernel | Py.Micro: GeometryBench.FilterUnion | measured | no |
-| `Filter.Equals(Filter)` | instance | Py.Micro: GeometryBench.FilterEquals | yes: Py.Tests: WorldScratchTests.WarmColliderTracksAllocateNothingForEditsOrSimulation via World.TrySetCollider | no |
+| `Filter.Equals(Filter)` | instance | Py.Micro: GeometryBench.FilterEquals | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | no |
 | `Filter.Equals(object?)` | instance | not counted | unknown | no |
 | `Filter.GetHashCode()` | instance | not counted | unknown | no |
 
@@ -737,9 +738,9 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `ShapeStore.MeshMass(int)` | instance | Py.Micro: MeshPairBench.MeshMass | measured | via M.Max |
 | `ShapeStore.ClosedMeshMass(V3*, int, Tri*, int, int, Aabb, out bool)` | kernel | Py.Micro: MeshPairBench.ClosedMeshMass | measured | via M.Max |
 | `ShapeStore.Create()` | kernel | Py.Micro: MeshPairBench.AddClosedMesh; Py.Micro: ShapeBuildBench.CreateDispose | measured | no |
-| `ShapeStore.AddSphere(V3, float)` | instance | Py.Micro: ShapeBuildBench.AddSphere | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing via WheelShapes.AddRoundWheel | no |
+| `ShapeStore.AddSphere(V3, float)` | instance | Py.Micro: SmallWorldBench.CreateAndStep; Py.Micro: ShapeBuildBench.AddSphere | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing via WheelShapes.AddRoundWheel | no |
 | `ShapeStore.AddCapsule(V3, V3, float)` | wrapper -> M.Min | Py.Micro: ShapeBuildBench.AddCapsule | measured | via M.Max |
-| `ShapeStore.AddBox(V3, V3, Q, float)` | wrapper -> M.Min | Py.Micro: NetPartsBench.CreateSimAddCarsDispose; Py.Micro: NetPartsBench.CreateServerAndClientDispose; +3 more | measured | via M.Min |
+| `ShapeStore.AddBox(V3, V3, Q, float)` | wrapper -> M.Min | Py.Micro: NetPartsBench.CreateSimAddCarsDispose; Py.Micro: NetPartsBench.CreateServerAndClientDispose; +4 more | measured | via M.Min |
 | `ShapeStore.AddCylinder(V3, Q, float, float, int, float)` | wrapper -> M.Min | Py.Micro: ShapeBuildBench.AddCylinder | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing via WheelShapes.AddWheel | via M.Min |
 | `ShapeStore.AddTriangle(V3, V3, V3, float)` | wrapper -> M.Min | Py.Micro: ShapeBuildBench.AddTriangle | measured | via M.Max |
 | `ShapeStore.CapsuleMass(V3, V3, float)` | kernel | Py.Micro: GeometryBench.CapsuleMass; Py.Micro: GeometryBench.MotionFromMass | measured | no |
@@ -951,7 +952,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `World.AddJoint(in Joint)` | instance | Py.Micro: WorldEditBench.AddJoint; Py.Micro: StepBench.CreateFillDispose | yes: Py.Tests: DestructionTests.UpdateAllocatesNothingWarmWithAndWithoutBreaks via Destructibles.Update | no |
 | `World.GetManifold(int)` | instance | Py.Micro: WorldEditBench.GetManifold | measured | no |
 | `World.WorkersFor(int)` | instance | Py.Micro: StepStageBench.WorkersFor | measured | no |
-| `World.Step()` | instance | Py.Micro: BulletBench.RestoreStepThousandBullets; Py.Micro: BulletBench.RestoreStepNoBullets; +14 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing | via M.Max |
+| `World.Step()` | instance | Py.Micro: BulletBench.RestoreStepThousandBullets; Py.Micro: BulletBench.RestoreStepNoBullets; +16 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing | via M.Max |
 | `World.Step(int)` | wrapper -> StepPool.Begin | Py.Micro: BulletMovingBench.RestoreStepSerial; Py.Micro: BulletMovingBench.RestoreStepFourWorkers; +9 more | yes: Py.Tests: BulletMovingTests.WarmStepsAgainstMovingBodiesAllocateNothing (allocates in StepPool.Grow on another path) | via M.Max |
 | `World.Open(World*, int)` | kernel | Py.Micro: StepStageBench.OpenAndJoin | yes: Py.Tests: StepTeamTests.JoinedStepsAllocateNothingWarm | no |
 | `World.Join(World*)` | kernel | Py.Micro: StepStageBench.OpenAndJoin | yes: Py.Tests: StepTeamTests.JoinedStepsAllocateNothingWarm | via M.Max |
@@ -970,7 +971,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `World.Distance<C>(in DistanceInput, ref C)` | wrapper -> M.Max | Py.Micro: WorldQueryBench.DistanceAll | measured | via Wide.OverlapMask |
 | `World.Distance(in DistanceInput, out DistanceHit)` | instance | Py.Micro: WorldQueryBench.PointViaSphere; Py.Micro: WorldQueryBench.DistanceClosest | measured | via Wide.OverlapMask |
 | `World.OverlapAabb<C>(in Aabb, in Filter, ref C)` | instance | Py.Micro: WorldQueryBench.OverlapAabb | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | via Wide.OverlapMask |
-| `World.CastRays(RayCastInput*, RayCastHit*, int, int)` | wrapper -> M.Cross | Py.Micro: RayBench.CastRays; Py.Micro: LayeredRayBench.CastRays; +4 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing | via Wide.RayMask |
+| `World.CastRays(RayCastInput*, RayCastHit*, int, int)` | instance | Py.Micro: RayBench.CastRays; Py.Micro: LayeredRayBench.CastRays; +5 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing | via Wide.RayMask |
 | `World.IsFree(int)` | instance | Py.Micro: ProductionNetBench.SimSpawnDespawn | measured | no |
 | `World.Revive(int, in Body, in Motion)` | instance | Py.Micro: JointRetirementBench.RemoveUnbound; Py.Micro: ProductionNetBench.WorldRevive; +2 more | yes: Py.Tests: WorldScratchTests.ReusingAContactSlotAllocatesNothingAfterWarmup | no |
 | `World.Layout(SnapshotLayout*)` | instance | Py.Micro: SnapshotBench.Layout; Py.Micro: SnapshotBench.CaptureRange; +2 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Capture | no |
@@ -983,12 +984,12 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `World.RestoreRange(SnapshotLayout*, byte*, long, long)` | kernel | Py.Micro: SnapshotBench.RestoreRange | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `World.Restore(byte*)` | instance | Py.Micro: BulletBench.RestoreStepThousandBullets; Py.Micro: BulletBench.RestoreStepNoBullets; +11 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing (allocates in StepPool.Grow on another path) | via M.Min |
 | `World.Restore(byte*, int)` | wrapper -> Broadphase.RestBounds | Py.Micro: SnapshotBench.RestoreWorkers4; Py.Micro: RewindBench.RestoreBackAndForthWorkers4; +1 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore (allocates in StepPool.Grow on another path) | via M.Min |
-| `World.Create(int)` | kernel | Py.Micro: DestructiblesBench.CreateAddDispose; Py.Micro: NetPartsBench.CreateSimAddCarsDispose; +5 more | measured | no |
+| `World.Create(int)` | kernel | Py.Micro: DestructiblesBench.CreateAddDispose; Py.Micro: NetPartsBench.CreateSimAddCarsDispose; +6 more | measured | no |
 | `World.BodyRef(int)` | instance | Py.Vehicles.Bench: BodyLoadOp.Run; Py.Vehicles.Bench: Program.MeasureWorld | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via BodyStates.QuantiseWorldBodies | no |
 | `World.MotionRef(int)` | instance | Py.Micro: NetPartsBench.CreateServerAndClientDispose; Py.Micro: NetPartsBench.SimStep; +5 more | yes: Py.Tests: RagdollTests.WarmPathsAllocateNothing via Ragdoll.SetPoses | no |
 | `World.AddMaterial(in Material)` | instance | Py.Micro: WorldEditBench.AddMaterial | measured | no |
-| `World.AddStatic(int, Pose, Filter, ushort, ulong)` | instance | Py.Micro: NetPartsBench.CreateServerAndClientDispose; Py.Micro: NetPartsBench.SimStep; +2 more | yes: Py.Tests: DestructionTests.UpdateAllocatesNothingWarmWithAndWithoutBreaks via Destructibles.Update | no |
-| `World.AddDynamic(int, Pose, float, Filter, ushort, ulong)` | instance | Py.Micro: NetPartsBench.CreateSimAddCarsDispose; Py.Micro: NetPartsBench.CreateServerAndClientDispose; +3 more | yes: Py.Tests: DestructionTests.UpdateAllocatesNothingWarmWithAndWithoutBreaks via Destructibles.Update | no |
+| `World.AddStatic(int, Pose, Filter, ushort, ulong)` | instance | Py.Micro: NetPartsBench.CreateServerAndClientDispose; Py.Micro: NetPartsBench.SimStep; +3 more | yes: Py.Tests: DestructionTests.UpdateAllocatesNothingWarmWithAndWithoutBreaks via Destructibles.Update | no |
+| `World.AddDynamic(int, Pose, float, Filter, ushort, ulong)` | instance | Py.Micro: NetPartsBench.CreateSimAddCarsDispose; Py.Micro: NetPartsBench.CreateServerAndClientDispose; +4 more | yes: Py.Tests: DestructionTests.UpdateAllocatesNothingWarmWithAndWithoutBreaks via Destructibles.Update | no |
 | `World.AddKinematic(int, Pose, Filter, ushort, ulong)` | instance | Py.Micro: WorldEditBench.AddKinematicRemove; Py.Character.Bench: AttachRemove.Run | measured | no |
 | `World.Remove(int)` | instance | Py.Micro: JointRetirementBench.RemoveUnbound; Py.Micro: ProductionNetBench.WorldRevive; +6 more | yes: Py.Tests: DestructionTests.UpdateAllocatesNothingWarmWithAndWithoutBreaks via Destructibles.Update | via Wide.OverlapMask |
 | `World.SetStaticPose(int, Pose)` | instance | Py.Micro: WorldEditBench.SetStaticPose | measured | via Wide.OverlapMask |
@@ -1011,7 +1012,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `World.PlanRefit(int)` | instance | Py.Character.Bench: Bench.Step | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `World.RefitPiece(int)` | instance | Py.Character.Bench: Bench.Step | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | via M.Max |
 | `World.RebuildBroadphase()` | instance | Py.Micro: WorldEditBench.RebuildBroadphase | yes: Py.Character.Tests: BackendTests.QueriesBackendWarmTicksAllocateNothing | via M.Min |
-| `World.Dispose()` | instance | Py.Micro: DestructiblesBench.CreateAddDispose; Py.Micro: RagdollBench.CreateHumanoid; +1 more | measured | no |
+| `World.Dispose()` | instance | Py.Micro: DestructiblesBench.CreateAddDispose; Py.Micro: RagdollBench.CreateHumanoid; +2 more | measured | no |
 
 ### WorldKernels (`src/Py/World/WorldKernels.cs`)
 
@@ -1638,7 +1639,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `VehicleSim.Create(World, int, float)` | kernel | Py.Micro: NetPartsBench.CreateSimAddCarsDispose; Py.Micro: NetPartsBench.CreateServerAndClientDispose; +1 more | measured | no |
+| `VehicleSim.Create(World, int, float)` | kernel | Py.Micro: NetPartsBench.CreateSimAddCarsDispose; Py.Micro: NetPartsBench.CreateServerAndClientDispose; +2 more | measured | no |
 | `VehicleSim.AddTable(ReadOnlySpan<float>)` | instance | Py.Micro: NetPartsBench.CreateSimAddCarsDispose; Py.Micro: NetPartsBench.CreateServerAndClientDispose; +1 more | measured | no |
 | `VehicleSim.AddCar(int, VehicleSpec, ReadOnlySpan<WheelSpec>)` | instance | Py.Micro: NetPartsBench.CreateSimAddCarsDispose; Py.Micro: NetPartsBench.CreateServerAndClientDispose; +1 more | measured | no |
 | `VehicleSim.IsActive(int)` | instance | Py.Micro: ProductionNetBench.SpawnDespawnCar | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.Step | no |
@@ -1652,7 +1653,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `VehicleSim.CarPose(int)` | instance | Py.Micro: NetServerBench.CarPose | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.Step | no |
 | `VehicleSim.CarDigest(int)` | wrapper -> VehicleDigest.get_Start | Py.Micro: NetServerBench.CarDigest | measured | no |
 | `VehicleSim.Digest()` | wrapper -> VehicleDigest.Mix | Py.Micro: NetServerBench.SimDigest | measured | via PyHash.Blocks |
-| `VehicleSim.Dispose()` | instance | Py.Micro: NetPartsBench.CreateSimAddCarsDispose; Py.Micro: NetPartsBench.SimStep | measured | no |
+| `VehicleSim.Dispose()` | instance | Py.Micro: NetPartsBench.CreateSimAddCarsDispose; Py.Micro: NetPartsBench.SimStep; +1 more | measured | no |
 
 ### VehicleSimulation (`src/Py.Vehicles/VehicleSimulation.cs`)
 

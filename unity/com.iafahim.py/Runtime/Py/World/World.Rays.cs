@@ -70,8 +70,57 @@ namespace Py
             public int Shape;
         }
 
-        [SkipLocalsInit]
         public readonly void CastRays(RayCastInput* inputs, RayCastHit* hits, int start, int count)
+        {
+            if (count >= 4 && StaticTree.Nodes.Length == 1 && TryCastSingleStatic(inputs + start, hits + start, count)) return;
+            CastTreeRays(inputs, hits, start, count);
+        }
+
+        [SkipLocalsInit]
+        readonly bool TryCastSingleStatic(RayCastInput* inputs, RayCastHit* hits, int count)
+        {
+            var filter = inputs[0].Filter;
+            if (DynamicTree.Wide.Length != 0 && (!LayeredRaysReady || !DynamicTree.Excludes(filter))) return false;
+            int id = -1;
+            for (int i = 0; i < StaticTree.Items.Length; i++)
+            {
+                int candidate = StaticTree.Items.Ptr[i];
+                if (!Accept(Bodies.Ptr, candidate, filter, -1)) continue;
+                var response = Materials.Ptr[Bodies.Ptr[candidate].Material].Response;
+                if (response != CollisionResponse.Collide && response != CollisionResponse.CollideRaiseEvents) continue;
+                if (id >= 0) return false;
+                id = candidate;
+            }
+            if (id < 0) return false;
+            ref var body = ref Bodies.Ptr[id];
+            ref var shape = ref Shapes.Shapes.Ptr[body.Shape];
+            if (!shape.IsConvex || shape.Type == ShapeType.ConvexHull || body.IsDynamic) return false;
+            for (int i = 1; i < count; i++)
+                if (!inputs[i].Filter.Equals(filter)) return false;
+            Convex target = Convex.FromShape(Shapes, shape, body.Pose);
+            CastSingleStatic(inputs, hits, count, id, body.Material, Bounds.Ptr[id], target);
+            return true;
+        }
+
+        [SkipLocalsInit]
+        static void CastSingleStatic(RayCastInput* inputs, RayCastHit* hits, int count, int id, ushort material, in Aabb bounds, in Convex target)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                ref var input = ref inputs[i];
+                ref var hit = ref hits[i];
+                var delta = input.Direction * input.MaxDistance;
+                var inv = new V3(1f / delta.x, 1f / delta.y, 1f / delta.z);
+                if (input.IgnoreBody != id && bounds.RayHit(Aabb.RayAbove(input.Origin, inv), Aabb.RayBelow(input.Origin, inv), inv, 1f, out _) &&
+                    Narrow.RayConvex(input.Origin, delta, target, 1f, out float t, out var n) && !(t > 1f))
+                    hit = new RayCastHit { Body = id, Distance = t * input.MaxDistance, Point = input.Origin + delta * t, Normal = n, Material = material };
+                else
+                    hit = new RayCastHit { Body = -1, Distance = input.MaxDistance, Point = input.Origin + delta };
+            }
+        }
+
+        [SkipLocalsInit]
+        readonly void CastTreeRays(RayCastInput* inputs, RayCastHit* hits, int start, int count)
         {
             var slots = stackalloc RaySlot[RayBlock];
             var deferred = stackalloc RayDeferred[RayPending];
@@ -91,6 +140,7 @@ namespace Py
             v.Fields = null;
 #endif
             bool layered = LayeredRaysReady;
+            int singleStatic = StaticTree.Items.Length == 1 && StaticTree.Wide.Length != 0 ? StaticTree.Items.Ptr[0] : -1;
             int end = start + count;
             for (int b0 = start; b0 < end; b0 += RayBlock)
             {
@@ -115,7 +165,12 @@ namespace Py
                     v.SubKey = 0;
                     v.Normal = default;
                     v.Slot = i - b0;
-                    StaticTree.SweepPruned(input.Origin, v.Delta, default, 1f, ref v);
+                    if (singleStatic >= 0)
+                    {
+                        float max = 1f;
+                        v.Visit(singleStatic, ref max);
+                    }
+                    else StaticTree.SweepPruned(input.Origin, v.Delta, default, 1f, ref v);
                     if (layered) DynamicTree.SweepLayered(input.Origin, v.Delta, default, v.Best, input.Filter, ref v);
                     else DynamicTree.Sweep(input.Origin, v.Delta, default, v.Best, ref v);
                     ref var slot = ref slots[i - b0];

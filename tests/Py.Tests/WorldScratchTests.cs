@@ -259,4 +259,94 @@ public unsafe class WorldScratchTests
             many.Dispose();
         }
     }
+
+    [Fact]
+    public void SmallWorldStartsWithRoomForCommandsAndAddsMeshStorageOnDemand()
+    {
+        requested = allocations = releases = 0;
+        Assert.True(PyMemory.SetAllocator(&Allocate, &Release));
+        World w = default;
+        try
+        {
+            w = World.Create(16);
+            w.Gravity = default;
+            w.Solver.SleepVelocity = -1f;
+            int sphere = w.Shapes.AddSphere(default, 0.25f);
+            w.AddStatic(sphere, Pose.Identity, Filter.Default);
+            for (int i = 1; i <= 8; i++)
+                w.AddDynamic(sphere, new Pose(Q.Identity, V3.Right * i), 1f, Filter.Default);
+            w.Step();
+            Assert.Equal(0, w.ContactPointCount);
+            Assert.InRange(requested, 1, 37500);
+            long before = allocations;
+            for (int i = 0; i < 120; i++) w.Step();
+            Assert.Equal(before, allocations);
+            w.AddPush(new Push { Body = 1, Impulse = V3.Up });
+            w.AddSpan(new ModeSpan { Body = 2, SetMode = Modes.NoCollide, StartTick = w.Tick, EndTick = w.Tick + 2 });
+            Assert.Equal(before, allocations);
+            w.Step();
+            Assert.True(w.MotionRef(1).Linear.y > 0f);
+            Assert.Equal(Modes.NoCollide, w.BodyRef(2).Mode & Modes.NoCollide);
+            int mesh = w.Shapes.AddMesh(new V3[] { V3.Zero, V3.Right, V3.Forward }, new[] { 0, 2, 1 });
+            int terrain = w.AddStatic(mesh, new Pose(Q.Identity, V3.Up * 10), Filter.Default);
+            w.UpdateBroadphase();
+            Assert.True(w.CastRay(new RayInput(new V3(0.2f, 11, 0.2f), new V3(0.2f, 9, 0.2f), Filter.Default), out RayHit hit));
+            Assert.Equal(terrain, hit.Body);
+        }
+        finally
+        {
+            PyMemory.ResetAllocator();
+            w.Dispose();
+        }
+        Assert.Equal(allocations, releases);
+    }
+
+    [Fact]
+    public void ContactSplitsOnlyCoverParallelSolverWorkAndCanBeReused()
+    {
+        var one = Scene(512);
+        var many = Scene(512);
+        try
+        {
+            for (int i = 1; i < 400; i++)
+            {
+                var pose = new Pose(Q.Identity, new V3(i % 20 * 1.5f, 0.5f, i / 20 * 1.5f));
+                one.AddDynamic(one.Bodies[1].Shape, pose, 1f, Filter.Default);
+                many.AddDynamic(many.Bodies[1].Shape, pose, 1f, Filter.Default);
+            }
+            int* first = null;
+            foreach (int workers in new[] { 1, 4, 1, 4 })
+            {
+                one.Step();
+                many.Step(workers);
+                Assert.Equal(one.Digest(), many.Digest());
+                var jobs = many.Jobs(out _, out _, out _, out _);
+                if (workers == 1)
+                {
+                    Assert.Equal(0, jobs->Tail);
+                    Assert.True(jobs->ColorSplit == null);
+                }
+                else
+                {
+                    Assert.Equal(1, jobs->Tail);
+                    Assert.Equal(workers, jobs->SplitWidth);
+                    Assert.True(jobs->ColorSplit != null);
+                    if (first == null) first = jobs->ColorSplit;
+                    Assert.True(first == jobs->ColorSplit);
+                    Assert.Equal(0, first[0]);
+                    Assert.Equal(many.BlockCount, first[workers]);
+                }
+            }
+            many.Remove(0);
+            many.Step(4);
+            var empty = many.Jobs(out _, out _, out _, out _);
+            Assert.Equal(0, empty->Tail);
+            Assert.True(empty->ColorSplit == null);
+        }
+        finally
+        {
+            one.Dispose();
+            many.Dispose();
+        }
+    }
 }

@@ -18,6 +18,13 @@ namespace Py
             if (capacity > 0) Reserve(capacity);
         }
 
+        public static Buf<T> Exact(int capacity)
+        {
+            var buffer = default(Buf<T>);
+            if (capacity > 0) buffer.Grow(capacity);
+            return buffer;
+        }
+
         public readonly bool IsCreated => Ptr != null;
 
         public readonly ref T this[int i]
@@ -32,10 +39,15 @@ namespace Py
         {
             if (capacity <= Capacity) return;
             int next = Capacity == 0 ? 16 : Capacity;
-            while (next < capacity) next *= 2;
+            while (next < capacity) next = next <= int.MaxValue / 2 ? next * 2 : capacity;
+            Grow(next);
+        }
+
+        void Grow(int next)
+        {
             long bytes = (long)next * sizeof(T);
             var p = (T*)PyMemory.Realloc(Ptr, (long)Capacity * sizeof(T), bytes, 16);
-            new Span<byte>((byte*)p + (long)Capacity * sizeof(T), (int)(bytes - (long)Capacity * sizeof(T))).Clear();
+            new Span<T>(p + Capacity, next - Capacity).Clear();
             Ptr = p;
             Capacity = next;
         }

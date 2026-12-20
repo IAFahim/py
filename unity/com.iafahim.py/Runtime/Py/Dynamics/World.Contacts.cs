@@ -54,6 +54,10 @@ namespace Py
         [SkipLocalsInit]
         void ColorContacts()
         {
+            var s = dyn.Shared;
+            s->Tail = 0;
+            s->ColorSplit = null;
+            s->SplitWidth = 0;
             int mc = dyn.Manifolds.Length;
             dyn.ColorLanes.Resize(MaxColors + 1);
             dyn.ColorStart.Resize(MaxColors + 2);
@@ -72,7 +76,6 @@ namespace Py
             dyn.BodyColors.Resize(dyn.SolverBodies.Length);
             dyn.BodyColors.AsSpan().Clear();
             var colors = dyn.BodyColors.Ptr;
-            dyn.ColorPoints.Resize((MaxColors + 1) * 5);
             var slots = dyn.Slots.Ptr;
             var lanes = dyn.ColorLanes.Ptr;
             var st = dyn.States.Ptr;
@@ -106,7 +109,19 @@ namespace Py
                 if (c == used) c = MaxColors;
                 start[c] = blocks;
                 blocks += (lanes[c] + ContactBlock.Mask) >> ContactBlock.Shift;
-                for (int k = 0; k < 5; k++) dyn.ColorPoints.Ptr[c * 5 + k] = hist[c * 5 + k];
+            }
+            if (used < MaxColors) start[used] = blocks;
+            start[MaxColors + 1] = blocks;
+            dyn.ColorCount = used;
+            if (s->Workers > 1)
+            {
+                int tail = 0, least = TailBlocksPerWorker * s->Workers;
+                while (tail < used && start[tail + 1] - start[tail] >= least) tail++;
+                s->Tail = tail;
+                if (tail != 0) SplitColors(s, tail, hist);
+            }
+            for (int c = 0; c < used; c++)
+            {
                 int at = start[c] * ContactBlock.Lanes;
                 for (int k = 0; k < 5; k++)
                 {
@@ -115,18 +130,15 @@ namespace Py
                     at += h;
                 }
             }
-            if (used < MaxColors) start[used] = blocks;
-            start[MaxColors + 1] = blocks;
-            dyn.ColorCount = used;
             ResizeScratch(ref dyn.Blocks, blocks);
             ResizeScratch(ref dyn.Impulses, blocks);
             dyn.RelVel.Resize(blocks * ContactBlock.Cold);
             int overflow = start[MaxColors] * ContactBlock.Lanes;
             for (int m = 0; m < mc; m++)
             {
-                int s = slots[m];
-                int c = s >> 24;
-                slots[m] = c == MaxColors ? overflow++ : hist[c * 5 + ContactBlock.Points - (s & 0xffffff)]++;
+                int slot = slots[m];
+                int c = slot >> 24;
+                slots[m] = c == MaxColors ? overflow++ : hist[c * 5 + ContactBlock.Points - (slot & 0xffffff)]++;
             }
             var bp = dyn.Blocks.Ptr;
             var ip = dyn.Impulses.Ptr;
@@ -185,11 +197,6 @@ namespace Py
             s->ColorStart = dyn.ColorStart.Ptr;
             s->ColorLanes = dyn.ColorLanes.Ptr;
             s->ColorCount = dyn.ColorCount;
-            int tail = 0;
-            int least = TailBlocksPerWorker * s->Workers;
-            while (tail < dyn.ColorCount && dyn.ColorStart.Ptr[tail + 1] - dyn.ColorStart.Ptr[tail] >= least) tail++;
-            s->Tail = tail;
-            SplitColors(s, dyn.ColorCount);
 #if NET
             s->Simd = !dyn.Scalar && ContactSolver.SimdSupported;
             s->Wide = s->Simd && !dyn.Narrow && ContactSolver.WideSupported;
@@ -199,13 +206,12 @@ namespace Py
 #endif
         }
 
-        void SplitColors(StepShared* s, int colors)
+        void SplitColors(StepShared* s, int colors, int* counts)
         {
             int w = s->Workers;
             dyn.ColorSplit.Resize(colors * (w + 1) + 1);
             var split = dyn.ColorSplit.Ptr;
             var start = dyn.ColorStart.Ptr;
-            var counts = dyn.ColorPoints.Ptr;
             int* weight = stackalloc int[5];
             for (int c = 0; c < colors; c++)
             {

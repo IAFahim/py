@@ -10,13 +10,23 @@ namespace Py
             int cap = Bodies.Capacity;
             Motions.Reserve(cap);
             Bounds.Reserve(cap);
-            ForceY.Resize(cap);
-            ForceZ.Resize(cap);
-            TorqueX.Resize(cap);
-            TorqueY.Resize(cap);
-            TorqueZ.Resize(cap);
-            MassDirty.Resize(cap >> 6);
-            ForceX.Resize(cap);
+            SyncColumn(ref ForceY, cap);
+            SyncColumn(ref ForceZ, cap);
+            SyncColumn(ref TorqueX, cap);
+            SyncColumn(ref TorqueY, cap);
+            SyncColumn(ref TorqueZ, cap);
+            SyncColumn(ref MassDirty, cap >> 6);
+            SyncColumn(ref ForceX, cap);
+        }
+
+        static void SyncColumn<T>(ref Buf<T> column, int size) where T : unmanaged
+        {
+            if (column.IsCreated) column.Resize(size);
+            else
+            {
+                column = Buf<T>.Exact(size);
+                column.Length = size;
+            }
         }
 
         public void SetMassDirty(int id) => MassDirty.Ptr[id >> 6] |= 1UL << (id & 63);

@@ -333,7 +333,12 @@ namespace Py
             if (s->Simd)
             {
                 int bl, bh;
-                if (w == s->SplitWidth)
+                if (w == 1)
+                {
+                    bl = start[c];
+                    bh = start[c + 1];
+                }
+                else if (w == s->SplitWidth)
                 {
                     bl = s->ColorSplit[c * (w + 1) + id];
                     bh = s->ColorSplit[c * (w + 1) + id + 1];

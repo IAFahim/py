@@ -193,7 +193,7 @@ namespace Py
         {
             StartBuild();
             if (count == 0) return;
-            Nodes.Reserve(count * 2 + 1);
+            Nodes.Reserve(count * 2 - 1);
             Nodes.Length = Grow(Items.Ptr, boxes.Ptr, bins.Ptr, Nodes.Ptr, RootTask(count));
             EndBuild(count);
         }
@@ -224,6 +224,7 @@ namespace Py
         void EndBuild(int count)
         {
             BuiltCost = Cost = InternalCost(Nodes.Ptr, Nodes.Length);
+            if (Wide.Capacity == 0 && count < 16) Wide = AlignedBuf<WideNode>.Exact(count <= LeafSize ? 1 : 4);
             Py.Wide.Collapse(Nodes.Ptr, Nodes.Length, ref Wide, ref wideSource, 0);
             BuildIndex(count);
         }
