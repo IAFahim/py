@@ -22,6 +22,7 @@
   <Folder Name="/tools/">
     <Project Path="tools/Py.Golden/Py.Golden.csproj" />
     <Project Path="tools/Py.Showcase/Py.Showcase.csproj" />
+    <Project Path="tools/Py.Replay/Py.Replay.csproj" />
     <Project Path="tools/Py.Audit/Py.Audit.csproj" />
   </Folder>
   <Folder Name="/benchmarks/">

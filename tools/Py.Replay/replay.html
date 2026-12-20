@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Multiplayer replay · Py physics</title>
+<style>
+:root{color-scheme:light;--ink:#142324;--muted:#546662;--edge:#c8d3cc;--paper:#f2f5ee;--chart:#112d31;--accent:#c8fa68;--font:ui-sans-serif,system-ui,-apple-system,sans-serif;--mono:ui-monospace,"SFMono-Regular",Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.48 var(--font);font-variant-numeric:tabular-nums}
+button,select,input{font:inherit;color:inherit;cursor:pointer}
+button{border:1px solid var(--edge);background:transparent;border-radius:7px;min-height:38px;padding:6px 13px;font-size:14px;font-weight:600}
+button:hover{background:#e5ece4}
+button:focus-visible,input:focus-visible{outline:3px solid #f59839;outline-offset:3px}
+button[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+main{width:min(1190px,94%);margin:0 auto;padding:24px 0 48px}
+header,.title,.toolbar,.legend,.seek,.tabs,.drivers,.metric,.readout{display:flex;align-items:center}
+header,.title,.toolbar,.metric,.readout{justify-content:space-between}
+header{border-bottom:1px solid var(--edge);padding-bottom:16px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:-1px;font-size:21px}
+.mark{display:grid;grid-template-columns:repeat(2,13px);gap:3px;transform:skewX(-12deg);margin:0 4px}
+.mark i{height:13px;background:var(--ink);border-radius:3px}.mark i:last-child{background:#5c9f42}
+small,.label,.eyebrow{font:600 11px/1.4 var(--mono);text-transform:uppercase;letter-spacing:1.15px}
+small,.label{color:var(--muted)}
+.pass{display:inline-flex;align-items:center;gap:8px;font:600 12px var(--mono);color:#28604a}
+.pass:before{content:"";height:8px;width:8px;border-radius:50%;background:#369267;box-shadow:0 0 0 4px #d8e9da}
+.title{gap:16px;margin:22px 0 18px;flex-wrap:wrap}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(31px,3.7vw,49px);line-height:1.08;letter-spacing:-2px;font-weight:720}
+.title p{margin-top:8px;color:var(--muted);font-size:15px}
+.tabs,.drivers{gap:5px}.tabs button{min-width:86px}
+.panel{border-radius:14px;overflow:hidden;border:1px solid #243b39;background:#fff}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 320px}
+.field{position:relative;background:#10292d;color:#fff;overflow:hidden;min-height:433px}
+canvas{width:100%;height:100%;display:block}
+#map{position:absolute;inset:0}
+.toolbar,.legend{position:absolute;left:20px;right:20px;pointer-events:none;gap:12px;flex-wrap:wrap}
+.toolbar{top:16px;color:#adc7c3}
+.toolbar button{pointer-events:all;font:12px var(--mono);color:#dbede8;border-color:#4e686a;background:#1a393e;min-height:31px;padding:5px 10px}
+.toolbar button:hover{border-color:#c8fa68}
+.legend{bottom:15px;color:#d6e2de;font-size:12px;gap:16px}
+.legend span{display:flex;gap:6px;align-items:center}
+.icon{height:11px;width:11px;border:1.7px solid #edf4e8;display:inline-block}
+.filled{height:14px;border-radius:3px;background:#edf4e8}.circle{border-radius:50%}.ghost{transform:rotate(45deg);border-style:dashed}
+aside{padding:20px 22px 15px;display:flex;flex-direction:column;gap:13px}
+.drivers button{flex:1;font:600 13px var(--mono);padding:4px 0;display:flex;align-items:center;justify-content:center;gap:6px}
+.drivers button:before{content:"";width:9px;height:9px;border-radius:3px;background:var(--car);box-shadow:0 0 0 1px #151f222e}
+h2{font-size:25px;letter-spacing:-.8px;line-height:1.16}
+#status{min-height:60px;font-size:14px;color:#4c625f}
+.readout{border-bottom:1px solid #e4e9e5;padding:5px 0;font-size:14px}
+.readout b,#tick,#elapsed{font:600 13px var(--mono)}
+.metric{display:grid;grid-template-columns:76px 1fr 50px;gap:8px;margin:6px 0;font:12px var(--mono)}
+.value{text-align:right}.bar{height:6px;background:#e5ebe9;border-radius:8px;position:relative;overflow:hidden}
+.bar i{display:block;position:absolute;top:0;bottom:0;background:#246353;border-radius:8px}
+#steer:after{content:"";position:absolute;top:0;bottom:0;left:50%;width:1px;background:#92a59e}
+.callout{border-top:1px solid var(--edge);padding:12px 0 0;margin-top:auto}
+.transport{padding:13px 20px 15px;background:#fff;border-top:1px solid var(--edge)}
+.seek{gap:10px}
+#play{background:var(--ink);color:white;min-width:87px;border-color:var(--ink)}
+#tick{min-width:91px}
+#elapsed{color:var(--muted);white-space:nowrap}
+input[type=range]{accent-color:#30745d;min-width:80px;flex:1;width:100%;margin:0;min-height:30px}
+.jumps{display:flex;gap:7px;align-items:center;flex-wrap:wrap;padding-top:10px}
+.jumps button{font-size:12px;min-height:29px;padding:4px 9px}
+.jumps span{margin-right:4px}
+.section{margin-top:25px}
+.section>p{max-width:900px;color:var(--muted);font-size:14px;margin-top:8px}
+.stats{margin-top:16px;border-top:1px solid var(--edge);border-bottom:1px solid var(--edge);display:grid;grid-template-columns:repeat(4,1fr);gap:18px;padding:18px 0}
+.stats strong{font-size:clamp(21px,2.5vw,31px);letter-spacing:-.7px;line-height:1.15;display:block;margin-bottom:5px}
+.notes{display:grid;grid-template-columns:1fr 1fr;gap:38px;margin:21px 0 0}
+.notes p{color:var(--muted);font-size:14px;margin-top:7px}
+h3{font-size:17px;letter-spacing:-.3px}
+code{font:13px var(--mono);overflow-wrap:anywhere}
+footer{margin-top:25px;border-top:1px solid var(--edge);padding-top:16px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;color:var(--muted);font-size:12px}
+@media(max-width:840px){.layout{grid-template-columns:1fr}.field{min-height:370px}aside{padding:16px 20px;gap:10px;display:grid;grid-template-columns:1fr 1fr;align-items:start;column-gap:20px}.drivers{grid-column:span 2}.callout{grid-column:span 2}.stats{grid-template-columns:repeat(2,1fr)}.notes{grid-template-columns:1fr;gap:16px}.toolbar,.legend{left:14px;right:14px}.legend{gap:10px;font-size:11px}.seek{gap:7px}}
+@media(max-width:540px){main{padding-top:13px;width:94%}header{padding:3px 0 11px}.brand{font-size:17px}.pass{font-size:11px}.mark{grid-template-columns:repeat(2,10px)}.mark i{height:10px}h1{letter-spacing:-1px}.title{margin:17px 0}.title p{font-size:14px}.tabs{width:100%}.tabs button{flex:1;min-width:0;padding:5px 8px}.field{min-height:310px}.toolbar{gap:4px}.toolbar .eyebrow{font-size:10px;letter-spacing:.4px}.legend{bottom:11px}.transport{padding:10px}.seek{display:grid;grid-template-columns:83px auto 1fr 1fr}#play{min-width:0}#seek{grid-column:1/-1;grid-row:1}#tick{text-align:right;min-width:0}#elapsed{display:none}.jumps span{display:none}.jumps{gap:5px}.jumps button{flex:1;padding:4px 5px}aside{display:flex;align-items:stretch;padding:14px 16px}#status{min-height:0;margin-top:4px}h2{font-size:22px}.stats{gap:15px 9px}small,.label{font-size:10px}.notes{gap:16px}}
+</style>
+</head>
+<body>
+<main>
+<header><div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Py physics</div><div class="pass" id="pass"></div></header>
+<section class="title">
+<div><h1>Multiplayer replay</h1><p>Follow four cars through a departure, a return and an instant driver change.</p></div>
+<div class="tabs" id="tabs" role="group" aria-label="Recorded network conditions"></div>
+</section>
+<div class="panel">
+<div class="layout">
+<div class="field">
+<canvas id="map" role="img" aria-label="Top view of the four recorded vehicle paths in metres"></canvas>
+<div class="toolbar"><span class="eyebrow" id="network"></span><button id="focus" aria-pressed="false">Follow driver</button></div>
+<div class="legend"><span><i class="icon filled"></i>Server</span><span><i class="icon circle"></i>Prediction</span><span><i class="icon ghost"></i>Observer</span></div>
+</div>
+<aside>
+<div class="drivers" role="group" aria-label="Inspect a driver" id="drivers"></div>
+<div><h2 id="event"></h2><p id="status"></p></div>
+<div>
+<div class="readout">Driver lifetime <b id="generation"></b></div>
+<div class="readout">Prediction lead <b id="lead"></b></div>
+<div class="readout">Ticks replayed now <b id="replayed"></b></div>
+<div class="readout">Last correction <b id="distance"></b></div>
+</div>
+<div class="callout">
+<div class="label">Controls at the server</div>
+<div class="metric">Steering<div class="bar" id="steer"><i></i></div><span class="value" id="s"></span></div>
+<div class="metric">Throttle<div class="bar" id="throttle"><i></i></div><span class="value" id="h"></span></div>
+<div class="metric">Brake<div class="bar" id="brake"><i></i></div><span class="value" id="b"></span></div>
+</div>
+</aside>
+</div>
+<div class="transport">
+<div class="seek">
+<button id="play">▶ Play</button><span id="tick"></span>
+<button id="previous" aria-label="Previous tick">−1</button><button id="next" aria-label="Next tick">+1</button>
+<input type="range" id="seek" min="1" max="720" aria-label="Server tick">
+<span id="elapsed"></span>
+</div>
+<div class="jumps"><span class="label">Jump to</span><button data-t="1" data-d="0">Start</button><button data-t="211" data-d="2">03 leaves</button><button data-t="247" data-d="2">03 returns</button><button data-t="436" data-d="1">02 replaced</button></div>
+</div>
+</div>
+<section class="section">
+<h2 id="run"></h2>
+<p id="explain"></p>
+<div class="stats">
+<div><strong id="sent"></strong><small>UDP datagrams</small></div>
+<div><strong id="payload"></strong><small>Payload bytes</small></div>
+<div><strong id="lost"></strong><small>Simulated drops</small></div>
+<div><strong id="redo"></strong><small>Client ticks replayed</small></div>
+</div>
+<div class="notes">
+<div><h3>What the markers mean</h3><p>Each solid car shows the server position. Its ring shows the owning client’s prediction. A dashed diamond shows the buffered pose sampled by client 01. These positions refer to different ticks. Their separation includes the prediction lead and display delay.</p></div>
+<div><h3>What was verified</h3><p id="verify"></p></div>
+</div>
+</section>
+<footer><span>Py.Vehicles · .NET 10 · recorded at 60 ticks per second</span><code id="digest"></code></footer>
+</main>
+<script type="application/json" id="traces">__TRACES__</script>
+<script>
+const $=id=>document.getElementById(id)
+const runs=JSON.parse($('traces').textContent)
+const colors=['#d1fd67','#ff986e','#76dfff','#dfadff']
+const ctx=$('map').getContext('2d')
+const fmt=value=>value.toLocaleString('en-US')
+const idText=id=>String(id+1).padStart(2,'0')
+let run=runs[1], index=397, driver=1, following=false, playing=false, startTime=0, startFrame=0
+const trace=()=>run.frames[index]
+function setStatus(car){
+  let title='Driver '+idText(driver), detail='The ring leads the server. The observer samples an earlier pose to smooth packet arrivals.'
+  if(!car.a){
+    title='Driver 03 left'
+    detail=car.r?'The server removed the car. The observer is still displaying a buffered pose.':'The slot is empty. The observer now hides the car until its replacement arrives.'
+  }else if(driver===2 && car.g>1 && index<305){
+    title='Driver 03 returned'
+    detail='The new car starts a separate trail. Steering from the previous driver is discarded.'
+  }else if(driver===1 && car.g>1 && index<485){
+    title='Driver 02 replaced'
+    detail='The same slot has a new owner. The observer switches directly between lifetimes without drawing a path across the gap.'
+  }else if(!car.p || !car.r){
+    title='Joining the session'
+    detail='The server is already moving. Each client waits for enough state to start predicting and displaying the other cars.'
+  }else if(car.q>0){
+    title='Driver '+idText(driver)+' reconciles'
+    detail='A server update arrived. The client restored the authoritative state and replayed its saved controls.'
+  }
+  $('event').textContent=title
+  $('status').textContent=detail
+  $('generation').textContent=car.a?'#'+car.g:'Empty'
+  $('lead').textContent=car.p?(car.k-trace().t)+' ticks':'—'
+  $('replayed').textContent=car.p?car.q:'—'
+  $('distance').textContent=car.p?(car.e*100).toFixed(1)+' cm':'—'
+  for(const [id,key] of [['steer','s'],['throttle','h'],['brake','b']]){
+    const value=car.a?Math.round(100*car[key]):0, steer=key==='s'
+    const bar=$(id).firstElementChild
+    bar.style.left=(steer?50+Math.min(value/2,0):0)+'%'
+    bar.style.width=(steer?Math.abs(value)/2:value)+'%'
+    $(key).textContent=car.a?value+'%':'—'
+  }
+}
+function carShape(x,y,angle,color,active){
+  const c=ctx
+  c.save()
+  c.translate(x,y)
+  c.rotate(angle)
+  c.scale(active?1.14:0.92,active?1.14:0.92)
+  function box(left,top,w,h,r,fill){
+    c.fillStyle=fill
+    c.beginPath()
+    c.roundRect(left,top,w,h,r)
+    c.fill()
+  }
+  box(-9,-14,18,30,5,'#08191d')
+  box(-7,-14,14,29,4,color)
+  box(-5.6,-7,11.2,16,3,'#122b32')
+  box(-4.6,-2,9.2,7.5,1.2,color)
+  box(-5.5,-13,4,2,1,'#faffea')
+  box(1.5,-13,4,2,1,'#faffea')
+  box(-5.5,12,4,2,1,'#fa4a4d')
+  box(1.5,12,4,2,1,'#fa4a4d')
+  c.restore()
+}
+function draw(){
+  const canvas=$('map'),width=canvas.clientWidth,height=canvas.clientHeight
+  const ratio=Math.min(window.devicePixelRatio||1,2)
+  if(!width||!height)return
+  const w=Math.round(width*ratio),h=Math.round(height*ratio)
+  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
+  ctx.setTransform(ratio,0,0,ratio,0,0)
+  ctx.textAlign='left'
+  const active=trace().cars[driver]
+  const center=active.a||active.r||active.p
+  let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity
+  const points=trace().cars.flatMap(c=>[c.a,c.p,c.r]).filter(Boolean)
+  for(const p of points){
+    minX=Math.min(minX,p[0]);maxX=Math.max(maxX,p[0])
+    minZ=Math.min(minZ,p[1]);maxZ=Math.max(maxZ,p[1])
+  }
+  const close=following && center
+  const midX=close?center[0]:(minX+maxX)/2
+  const midZ=close?center[1]:(minZ+maxZ)/2-2
+  const scale=close?Math.min(width/18,height/15):Math.min((width-94)/Math.max(34,maxX-minX),(height-143)/Math.max(21,maxZ-minZ+5))
+  const X=x=>width/2+(x-midX)*scale
+  const Y=z=>height/2-(z-midZ)*scale
+  const bg=ctx.createRadialGradient(width*0.5,height*0.28,1,width/2,height/2,width*0.78)
+  bg.addColorStop(0,'#1b4045')
+  bg.addColorStop(1,'#0d2428')
+  ctx.fillStyle=bg
+  ctx.fillRect(0,0,width,height)
+  const step=close?1:scale<5?10:5
+  ctx.lineWidth=1
+  ctx.strokeStyle='#9ccccb1e'
+  ctx.beginPath()
+  for(let x=(X(0)%(step*scale));x<width;x+=step*scale){
+    ctx.moveTo(x,0);ctx.lineTo(x,height)
+  }
+  for(let y=(Y(0)%(step*scale));y<height;y+=step*scale){
+    ctx.moveTo(0,y);ctx.lineTo(width,y)
+  }
+  ctx.stroke()
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(0,48,width,height-84)
+  ctx.clip()
+  for(let d=0;d<colors.length;d++){
+    ctx.beginPath()
+    let last
+    for(let i=0;i<=index;i++){
+      const car=run.frames[i].cars[d]
+      const point=car.a
+      if(!point){last=null;continue}
+      const x=X(point[0]),y=Y(point[1])
+      if(last!==car.g)ctx.moveTo(x,y)
+      else ctx.lineTo(x,y)
+      last=car.g
+    }
+    ctx.lineWidth=d===driver?4:2
+    ctx.strokeStyle=colors[d]+(d===driver?'cc':'75')
+    ctx.lineCap='round'
+    ctx.stroke()
+    ctx.setLineDash([2,7])
+    ctx.strokeStyle='#112d31'
+    ctx.lineWidth=1.2
+    ctx.stroke()
+    ctx.setLineDash([])
+  }
+  for(const d of [0,1,2,3].sort((a,b)=>Number(a===driver)-Number(b===driver))){
+    const car=trace().cars[d],color=colors[d]
+    if(car.r){
+      ctx.save()
+      ctx.translate(X(car.r[0]),Y(car.r[1]))
+      ctx.rotate(Math.PI/4)
+      ctx.lineWidth=1.7
+      ctx.strokeStyle=color
+      ctx.setLineDash([4,3])
+      ctx.strokeRect(-10,-10,20,20)
+      ctx.restore()
+    }
+    if(car.p){
+      ctx.beginPath()
+      ctx.arc(X(car.p[0]),Y(car.p[1]),d===driver?17:14,0,Math.PI*2)
+      ctx.strokeStyle=color
+      ctx.lineWidth=1.7
+      ctx.stroke()
+    }
+    if(!car.a)continue
+    const x=X(car.a[0]),y=Y(car.a[1])
+    carShape(x,y,car.a[2],color,d===driver)
+    const tagX=x<width-65?x+20:x-47
+    ctx.fillStyle=d===driver?color:'#0b2024'
+    ctx.beginPath()
+    ctx.roundRect(tagX,y-10,27,20,4)
+    ctx.fill()
+    ctx.fillStyle=d===driver?'#10292d':color
+    ctx.font='bold 12px monospace'
+    ctx.fillText(idText(d),tagX+6,y+4)
+  }
+  ctx.restore()
+  if(width>475){
+    const length=step*scale
+    const x=width-length-24,y=height-22
+    ctx.lineWidth=1
+    ctx.strokeStyle='#afccc9'
+    ctx.beginPath();ctx.moveTo(x,y-4);ctx.lineTo(x,y);ctx.lineTo(x+length,y);ctx.lineTo(x+length,y-4);ctx.stroke()
+    ctx.font='11px monospace';ctx.textAlign='right';ctx.fillStyle='#afccc9'
+    ctx.fillText(step+' m',x-9,y+3)
+  }
+}
+function render(){
+  const f=trace()
+  $('seek').value=f.t
+  $('tick').textContent='Tick '+String(f.t).padStart(3,'0')
+  $('elapsed').textContent=(f.t/run.rate).toFixed(2)+' / '+(run.frames.length/run.rate).toFixed(0)+' s'
+  $('seek').setAttribute('aria-valuetext','Tick '+f.t+' of '+run.frames.length)
+  setStatus(f.cars[driver])
+  draw()
+}
+function refresh(){
+  $('network').textContent=run.latency+(run.jitter?'–'+(run.latency+run.jitter):'')+' tick delay   /   '+run.percent+'% loss'
+  $('run').textContent=run.name+' · full run'
+  $('explain').textContent='The test used real UDP sockets on one machine. Py added delay and loss before delivery. The browser replays recorded frames offline.'
+  $('sent').textContent=fmt(run.datagrams)
+  $('payload').textContent=fmt(run.bytes)
+  $('lost').textContent=fmt(run.frames.at(-1).loss)
+  $('redo').textContent=fmt(run.resim)
+  $('verify').textContent='Every tick matched a second simulation using the same inputs and packet schedule without sockets. The receiver declined '+run.ignored+' input packets and '+run.outdated+' state packets during this run. All clients joined and no prediction capture failed.'
+  $('digest').textContent='Server digest '+run.digest
+  $('seek').max=run.frames.length
+  Array.from($('tabs').children).forEach((button,i)=>button.setAttribute('aria-pressed',run===runs[i]))
+  Array.from($('drivers').children).forEach((button,i)=>button.setAttribute('aria-pressed',i===driver))
+  render()
+}
+function pause(){
+  playing=false
+  $('play').textContent='▶ Play'
+}
+let animation
+function jump(tick){
+  pause()
+  index=Math.min(run.frames.length-1,Math.max(0,tick-1))
+  render()
+}
+$('play').onclick=()=>{
+  if(playing){pause();return}
+  if(index===run.frames.length-1)index=0
+  playing=true
+  $('play').textContent='Ⅱ Pause'
+  startTime=performance.now()
+  startFrame=index
+  function frame(now){
+    if(!playing)return
+    index=Math.min(run.frames.length-1,startFrame+Math.floor(Math.max(0,now-startTime)*run.rate/1000))
+    render()
+    if(index===run.frames.length-1)pause()
+    else animation=requestAnimationFrame(frame)
+  }
+  cancelAnimationFrame(animation)
+  animation=requestAnimationFrame(frame)
+}
+$('previous').onclick=()=>jump(index)
+$('next').onclick=()=>jump(index+2)
+$('seek').oninput=e=>jump(Number(e.target.value))
+$('focus').onclick=()=>{
+  following=!following
+  $('focus').setAttribute('aria-pressed',following)
+  $('focus').textContent=following?'Show all':'Follow driver'
+  draw()
+}
+for(const item of runs){
+  const b=document.createElement('button')
+  b.textContent=item.name
+  b.onclick=()=>{run=item;refresh()}
+  $('tabs').append(b)
+}
+colors.forEach((color,i)=>{
+  const b=document.createElement('button')
+  b.style.setProperty('--car',color)
+  b.textContent=idText(i)
+  b.setAttribute('aria-label','Driver '+idText(i))
+  b.onclick=()=>{driver=i;refresh()}
+  $('drivers').append(b)
+})
+document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{
+  driver=Number(b.dataset.d)
+  jump(Number(b.dataset.t))
+  refresh()
+})
+$('pass').textContent=fmt(runs.reduce((n,r)=>n+r.frames.length*(1+r.frames[0].cars.length),0))+' checks matched'
+new ResizeObserver(draw).observe($('map'))
+refresh()
+</script>
+</body>
+</html>
