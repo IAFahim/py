@@ -14,6 +14,7 @@ namespace Py.Vehicles
         public bool Lifecycle;
         public bool CompactInputs;
         public bool RemoteState;
+        public bool GrowPredictionHistory;
         public BodyQuant Quant;
         public StateView View;
         public NetClockSettings Clock;

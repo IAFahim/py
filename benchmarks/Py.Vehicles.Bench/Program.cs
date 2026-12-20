@@ -17,12 +17,13 @@ namespace Py.Vehicles.Bench
             if (network >= 0)
             {
                 int kib = 128;
-                if (network + 1 < args.Length && (!int.TryParse(args[network + 1], out kib) || kib < 1 || kib > 32767))
+                if (network + 1 < args.Length && args[network + 1] is not ("--steady" or "--grow-prediction")
+                    && (!int.TryParse(args[network + 1], out kib) || kib < 1 || kib > 32767))
                 {
                     Console.Error.WriteLine("Supply a prediction budget between 1 and 32767 KiB per tick.");
                     return 1;
                 }
-                return NetLoop.Run(kib);
+                return NetLoop.Run(kib, Array.IndexOf(args, "--steady") >= 0, Array.IndexOf(args, "--grow-prediction") >= 0);
             }
             int methods = Array.IndexOf(args, "--methods");
             if (methods >= 0)

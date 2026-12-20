@@ -37,6 +37,7 @@ namespace Py.Vehicles
         public long Joins;
         public long CaptureFailures;
         public int LastTicks;
+        int predictionLimit;
 
         public static VehicleNetClient Create(VehicleSim sim, in VehicleNetSettings settings, int car)
         {
@@ -62,7 +63,19 @@ namespace Py.Vehicles
             if (c.Settings.Lifecycle) c.Settings.Quantised = true;
             c.Car = car;
             int h = c.Settings.History;
-            if (c.Settings.Lifecycle) c.Predicted = TickRing.Create(h, M.Max(settings.MaxStateBytes, sim.StateSize));
+            if (c.Settings.Lifecycle)
+            {
+                int initial = sim.StateSize;
+                int stride = M.Max(settings.MaxStateBytes, initial);
+                if (settings.GrowPredictionHistory)
+                {
+                    long aligned = (stride + 63L) & ~63L;
+                    if (initial < 1 || aligned * h > int.MaxValue) throw new ArgumentOutOfRangeException(nameof(settings));
+                    c.predictionLimit = (int)aligned;
+                    stride = c.PredictionStride(initial + initial / 4);
+                }
+                c.Predicted = TickRing.Create(h, stride);
+            }
             else c.Received = TickRing.Create(h, settings.MaxStateBytes);
             c.Poses = TickRing.Create(h, sim.CarCount * sizeof(Pose));
             c.InputRing = new Buf<VehicleInput>(h);
@@ -169,8 +182,44 @@ namespace Py.Vehicles
             StorePredicted(t);
         }
 
+        readonly int PredictionStride(int required)
+        {
+            long size = 64;
+            while (size < required) size *= 2;
+            return (int)Math.Min(size, predictionLimit);
+        }
+
+        void GrowPrediction(int required)
+        {
+            var next = TickRing.Create(Predicted.Capacity, PredictionStride(required));
+            for (int i = 0; i < Predicted.Capacity; i++)
+            {
+                long tick = Predicted.Ticks.Ptr[i];
+                if (tick == long.MinValue) continue;
+                int length = Predicted.Lengths.Ptr[i];
+                if ((uint)length > (uint)Predicted.Stride || !next.Put(tick, Predicted.Data.Ptr + (long)i * Predicted.Stride, length))
+                {
+                    next.Dispose();
+                    return;
+                }
+            }
+            Predicted.Dispose();
+            Predicted = next;
+        }
+
         void StorePredicted(long tick)
         {
+            if (predictionLimit != 0)
+            {
+                int required = Sim.StateSize;
+                if (required < 1 || required > predictionLimit)
+                {
+                    Predicted.Begin(tick);
+                    CaptureFailures++;
+                    return;
+                }
+                if (required > Predicted.Stride) GrowPrediction(required);
+            }
             int n = Sim.Capture(Predicted.Begin(tick), Predicted.Stride);
             if (n >= 0) Predicted.Commit(tick, n);
             else CaptureFailures++;
