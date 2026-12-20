@@ -123,3 +123,8 @@ footer{color:#8da0af;font-size:12px;margin-top:24px}
   #cam button{padding:6px}
   #description{font-size:13px;line-height:1.45}
 }
+
+#advance{margin-top:10px;width:100%;color:#101619;background:var(--mint)}
+details{margin-top:25px;color:var(--muted);font-size:12px}
+summary{cursor:pointer}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:45vh;overflow:auto}

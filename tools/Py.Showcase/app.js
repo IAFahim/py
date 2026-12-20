@@ -14,6 +14,7 @@ const displayError = e => {
   text('error', e.message || String(e))
   console.error(e)
 }
+let dirtyShot = false
 let engine
 async function createEngine() {
   const assets = {}
@@ -61,6 +62,7 @@ async function start() {
   $('upper').onclick = () => setLevel(level+1)
   $('level').onchange = () => setLevel(+$('level').value)
   $('run').onclick = () => fire(true)
+  $('advance').onclick = () => setLevel(level + 1)
   $('hint').onclick = () => {
     if (!hint) return
     knobs.forEach((k, i) => k.set(i ? hint.y : hint.x))
@@ -70,6 +72,8 @@ async function start() {
     stop()
     seek(0)
     round = null
+    dirtyShot = true
+    show('advance',false)
     text('result','Adjust both controls and play again.')
     text('outcome','Ready')
   }
@@ -102,6 +106,7 @@ function switchPage(tab, id) {
   show('variants', lab)
   show('unityContent', tab === 'unity')
   $('search').value = ''
+  show('advance',false)
   $('search').placeholder = arcade ? 'Find a game' : 'Find a scene'
   $('search').parentElement.hidden = tab === 'unity'
   text('tipTitle',lab ? 'Designer note' : arcade ? 'How to play' : 'Controls')
@@ -129,6 +134,7 @@ function list() {
       const item = make('button',s.title,root)
       item.prepend(make('span',pad(++n)))
       item.classList.toggle('active', scene === s)
+      if (scene === s) item.setAttribute('aria-current','true')
       item.onclick = () => setScene(index)
     }
   }
@@ -262,6 +268,7 @@ function seek(to) {
 }
 function replay() { if (take) { seek(0); play() } }
 function toggle() {
+  if (page === 'arcade' && dirtyShot) return fire(true)
   if (!take) return
   if (playing) stop()
   else if (frame >= take.frames.length-1) replay()
@@ -285,7 +292,15 @@ function setLevel(n) {
     field.min = 0
     field.max = 100
     const get = () => +field.value
-    field.oninput = () => output.textContent = get()
+    field.oninput = () => {
+      output.textContent = get()
+      dirtyShot = true
+      show('advance',false)
+      round = null
+      stop()
+      text('outcome','Ready')
+      text('result','Press Play shot to test the new settings.')
+    }
     const set = n => { field.value = n; field.oninput() }
     set(50)
     return {set,get}
@@ -298,6 +313,8 @@ async function fire(animate) {
   const [x,y] = knobs.map(k => k.get())
   stop()
   round = null
+  dirtyShot = false
+  show('advance',false)
   $('run').disabled = $('hint').disabled = true
   try {
     if (!engine) {
@@ -311,7 +328,8 @@ async function fire(animate) {
     if (id !== pending) return
     hint = next.hint
     if (animate) attempts++
-    round = next.round
+    round = animate ? next.round : null
+    dirtyShot = !animate
     text('outcome',animate ? 'In motion' : 'Ready')
     text('result',animate ? 'Watch the result or scrub to the end.' : 'Choose your settings and press Play shot.')
     load(next.round.film, animate)
@@ -323,13 +341,14 @@ async function fire(animate) {
 }
 function progress() {
   const total = [...completed].filter(key => key.startsWith(scene.id+'/')).length
-  text('progress',`${attempts} attempts · ${total}/${data.levels} cleared`)
+  text('progress',`${attempts} ${attempts === 1 ? 'attempt' : 'attempts'} · ${total}/${data.levels} cleared`)
 }
 function finish() {
   if (!round) return
   text('outcome',round.won ? 'Level cleared' : 'Try again')
   text('result',round.feedback || round.film.result)
   if (round.won) {
+    show('advance',level < data.levels)
     completed.add(scene.id+'/'+level)
     try { localStorage.setItem('py-arcade-v1', JSON.stringify([...completed])) } catch {}
     progress()
@@ -362,6 +381,9 @@ function showUnity() {
   ]) make('li',s,ol)
   text('result','The main scene owns the camera and lighting. Open the Playground Objects SubScene to move the obstacles.')
   text('recipe','Use WASD and Space for the runner. Drive with the arrow keys and use Right Shift for the handbrake.')
+  const details = make('details','',$('unityContent'))
+  make('summary','Runtime and renderer licenses',details)
+  make('pre',data.licenses.join('\n\n'),details)
   text('info',data.screenshot ? 'Unity Play Mode · Game camera capture' : 'See docs/UNITY.md for setup details.')
   show('code',true)
   $('api').replaceChildren()
