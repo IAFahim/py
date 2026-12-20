@@ -1,0 +1,41 @@
+{
+  "demos": [
+    {
+      "sample": "Playground",
+      "scene": "Playground",
+      "shows": "A runner and a car cross the same obstacle course.",
+      "changes": "The runner can jump while the car rolls on and pushes loose objects.",
+      "tryIt": "Use WASD and Space to run and jump. Drive with the arrows and press Right Shift to brake.",
+      "media": [
+        {
+          "kind": "video",
+          "url": "https://github.com/IAFahim/py/releases/download/media/playground-v2.jpg",
+          "title": "Watch",
+          "seconds": 4,
+          "captions": [
+            {
+              "start": 0,
+              "end": 0.72,
+              "text": "Run toward the obstacles while the car accelerates."
+            },
+            {
+              "start": 0.72,
+              "end": 2.2,
+              "text": "Press Space to jump over the balls."
+            },
+            {
+              "start": 2.2,
+              "end": 4,
+              "text": "Release Up. The car keeps moving."
+            }
+          ]
+        },
+        {
+          "kind": "image",
+          "url": "https://github.com/IAFahim/py/releases/download/media/playground-v2.png",
+          "title": "Still"
+        }
+      ]
+    }
+  ]
+}
