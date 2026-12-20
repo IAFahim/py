@@ -108,10 +108,11 @@ public unsafe class PredictionHistoryTests
             w.AddDynamic(box, new Pose(Q.Identity, new V3(10 + i % 32, 0.4f, i / 32)), 1f, Filter.Default);
     }
 
-    [Fact]
-    public void GrowingAcrossContactsCopiesWrappedTicksAndHonoursAlignedLimit()
+    [Theory]
+    [InlineData(80 * 1024 - 1, true)]
+    [InlineData(128 * 1024 - 1, false)]
+    public void GrowingAcrossContactsCopiesWrappedTicksAndHonoursAlignedLimit(int maximum, bool capped)
     {
-        const int maximum = 128 * 1024 - 1;
         var a = Client(false, maximum);
         var b = Client(true, maximum);
         try
@@ -142,7 +143,8 @@ public unsafe class PredictionHistoryTests
                     Assert.True(b.Sim.World.ContactPointCount >= 152);
                     Assert.True(b.Predicted.Lengths[b.Predicted.Row(t)] > 64 * 1024);
                     Assert.Equal(0, b.CaptureFailures);
-                    Assert.Equal(a.Predicted.Stride, b.Predicted.Stride);
+                    if (capped) Assert.Equal(a.Predicted.Stride, b.Predicted.Stride);
+                    else Assert.True(b.Predicted.Stride < a.Predicted.Stride);
                 }
             }
             Assert.True(b.CaptureFailures > 0);
@@ -265,11 +267,30 @@ public unsafe class PredictionHistoryTests
         finally { c.Dispose(); }
     }
 
-    [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(3)]
-    public void FailedGrowthRetainsAllLiveTicksAndReleasesNewBuffers(int failure)
+    [Fact]
+    public void ShortCaptureLeavesTheWholeDestinationUntouched()
+    {
+        var c = Client(true, 128 * 1024);
+        try
+        {
+            AddProps(ref c, 0, 24);
+            c.Step(default, 1);
+            var dst = new Span<byte>(c.Predicted.Data.Ptr, c.Sim.StateSize);
+            dst.Fill(0xBA);
+            Assert.Equal(-1, c.Sim.Capture(c.Predicted.Data.Ptr, dst.Length - 1));
+            Assert.False(dst.ContainsAnyExcept((byte)0xBA));
+            Assert.Equal(dst.Length, c.Sim.Capture(c.Predicted.Data.Ptr, dst.Length));
+            Assert.True(VehicleSim.Read(c.Predicted.Data.Ptr, dst.Length, out var header));
+            Assert.Equal(c.Sim.World.SnapshotSize, header.WorldBytes);
+            byte* expected = c.Predicted.Data.Ptr + c.Predicted.Stride;
+            c.Sim.World.Capture(expected);
+            Assert.True(dst.Slice(VehicleSim.HeaderBytes, header.WorldBytes).SequenceEqual(new ReadOnlySpan<byte>(expected, header.WorldBytes)));
+        }
+        finally { c.Dispose(); }
+    }
+
+    [Fact]
+    public void FailedGrowthRetainsAllLiveTicksAndRecoveryNeedsOneAllocation()
     {
         long starting = PyMemory.Live;
         var c = Client(true, 128 * 1024);
@@ -280,7 +301,7 @@ public unsafe class PredictionHistoryTests
                 c.Sim.World.AddSpan(new ModeSpan { Body = 1, StartTick = 1000, EndTick = 1200, SetMode = Modes.NoGravity });
             var previous = new ReadOnlySpan<byte>(c.Predicted.Data.Ptr, c.Predicted.Data.Length).ToArray();
             long before = PyMemory.Live;
-            remaining = failure;
+            remaining = 1;
             released = 0;
             Assert.True(PyMemory.SetAllocator(&Allocate, &Release));
             try
@@ -288,11 +309,15 @@ public unsafe class PredictionHistoryTests
                 Assert.Throws<OutOfMemoryException>(() => c.Step(default, 31));
             }
             finally { PyMemory.ResetAllocator(); }
-            Assert.Equal(failure - 1, released);
+            Assert.Equal(0, released);
             Assert.Equal(before, PyMemory.Live);
             Assert.True(new ReadOnlySpan<byte>(c.Predicted.Data.Ptr, c.Predicted.Data.Length).SequenceEqual(previous));
             for (int t = 24; t <= 30; t++) Assert.True(c.Predicted.Has(t));
-            c.Step(default, 32);
+            remaining = 2;
+            Assert.True(PyMemory.SetAllocator(&Allocate, &Release));
+            try { c.Step(default, 32); }
+            finally { PyMemory.ResetAllocator(); }
+            Assert.Equal(1, remaining);
             Assert.True(c.Predicted.Has(32));
             Assert.True(c.Predicted.Stride * c.Predicted.Capacity > previous.Length);
         }

@@ -360,6 +360,16 @@ namespace Py.Micro
         }
 
         [Benchmark]
+        public bool RingGrowStride()
+        {
+            var history = TickRing.Create(64, 2048);
+            for (int i = 0; i < 64; i++) history.Put(i, data, 1024);
+            bool grew = history.GrowStride(3072);
+            history.Dispose();
+            return grew;
+        }
+
+        [Benchmark]
         public void RingCreateClearDispose()
         {
             var r = TickRing.Create(32, 1000);

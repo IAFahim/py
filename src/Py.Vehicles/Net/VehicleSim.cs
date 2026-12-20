@@ -192,10 +192,13 @@ namespace Py.Vehicles
         [SkipLocalsInit]
         public readonly int Capture(byte* dst, int capacity)
         {
-            int worldBytes = World.SnapshotSize;
+            World.SnapshotLayout layout;
+            World.Layout(&layout);
             int n = BodyIds.Length;
-            int total = HeaderBytes + worldBytes + n * (sizeof(VehicleState) + sizeof(VehicleInput)) + Wheels.Length * sizeof(WheelState);
-            if (total > capacity) return -1;
+            long size = HeaderBytes + layout.Total + (long)n * (sizeof(VehicleState) + sizeof(VehicleInput)) + (long)Wheels.Length * sizeof(WheelState);
+            if (size > capacity) return -1;
+            int worldBytes = (int)layout.Total;
+            int total = (int)size;
             var h = (VehicleSimHeader*)dst;
             new Span<byte>(dst, HeaderBytes).Clear();
             h->Magic = Magic;
@@ -205,7 +208,7 @@ namespace Py.Vehicles
             h->Tick = World.Tick;
             h->Length = total;
             byte* p = dst + HeaderBytes;
-            World.Capture(p);
+            World.CaptureRange(&layout, p, 0, worldBytes);
             p += worldBytes;
             Copy(States.Ptr, p, n * sizeof(VehicleState));
             p += n * sizeof(VehicleState);

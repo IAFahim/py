@@ -72,7 +72,7 @@ namespace Py.Vehicles
                     long aligned = (stride + 63L) & ~63L;
                     if (initial < 1 || aligned * h > int.MaxValue) throw new ArgumentOutOfRangeException(nameof(settings));
                     c.predictionLimit = (int)aligned;
-                    stride = c.PredictionStride(initial + initial / 4);
+                    stride = Math.Min(initial + initial * 2 / 3, c.predictionLimit);
                 }
                 c.Predicted = TickRing.Create(h, stride);
             }
@@ -182,47 +182,23 @@ namespace Py.Vehicles
             StorePredicted(t);
         }
 
-        readonly int PredictionStride(int required)
+        int GrowPrediction(long tick)
         {
-            long size = 64;
-            while (size < required) size *= 2;
-            return (int)Math.Min(size, predictionLimit);
-        }
-
-        void GrowPrediction(int required)
-        {
-            var next = TickRing.Create(Predicted.Capacity, PredictionStride(required));
-            for (int i = 0; i < Predicted.Capacity; i++)
-            {
-                long tick = Predicted.Ticks.Ptr[i];
-                if (tick == long.MinValue) continue;
-                int length = Predicted.Lengths.Ptr[i];
-                if ((uint)length > (uint)Predicted.Stride || !next.Put(tick, Predicted.Data.Ptr + (long)i * Predicted.Stride, length))
-                {
-                    next.Dispose();
-                    return;
-                }
-            }
-            Predicted.Dispose();
-            Predicted = next;
+            int required = Sim.StateSize;
+            if (required <= Predicted.Stride || required > predictionLimit) return -1;
+            int next = Math.Max(Predicted.Stride + Predicted.Stride / 2, required + required / 4);
+            if (!Predicted.GrowStride(Math.Min(next, predictionLimit))) return -1;
+            return Sim.Capture(Predicted.Begin(tick), Predicted.Stride);
         }
 
         void StorePredicted(long tick)
         {
-            if (predictionLimit != 0)
-            {
-                int required = Sim.StateSize;
-                if (required < 1 || required > predictionLimit)
-                {
-                    Predicted.Begin(tick);
-                    CaptureFailures++;
-                    return;
-                }
-                if (required > Predicted.Stride) GrowPrediction(required);
-            }
-            int n = Sim.Capture(Predicted.Begin(tick), Predicted.Stride);
-            if (n >= 0) Predicted.Commit(tick, n);
-            else CaptureFailures++;
+            int row = Predicted.Row(tick);
+            int n = Sim.Capture(Predicted.Data.Ptr + (long)row * Predicted.Stride, Predicted.Stride);
+            if (n < 0 && predictionLimit > Predicted.Stride) n = GrowPrediction(tick);
+            if (Predicted.Commit(tick, n)) return;
+            Predicted.Begin(tick);
+            if (n < 0) CaptureFailures++;
         }
 
         ReadOnlySpan<int> Ids => new ReadOnlySpan<int>(Sim.BodyIds.Ptr, Sim.CarCount);
