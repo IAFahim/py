@@ -14,10 +14,10 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Module | Types | Methods | Kernels | Wrappers | Benchmarked | Missing | Alloc yes | Alloc no | Alloc measured | Alloc unknown | SIMD |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Py | 76 | 600 | 342 | 68 | 600 | 0 | 444 | 0 | 155 | 1 | 184 |
+| Py | 76 | 600 | 342 | 68 | 600 | 0 | 445 | 0 | 154 | 1 | 184 |
 | Py.Character | 34 | 243 | 109 | 37 | 243 | 0 | 107 | 0 | 136 | 0 | 49 |
 | Py.Vehicles | 22 | 112 | 68 | 18 | 112 | 0 | 83 | 0 | 20 | 9 | 18 |
-| all | 132 | 955 | 519 | 123 | 955 | 0 | 634 | 0 | 311 | 10 | 251 |
+| all | 132 | 955 | 519 | 123 | 955 | 0 | 635 | 0 | 310 | 10 | 251 |
 
 ## Py
 
@@ -950,7 +950,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `World.AddJoint(in Joint)` | instance | Py.Micro: WorldEditBench.AddJoint; Py.Micro: StepBench.CreateFillDispose | yes: Py.Tests: DestructionTests.UpdateAllocatesNothingWarmWithAndWithoutBreaks via Destructibles.Update | no |
 | `World.GetManifold(int)` | instance | Py.Micro: WorldEditBench.GetManifold | measured | no |
 | `World.WorkersFor(int)` | instance | Py.Micro: StepStageBench.WorkersFor | measured | no |
-| `World.Step()` | instance | Py.Micro: BulletBench.RestoreStepThousandBullets; Py.Micro: BulletBench.RestoreStepNoBullets; +11 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing | via M.Max |
+| `World.Step()` | instance | Py.Micro: BulletBench.RestoreStepThousandBullets; Py.Micro: BulletBench.RestoreStepNoBullets; +14 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing | via M.Max |
 | `World.Step(int)` | wrapper -> StepPool.Begin | Py.Micro: BulletMovingBench.RestoreStepSerial; Py.Micro: BulletMovingBench.RestoreStepFourWorkers; +9 more | yes: Py.Tests: BulletMovingTests.WarmStepsAgainstMovingBodiesAllocateNothing (allocates in StepPool.Grow on another path) | via M.Max |
 | `World.Open(World*, int)` | kernel | Py.Micro: StepStageBench.OpenAndJoin | yes: Py.Tests: StepTeamTests.JoinedStepsAllocateNothingWarm | no |
 | `World.Join(World*)` | kernel | Py.Micro: StepStageBench.OpenAndJoin | yes: Py.Tests: StepTeamTests.JoinedStepsAllocateNothingWarm | via M.Max |
@@ -971,7 +971,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `World.OverlapAabb<C>(in Aabb, in Filter, ref C)` | instance | Py.Micro: WorldQueryBench.OverlapAabb | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | via Wide.OverlapMask |
 | `World.CastRays(RayCastInput*, RayCastHit*, int, int)` | wrapper -> M.Cross | Py.Micro: RayBench.CastRays; Py.Micro: LayeredRayBench.CastRays; +4 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing | via Wide.RayMask |
 | `World.IsFree(int)` | instance | Py.Micro: ProductionNetBench.SimSpawnDespawn | measured | no |
-| `World.Revive(int, in Body, in Motion)` | instance | Py.Micro: ProductionNetBench.WorldRevive | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.Step | no |
+| `World.Revive(int, in Body, in Motion)` | instance | Py.Micro: JointRetirementBench.RemoveUnbound; Py.Micro: ProductionNetBench.WorldRevive; +2 more | yes: Py.Tests: WorldScratchTests.ReusingAContactSlotAllocatesNothingAfterWarmup | no |
 | `World.Layout(SnapshotLayout*)` | instance | Py.Micro: SnapshotBench.Layout; Py.Micro: SnapshotBench.CaptureRange; +2 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Capture | no |
 | `World.CaptureRange(SnapshotLayout*, byte*, long, long)` | kernel | Py.Micro: SnapshotBench.CaptureRange | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `World.HashRange(SnapshotLayout*, long, long, ulong*)` | kernel | Py.Micro: SnapshotBench.HashRange | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | via PyHash.Blocks |
@@ -989,11 +989,11 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `World.AddStatic(int, Pose, Filter, ushort, ulong)` | instance | Py.Micro: NetPartsBench.CreateServerAndClientDispose; Py.Micro: NetPartsBench.SimStep; +2 more | yes: Py.Tests: DestructionTests.UpdateAllocatesNothingWarmWithAndWithoutBreaks via Destructibles.Update | no |
 | `World.AddDynamic(int, Pose, float, Filter, ushort, ulong)` | instance | Py.Micro: NetPartsBench.CreateSimAddCarsDispose; Py.Micro: NetPartsBench.CreateServerAndClientDispose; +3 more | yes: Py.Tests: DestructionTests.UpdateAllocatesNothingWarmWithAndWithoutBreaks via Destructibles.Update | no |
 | `World.AddKinematic(int, Pose, Filter, ushort, ulong)` | instance | Py.Micro: WorldEditBench.AddKinematicRemove; Py.Character.Bench: AttachRemove.Run | measured | no |
-| `World.Remove(int)` | instance | Py.Micro: ProductionNetBench.WorldRevive; Py.Micro: WorldEditBench.AddDynamicRemove; +3 more | yes: Py.Tests: DestructionTests.UpdateAllocatesNothingWarmWithAndWithoutBreaks via Destructibles.Update | via Wide.OverlapMask |
+| `World.Remove(int)` | instance | Py.Micro: JointRetirementBench.RemoveUnbound; Py.Micro: ProductionNetBench.WorldRevive; +6 more | yes: Py.Tests: DestructionTests.UpdateAllocatesNothingWarmWithAndWithoutBreaks via Destructibles.Update | via Wide.OverlapMask |
 | `World.SetStaticPose(int, Pose)` | instance | Py.Micro: WorldEditBench.SetStaticPose | measured | via Wide.OverlapMask |
 | `World.SetMass(int, float)` | instance | Py.Micro: WorldEditBench.SetMass | measured | no |
 | `World.AddPush(in Push)` | instance | Py.Micro: WorldEditBench.AddPush | yes: Py.Tests: ClothCouplingTests.WarmCoupledStepAllocatesNothing via Cloth.ApplyPushes | no |
-| `World.AddSpan(in ModeSpan)` | instance | Py.Micro: WorldEditBench.AddPruneSpan | measured | no |
+| `World.AddSpan(in ModeSpan)` | instance | Py.Micro: WorldEditBench.AddPruneSpan | yes: Py.Tests: WorldScratchTests.ReusingAContactSlotAllocatesNothingAfterWarmup | no |
 | `World.MarkSpansDirty()` | instance | Py.Micro: SpanBench.ApplySpansWalk | measured | no |
 | `World.ApplySpans(long)` | wrapper -> WorldKernels.ApplySpans | Py.Micro: SpanBench.ApplySpansUnchanged; Py.Micro: SpanBench.ApplySpansWalk | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `World.PruneSpans(long)` | instance | Py.Micro: WorldEditBench.AddPruneSpan | measured | no |

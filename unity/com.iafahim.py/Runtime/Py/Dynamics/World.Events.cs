@@ -36,7 +36,15 @@ namespace Py
                     ti++;
                 }
                 bool stay = ti < prevCount && prev[ti].A == cur.A && prev[ti].B == cur.B;
-                if (stay) ti++;
+                if (stay)
+                {
+                    if (prev[ti].Retired != 0 || prev[ti].Trigger != cur.Trigger)
+                    {
+                        Carry(prev[ti], false);
+                        stay = false;
+                    }
+                    ti++;
+                }
                 dyn.TouchingMerge.Add(cur);
                 if (!stay) Transitions.Add(Events.Length);
                 Events.Add(Event(cur, stay ? ContactKind.Stay : ContactKind.Enter));
@@ -50,7 +58,7 @@ namespace Py
 
         void Carry(in TouchPair p, bool asleep)
         {
-            if (asleep)
+            if (asleep && p.Retired == 0)
             {
                 dyn.TouchingMerge.Add(p);
                 Events.Add(Event(p, ContactKind.Stay));
