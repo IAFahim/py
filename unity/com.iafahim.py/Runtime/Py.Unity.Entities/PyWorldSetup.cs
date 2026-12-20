@@ -33,7 +33,7 @@ namespace Py.Unity
     unsafe struct PyWorldBinding : IComponentData
     {
         public World* Value;
-        public Entity Holder;
+        public int Lifetime;
     }
 
     unsafe struct PyWorldBindings
@@ -65,16 +65,15 @@ namespace Py.Unity
             if (Worlds.CalculateEntityCount() != 1) return default;
             var current = Worlds.GetSingleton<PyWorld>();
             if (current.Value == null) return default;
-            var holder = Worlds.GetSingletonEntity();
             if (!sessionQuery.IsEmptyIgnoreFilter)
             {
                 Session = sessionQuery.GetSingletonEntity();
                 var bound = entities.GetComponentData<PyWorldBinding>(Session);
-                if (bound.Value == current.Value && bound.Holder.Equals(holder)) return current;
+                if (bound.Value == current.Value && bound.Lifetime == current.Lifetime) return current;
                 Clear(entities);
             }
             Session = entities.CreateEntity();
-            entities.AddComponentData(Session, new PyWorldBinding { Value = current.Value, Holder = holder });
+            entities.AddComponentData(Session, new PyWorldBinding { Value = current.Value, Lifetime = current.Lifetime });
             return current;
         }
 

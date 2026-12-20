@@ -114,9 +114,20 @@ namespace Py.Unity
             }
         }
 
-        [TestCase(true)]
-        [TestCase(false)]
-        public void ReplacingACallerWorldRebindsBeforeAccessingTheNewSimulation(bool sameHolder)
+        static void ReusePreviousAddress(ref PyWorld previous, ref PyWorld replacement)
+        {
+            var address = previous.Value;
+            var simulation = *address;
+            *address = *replacement.Value;
+            *replacement.Value = simulation;
+            previous.Value = replacement.Value;
+            replacement.Value = address;
+        }
+
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        public void ReplacingACallerWorldRebindsBeforeAccessingTheNewSimulation(bool sameHolder, bool reuseAddress)
         {
             var first = PyWorld.Create(16);
             var second = PyWorld.Create(16);
@@ -149,6 +160,7 @@ namespace Py.Unity
                 int shape = second.Value->Shapes.AddSphere(V3.Zero, 0.5f);
                 for (int i = 0; i < count; i++)
                     second.Value->AddStatic(shape, new Pose(Q.Identity, new V3(100f + i * 2f, 0f, 0f)), Filter.Default);
+                if (reuseAddress) ReusePreviousAddress(ref first, ref second);
                 if (sameHolder) entities.SetComponentData(holder, second);
                 else
                 {
