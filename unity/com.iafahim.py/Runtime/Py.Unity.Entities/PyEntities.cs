@@ -22,8 +22,6 @@ namespace Py.Unity
         public World* Value;
         public int Workers;
 
-        internal static PyWorld Resolve(EntityQuery query) => query.CalculateEntityCount() == 1 ? query.GetSingleton<PyWorld>() : default;
-
         public static PyWorld Create(int capacity, int workers = 0)
         {
             var p = (World*)UnsafeUtility.Malloc(sizeof(World), 64, Allocator.Persistent);
@@ -88,7 +86,7 @@ namespace Py.Unity
     [UpdateInGroup(typeof(FixedStepSimulationSystemGroup))]
     public unsafe partial struct PyStepSystem : ISystem
     {
-        EntityQuery worldQuery;
+        PyWorldBindings bindings;
         EntityQuery drivenQuery;
         EntityQuery bodyQuery;
         ComponentTypeHandle<PyBody> ids;
@@ -97,18 +95,18 @@ namespace Py.Unity
 
         public void OnCreate(ref SystemState state)
         {
-            worldQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyWorld>());
+            bindings.Create(ref state);
             drivenQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyBody>(), ComponentType.ReadOnly<LocalTransform>(), ComponentType.ReadOnly<PyDriven>());
             bodyQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyBody>(), ComponentType.ReadWrite<LocalTransform>(), ComponentType.Exclude<PyDriven>());
             ids = state.GetComponentTypeHandle<PyBody>(true);
             readTransforms = state.GetComponentTypeHandle<LocalTransform>(true);
             writeTransforms = state.GetComponentTypeHandle<LocalTransform>(false);
-            state.RequireForUpdate(worldQuery);
+            state.RequireForUpdate(bindings.Worlds);
         }
 
         public void OnUpdate(ref SystemState state)
         {
-            var py = PyWorld.Resolve(worldQuery);
+            var py = bindings.Resolve(state.EntityManager);
             var world = py.Value;
             if (world == null) return;
             ids.Update(ref state);

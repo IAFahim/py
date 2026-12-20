@@ -30,14 +30,73 @@ namespace Py.Unity
         }
     }
 
+    unsafe struct PyWorldBinding : IComponentData
+    {
+        public World* Value;
+        public Entity Holder;
+    }
+
+    unsafe struct PyWorldBindings
+    {
+        internal EntityQuery Worlds;
+        internal Entity Session;
+        EntityQuery sessionQuery;
+        EntityQuery boundBodies;
+        EntityQuery drivenBodies;
+
+        internal void Create(ref SystemState state)
+        {
+            Worlds = state.GetEntityQuery(ComponentType.ReadOnly<PyWorld>());
+            sessionQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyWorldBinding>());
+            boundBodies = state.GetEntityQuery(new EntityQueryDesc
+            {
+                Any = new[] { ComponentType.ReadOnly<PyBody>(), ComponentType.ReadOnly<PyBodyCleanup>(), ComponentType.ReadOnly<PyCharacterCleanup>(), ComponentType.ReadOnly<PyVehicleCleanup>(), ComponentType.ReadOnly<PySuspendedShape>() },
+                Options = EntityQueryOptions.IncludeDisabledEntities
+            });
+            drivenBodies = state.GetEntityQuery(new EntityQueryDesc
+            {
+                All = new[] { ComponentType.ReadOnly<PyBodyCleanup>(), ComponentType.ReadOnly<PyDriven>() },
+                Options = EntityQueryOptions.IncludeDisabledEntities
+            });
+        }
+
+        internal PyWorld Resolve(EntityManager entities)
+        {
+            if (Worlds.CalculateEntityCount() != 1) return default;
+            var current = Worlds.GetSingleton<PyWorld>();
+            if (current.Value == null) return default;
+            var holder = Worlds.GetSingletonEntity();
+            if (!sessionQuery.IsEmptyIgnoreFilter)
+            {
+                Session = sessionQuery.GetSingletonEntity();
+                var bound = entities.GetComponentData<PyWorldBinding>(Session);
+                if (bound.Value == current.Value && bound.Holder.Equals(holder)) return current;
+                Clear(entities);
+            }
+            Session = entities.CreateEntity();
+            entities.AddComponentData(Session, new PyWorldBinding { Value = current.Value, Holder = holder });
+            return current;
+        }
+
+        internal void Clear(EntityManager entities)
+        {
+            entities.CompleteAllTrackedJobs();
+            entities.RemoveComponent<PyDriven>(drivenBodies);
+            entities.RemoveComponent<PyBody>(boundBodies);
+            entities.RemoveComponent<PyBodyCleanup>(boundBodies);
+            entities.RemoveComponent<PyCharacterCleanup>(boundBodies);
+            entities.RemoveComponent<PyVehicleCleanup>(boundBodies);
+            entities.RemoveComponent<PySuspendedShape>(boundBodies);
+            if (!sessionQuery.IsEmptyIgnoreFilter) entities.DestroyEntity(sessionQuery.GetSingletonEntity());
+        }
+    }
+
     [UpdateInGroup(typeof(FixedStepSimulationSystemGroup))]
     [UpdateBefore(typeof(PyBodySpawnSystem))]
     public unsafe partial struct PyWorldBootstrapSystem : ISystem
     {
         EntityQuery settingsQuery;
-        EntityQuery worldQuery;
-        EntityQuery boundBodies;
-        EntityQuery drivenBodies;
+        PyWorldBindings bindings;
         PyWorld owned;
         Entity holder;
         Entity configuredBy;
@@ -46,21 +105,11 @@ namespace Py.Unity
         public void OnCreate(ref SystemState state)
         {
             settingsQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyWorldSettings>());
-            worldQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyWorld>());
+            bindings.Create(ref state);
             state.RequireForUpdate(state.GetEntityQuery(new EntityQueryDesc
             {
                 Any = new[] { ComponentType.ReadOnly<PyWorldSettings>(), ComponentType.ReadOnly<PyOwnedWorld>() }
             }));
-            boundBodies = state.GetEntityQuery(new EntityQueryDesc
-            {
-                Any = new[] { ComponentType.ReadOnly<PyBody>(), ComponentType.ReadOnly<PyBodyCleanup>(), ComponentType.ReadOnly<PyCharacterCleanup>(), ComponentType.ReadOnly<PyVehicleCleanup>() },
-                Options = EntityQueryOptions.IncludeDisabledEntities
-            });
-            drivenBodies = state.GetEntityQuery(new EntityQueryDesc
-            {
-                All = new[] { ComponentType.ReadOnly<PyBodyCleanup>(), ComponentType.ReadOnly<PyDriven>() },
-                Options = EntityQueryOptions.IncludeDisabledEntities
-            });
         }
 
         public void OnUpdate(ref SystemState state)
@@ -81,7 +130,7 @@ namespace Py.Unity
             float fixedDelta = state.WorldUnmanaged.Time.DeltaTime;
             if (owned.Value == null)
             {
-                if (!worldQuery.IsEmptyIgnoreFilter) return;
+                if (!bindings.Worlds.IsEmptyIgnoreFilter) return;
                 owned = PyWorld.Create(settings.Capacity);
                 PyWorldSetup.Apply(ref *owned.Value, settings, fixedDelta);
                 holder = entities.CreateEntity();
@@ -106,12 +155,7 @@ namespace Py.Unity
         void ReleaseOwned(EntityManager entities)
         {
             if (owned.Value == null) return;
-            entities.CompleteAllTrackedJobs();
-            entities.RemoveComponent<PyDriven>(drivenBodies);
-            entities.RemoveComponent<PyBody>(boundBodies);
-            entities.RemoveComponent<PyBodyCleanup>(boundBodies);
-            entities.RemoveComponent<PyCharacterCleanup>(boundBodies);
-            entities.RemoveComponent<PyVehicleCleanup>(boundBodies);
+            bindings.Clear(entities);
             DestroyOwned(entities);
         }
 

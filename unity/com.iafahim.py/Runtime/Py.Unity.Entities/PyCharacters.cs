@@ -131,39 +131,38 @@ namespace Py.Unity
     [UpdateBefore(typeof(PyStepSystem))]
     public unsafe partial struct PyCharacterSystem : ISystem, ISystemStartStop
     {
-        EntityQuery worldQuery;
+        PyWorldBindings bindings;
         EntityQuery pendingQuery;
         EntityQuery liveQuery;
         EntityQuery removedQuery;
         EntityTypeHandle entityType;
         NativeList<ArchetypeChunk> liveChunks;
         PyCharacterHost* host;
-        Entity hostWorld;
+        Entity hostBinding;
 
         public void OnCreate(ref SystemState state)
         {
-            worldQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyWorld>());
+            bindings.Create(ref state);
             pendingQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyCharacterDefinition>(), ComponentType.ReadOnly<LocalTransform>(), ComponentType.Exclude<PyBody>());
             liveQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyCharacterCleanup>(), ComponentType.ReadOnly<PyBody>(), ComponentType.ReadOnly<PyCharacterControl>(), ComponentType.ReadWrite<PyCharacterInput>(), ComponentType.ReadWrite<PyCharacterState>());
             removedQuery = PyBodies.RemovedQuery<PyCharacterCleanup, PyCharacterDefinition>(ref state);
             entityType = state.GetEntityTypeHandle();
-            state.RequireForUpdate(worldQuery);
+            state.RequireForUpdate(bindings.Worlds);
         }
 
         public void OnUpdate(ref SystemState state)
         {
-            if (pendingQuery.IsEmptyIgnoreFilter && liveQuery.IsEmptyIgnoreFilter && removedQuery.IsEmptyIgnoreFilter) return;
-            var world = PyWorld.Resolve(worldQuery).Value;
+            var world = bindings.Resolve(state.EntityManager).Value;
             if (world == null) return;
+            if (host != null && !hostBinding.Equals(bindings.Session)) ReleaseHost();
+            if (pendingQuery.IsEmptyIgnoreFilter && liveQuery.IsEmptyIgnoreFilter && removedQuery.IsEmptyIgnoreFilter) return;
             var entities = state.EntityManager;
             entities.CompleteDependencyBeforeRW<LocalTransform>();
-            var worldEntity = worldQuery.GetSingletonEntity();
-            if (host != null && !hostWorld.Equals(worldEntity)) ReleaseHost();
             if (host == null)
             {
                 host = (PyCharacterHost*)UnsafeUtility.Malloc(sizeof(PyCharacterHost), 64, Allocator.Persistent);
                 *host = PyCharacterHost.Create();
-                hostWorld = worldEntity;
+                hostBinding = bindings.Session;
             }
             if (!removedQuery.IsEmptyIgnoreFilter)
             {
@@ -225,7 +224,7 @@ namespace Py.Unity
 
         public void OnStopRunning(ref SystemState state)
         {
-            if (worldQuery.IsEmptyIgnoreFilter) ReleaseHost();
+            if (host != null && !state.EntityManager.Exists(hostBinding)) ReleaseHost();
         }
 
         public void OnDestroy(ref SystemState state)

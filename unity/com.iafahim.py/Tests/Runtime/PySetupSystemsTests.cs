@@ -114,6 +114,111 @@ namespace Py.Unity
             }
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ReplacingACallerWorldRebindsBeforeAccessingTheNewSimulation(bool sameHolder)
+        {
+            var first = PyWorld.Create(16);
+            var second = PyWorld.Create(16);
+            var playerAsset = ScriptableObject.CreateInstance<PyCharacterAsset>();
+            var carAsset = ScriptableObject.CreateInstance<PyVehicleAsset>();
+            try
+            {
+                using var ecs = new global::Unity.Entities.World("py caller replacement");
+                var entities = ecs.EntityManager;
+                var holder = entities.CreateEntity();
+                entities.AddComponentData(holder, first);
+                var platform = Dynamic(entities, new float3(0f, 3f, 0f));
+                var definition = new PyBodyDefinition { Mode = PyBodyMode.Kinematic, Size = V3.One, Material = Material.Default, Filter = Filter.Default };
+                entities.AddComponentData(platform, definition);
+                var retired = Dynamic(entities, new float3(0f, 6f, 0f));
+                entities.AddComponentData(retired, definition);
+                var player = Runner(entities, playerAsset, -10f);
+                var car = Vehicle(entities, carAsset);
+                var systems = new[]
+                {
+                    ecs.CreateSystem<PyBodySpawnSystem>(),
+                    ecs.CreateSystem<PyCharacterSystem>(),
+                    ecs.CreateSystem<PyVehicleSystem>(),
+                    ecs.CreateSystem<PyStepSystem>()
+                };
+                double time = 0;
+                Tick(ecs, systems, 1, ref time);
+                int count = first.Value->BodyCount;
+                Assert.AreEqual(4, count);
+                int shape = second.Value->Shapes.AddSphere(V3.Zero, 0.5f);
+                for (int i = 0; i < count; i++)
+                    second.Value->AddStatic(shape, new Pose(Q.Identity, new V3(100f + i * 2f, 0f, 0f)), Filter.Default);
+                if (sameHolder) entities.SetComponentData(holder, second);
+                else
+                {
+                    entities.AddComponentData(entities.CreateEntity(), second);
+                    Tick(ecs, systems, 1, ref time);
+                    Assert.AreEqual(1, first.Value->Tick);
+                    Assert.AreEqual(0, second.Value->Tick);
+                    entities.DestroyEntity(holder);
+                }
+                first.Dispose();
+                entities.DestroyEntity(retired);
+                entities.SetComponentData(player, new PyCharacterInput { Jump = true });
+                Tick(ecs, systems, 1, ref time);
+                Assert.AreEqual(1, second.Value->Tick);
+                Assert.AreEqual(count + 3, second.Value->BodyCount);
+                Assert.IsFalse(entities.Exists(retired));
+                Assert.IsFalse(entities.GetComponentData<PyCharacterInput>(player).Jump);
+                Assert.IsTrue(entities.HasComponent<PyDriven>(platform));
+                foreach (var e in new[] { platform, player, car })
+                    Assert.GreaterOrEqual(entities.GetComponentData<PyBody>(e).Id, count);
+                for (int i = 0; i < count; i++)
+                {
+                    Assert.IsTrue(second.Value->BodyRef(i).IsAlive);
+                    Assert.AreEqual(new V3(100f + i * 2f, 0f, 0f), second.Value->BodyRef(i).Pose.pos);
+                }
+            }
+            finally
+            {
+                first.Dispose();
+                second.Dispose();
+                Object.DestroyImmediate(playerAsset);
+                Object.DestroyImmediate(carAsset);
+            }
+        }
+
+        [Test]
+        public void TemporarilyDisablingTheWorldPreservesCharacterBindings()
+        {
+            var py = PyWorld.Create(16);
+            var playerAsset = ScriptableObject.CreateInstance<PyCharacterAsset>();
+            try
+            {
+                using var ecs = new global::Unity.Entities.World("py caller pause");
+                var entities = ecs.EntityManager;
+                var holder = entities.CreateEntity();
+                entities.AddComponentData(holder, py);
+                var player = Runner(entities, playerAsset, 0f);
+                var systems = new[] { ecs.CreateSystem<PyCharacterSystem>(), ecs.CreateSystem<PyStepSystem>() };
+                double time = 0;
+                Tick(ecs, systems, 1, ref time);
+                int body = entities.GetComponentData<PyBody>(player).Id;
+                entities.SetEnabled(holder, false);
+                entities.SetComponentData(player, new PyCharacterInput { Jump = true });
+                Tick(ecs, systems, 2, ref time);
+                Assert.AreEqual(1, py.Value->Tick);
+                Assert.IsTrue(entities.GetComponentData<PyCharacterInput>(player).Jump);
+                entities.SetEnabled(holder, true);
+                Tick(ecs, systems, 1, ref time);
+                Assert.AreEqual(2, py.Value->Tick);
+                Assert.AreEqual(1, py.Value->BodyCount);
+                Assert.AreEqual(body, entities.GetComponentData<PyBody>(player).Id);
+                Assert.IsFalse(entities.GetComponentData<PyCharacterInput>(player).Jump);
+            }
+            finally
+            {
+                py.Dispose();
+                Object.DestroyImmediate(playerAsset);
+            }
+        }
+
         [Test]
         public void DisabledEntitiesLeaveSimulationAndReuseUnchangedShapesOnReturn()
         {

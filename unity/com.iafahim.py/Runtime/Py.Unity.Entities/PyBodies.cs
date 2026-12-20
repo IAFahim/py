@@ -147,23 +147,23 @@ namespace Py.Unity
     [UpdateBefore(typeof(PyStepSystem))]
     public unsafe partial struct PyBodySpawnSystem : ISystem
     {
-        EntityQuery worldQuery;
+        PyWorldBindings bindings;
         EntityQuery pendingQuery;
         EntityQuery removedQuery;
 
         public void OnCreate(ref SystemState state)
         {
-            worldQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyWorld>());
+            bindings.Create(ref state);
             pendingQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyBodyDefinition>(), ComponentType.Exclude<PyBody>());
             removedQuery = PyBodies.RemovedQuery<PyBodyCleanup, PyBodyDefinition>(ref state);
-            state.RequireForUpdate(worldQuery);
+            state.RequireForUpdate(bindings.Worlds);
         }
 
         public void OnUpdate(ref SystemState state)
         {
-            if (pendingQuery.IsEmptyIgnoreFilter && removedQuery.IsEmptyIgnoreFilter) return;
-            var world = PyWorld.Resolve(worldQuery).Value;
+            var world = bindings.Resolve(state.EntityManager).Value;
             if (world == null) return;
+            if (pendingQuery.IsEmptyIgnoreFilter && removedQuery.IsEmptyIgnoreFilter) return;
             var entities = state.EntityManager;
             entities.CompleteDependencyBeforeRW<LocalTransform>();
             if (!removedQuery.IsEmptyIgnoreFilter)
