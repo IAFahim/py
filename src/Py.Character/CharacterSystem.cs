@@ -475,9 +475,43 @@ namespace Py.Character
             snapshot.States.CopyFrom(States);
             snapshot.RestStates.CopyFrom(RestStates);
             snapshot.Props.CopyFrom(Props);
-            snapshot.Stateful.CopyFrom(Stateful);
+            if (snapshot.PackStatefulHits) PackHits(ref snapshot.Stateful);
+            else snapshot.Stateful.CopyFrom(Stateful);
             snapshot.StatefulCounts.CopyFrom(StatefulCounts);
             snapshot.Platforms.CopyFrom(Platforms);
+        }
+
+        void PackHits(ref Buf<StatefulHit> packed)
+        {
+            int* counts = StatefulCounts.Ptr;
+            int total = 0;
+            for (int i = 0; i < StatefulCounts.Length; i++) total += counts[i];
+            if (total > packed.Capacity) packed.Reserve(total);
+            packed.Length = total;
+            if (total == 0) return;
+            var dst = packed.Ptr;
+            var src = Stateful.Ptr;
+            for (int i = 0; i < StatefulCounts.Length; i++, src += StatefulCapacity)
+            {
+                int n = counts[i];
+                for (int j = 0; j < n; j++) *dst++ = src[j];
+            }
+        }
+
+        void UnpackHits(in Buf<StatefulHit> packed)
+        {
+            Stateful.Resize(States.Length * StatefulCapacity);
+            if (packed.Length == 0) return;
+            var src = packed.Ptr;
+            var dst = Stateful.Ptr;
+            for (int i = 0; i < StatefulCounts.Length; i++, dst += StatefulCapacity)
+            {
+                int n = StatefulCounts.Ptr[i];
+                int kept = M.Min(n, StatefulCapacity);
+                StatefulCounts.Ptr[i] = kept;
+                for (int j = 0; j < kept; j++) dst[j] = src[j];
+                src += n;
+            }
         }
 
         public void Restore(in CharacterSnapshot snapshot)
@@ -485,8 +519,9 @@ namespace Py.Character
             States.CopyFrom(snapshot.States);
             RestStates.CopyFrom(snapshot.RestStates);
             Props.CopyFrom(snapshot.Props);
-            Stateful.CopyFrom(snapshot.Stateful);
             StatefulCounts.CopyFrom(snapshot.StatefulCounts);
+            if (snapshot.PackStatefulHits) UnpackHits(snapshot.Stateful);
+            else Stateful.CopyFrom(snapshot.Stateful);
             Platforms.CopyFrom(snapshot.Platforms);
             StaticRegions.Resize(States.Length);
             StaticRegions.AsSpan().Clear();
@@ -523,6 +558,13 @@ namespace Py.Character
         public Buf<int> StatefulCounts;
         public Buf<TrackedTransform> Platforms;
         public Buf<CharacterRestState> RestStates;
+        public readonly bool PackStatefulHits;
+
+        public CharacterSnapshot(bool packStatefulHits)
+        {
+            this = default;
+            PackStatefulHits = packStatefulHits;
+        }
 
         public void Dispose()
         {
