@@ -38,6 +38,58 @@ public unsafe class WorldScratchTests
         return w;
     }
 
+    [Fact]
+    public void RebuildingWideTreesReusesDestinationBuffersAndPreservesAppendedRoots()
+    {
+        var tree = Bvh.Create(256);
+        var wide = default(AlignedBuf<WideNode>);
+        var source = default(Buf<int>);
+        int* ids = stackalloc int[256];
+        Aabb* bounds = stackalloc Aabb[256];
+        for (int i = 0; i < 256; i++)
+        {
+            ids[i] = i;
+            bounds[i] = new Aabb(new V3(i, 0, 0), new V3(i + 1, 1, 1));
+        }
+        try
+        {
+            tree.BuildIndexed(bounds, ids, 256);
+            int n = Wide.Collapse(tree.Nodes.Ptr, tree.Nodes.Length, ref wide, ref source, 0);
+            Assert.True(n > 1);
+            Assert.Equal(n, Wide.Collapse(tree.Nodes.Ptr, tree.Nodes.Length, ref wide, ref source, 42));
+            var reference = source.AsSpan().ToArray();
+            allocations = 0;
+            Assert.True(PyMemory.SetAllocator(&Allocate, &Release));
+            for (int t = 0; t < 50; t++)
+            {
+                source.Clear();
+                wide.Clear();
+                tree.BuildIndexed(bounds, ids, 256);
+                Wide.Collapse(tree.Nodes.Ptr, tree.Nodes.Length, ref wide, ref source, 0);
+                Wide.Collapse(tree.Nodes.Ptr, tree.Nodes.Length, ref wide, ref source, 42);
+            }
+            Assert.Equal(0, allocations);
+            Assert.True(source.AsSpan().SequenceEqual(reference));
+            for (int i = 0; i < n; i++)
+            for (int j = 0; j < 4; j++)
+            {
+                int lane = 4 * i + j;
+                Assert.Equal(source[lane], source[lane + 4 * n]);
+                int count = wide.Ptr[i].Count[j];
+                Assert.Equal(count, wide.Ptr[i + n].Count[j]);
+                Assert.Equal(wide.Ptr[i].Child[j] + (count > 0 ? 42 : 0), wide.Ptr[i + n].Child[j]);
+                if (count > 0) Assert.Equal(tree.Nodes[source[lane]].First, wide.Ptr[i].Child[j]);
+            }
+        }
+        finally
+        {
+            PyMemory.ResetAllocator();
+            source.Dispose();
+            wide.Dispose();
+            tree.Dispose();
+        }
+    }
+
     [Theory]
     [InlineData(16, 1, 82000)]
     [InlineData(16, 4, 110000)]
