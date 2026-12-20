@@ -41,12 +41,13 @@
       <h2 id="control"></h2>
       <div id="variants"></div>
       <div id="game" hidden>
-        <div class="level"><button id="lower" aria-label="Previous level">−</button><label>Level <input type="number" id="level" value="1" min="1" max="200" aria-label="Level"> / 200</label><button id="upper" aria-label="Next level">+</button></div>
+        <div class="level"><button id="lower" aria-label="Previous level">−</button><label>Level <input type="number" id="level" value="1" min="1" aria-label="Level"> / <span id="levelCount"></span></label><button id="upper" aria-label="Next level">+</button></div>
         <div id="knobs"></div>
         <button id="run">Play shot</button>
         <div class="twins"><button id="hint">Show solution</button><button id="retry">Try again</button></div>
         <button id="advance" hidden>Next level →</button>
-        <small id="progress"></small>
+        <button id="browse" aria-haspopup="dialog"><span id="progress"></span><span>Level map ↗</span></button>
+        <details id="history" hidden><summary>Recent attempts</summary><div id="shots"></div></details>
       </div>
     </div>
     <div class="block" id="observations"><div class="eyebrow" id="outcome">Result</div><p id="result" aria-live="polite"></p></div>
@@ -55,6 +56,11 @@
     <footer id="info"></footer>
   </section>
 </main>
+<dialog id="map" aria-labelledby="mapTitle">
+  <div class="intro"><div><div class="eyebrow">Level map</div><h2 id="mapTitle"></h2></div><button id="closeMap" aria-label="Close level map">✕</button></div>
+  <div class="intro"><p id="mapScore"></p><button id="resume">First open level →</button></div>
+  <div id="grid"></div>
+</dialog>
 <div id="error" hidden></div>
 <script id="recording" type="application/octet-stream">DATA_PAYLOAD</script>
 <script>/*CODE*/</script>

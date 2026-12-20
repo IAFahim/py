@@ -96,7 +96,7 @@ namespace Py
             }
             else
             {
-                ni = Face(store, sb, cb, fa, inc, out _, out incId);
+                ni = Face(store, sb, cb, -fa, inc, out _, out incId);
                 m.Normal = -fa;
                 Clip(va, na, fa, ida, inc, ni, incId, ra, rb, margin, true, ref m);
             }

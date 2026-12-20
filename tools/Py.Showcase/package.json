@@ -4,7 +4,9 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
+    "gallery": "node gallery.mjs",
     "verify": "dotnet run -c Release -- verify",
+    "report": "dotnet run -c Release -- report",
     "test": "node check.mjs",
     "test:all": "node check.mjs --all"
   },

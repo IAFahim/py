@@ -38,17 +38,42 @@ const clamp = (x, a, b) => Math.max(a, Math.min(x, b))
 let data, view, page, scene, take, selected, frame, clock, playing, meters
 let prevTime, stageIndex, pending = 0, level = 1, round, hint, knobs, attempts = 0
 const completed = new Set()
-try { JSON.parse(localStorage.getItem('py-arcade-v1') || '[]').forEach(k => completed.add(k)) } catch {}
+const clearPrefix = 'py-arcade-clear-v2/'
+try {
+  for (const k of JSON.parse(localStorage.getItem('py-arcade-v1') || '[]')) {
+    if (typeof k === 'string') completed.add(k)
+  }
+} catch {}
+
+function readClears() {
+  try {
+    for (const game of data.games) {
+      for (let n = 1; n <= data.levels; n++) {
+        const key = game.id+'/'+n
+        if (localStorage.getItem(clearPrefix+key) === '1') completed.add(key)
+      }
+    }
+  } catch {}
+}
 
 async function start() {
   const bytes = Uint8Array.from(atob($('recording').textContent), ch => ch.charCodeAt(0))
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))
   data = await new Response(stream).json()
+  readClears()
+  addEventListener('storage',e => {
+    if (!e.key?.startsWith(clearPrefix) || e.newValue !== '1') return
+    completed.add(e.key.slice(clearPrefix.length))
+    if (page === 'arcade') progress()
+  })
   const groups = [...new Set(data.stages.map(s => s.group))]
   data.stages.sort((a,b) => groups.indexOf(a.group) - groups.indexOf(b.group))
   $('recording').remove()
   view = viewer($('viewport'))
   $('level').max = data.levels
+  text('levelCount',data.levels)
+  $('browse').onclick = openMap
+  $('closeMap').onclick = () => $('map').close()
   for (const tab of ['lab','arcade','unity']) $(tab).onclick = () => switchPage(tab)
   $('search').oninput = list
   $('play').onclick = toggle
@@ -86,16 +111,22 @@ async function start() {
       seek(frame + (e.key === 'ArrowRight' ? 1 : -1))
     }
   })
-  const id = location.hash.slice(1)
-  switchPage(data.games.some(g => g.id === id) ? 'arcade' : id === 'unity' ? 'unity' : 'lab', id)
+  addEventListener('hashchange', navigate)
+  navigate()
   requestAnimationFrame(loop)
+}
+
+function navigate() {
+  const [id,n] = location.hash.slice(1).split('/')
+  if ($('map').open) $('map').close()
+  switchPage(data.games.some(g => g.id === id) ? 'arcade' : id === 'unity' ? 'unity' : 'lab', id, +n)
 }
 
 function entries() {
   return page === 'arcade' ? data.games : data.stages
 }
 
-function switchPage(tab, id) {
+function switchPage(tab, id, n) {
   ++pending
   page = tab
   round = null
@@ -113,7 +144,7 @@ function switchPage(tab, id) {
   text('outcome',lab ? 'Result' : arcade ? 'Ready' : 'Play Mode')
   text('mode', tab === 'unity' ? 'Unity Playground' : lab ? 'Recorded in Py' : 'Py · WebAssembly')
   if (tab === 'unity') return showUnity()
-  setScene(Math.max(0, entries().findIndex(s => s.id === id)))
+  setScene(Math.max(0, entries().findIndex(s => s.id === id)), n)
 }
 
 function list() {
@@ -146,13 +177,13 @@ function change(direction) {
   setScene((stageIndex + direction + length) % length)
 }
 
-function setScene(i) {
+function setScene(i, n = 1) {
   ++pending
   stageIndex = i
   scene = entries()[i]
   take = null
   stop()
-  history.replaceState(null,'','#'+scene.id)
+  if (page === 'lab') history.replaceState(null,'','#'+scene.id)
   list()
   const active = $('list').querySelector('.active')
   if (active) {
@@ -170,7 +201,7 @@ function setScene(i) {
   show('code',page === 'lab')
   $('api').replaceChildren()
   for (const entry of scene.api || []) make('code',entry,$('api'))
-  if (page === 'arcade') return setLevel(1)
+  if (page === 'arcade') return setLevel(n)
   $('variants').replaceChildren()
   scene.takes.forEach((t,i) => {
     const b = make('button',t.label,$('variants'))
@@ -277,6 +308,11 @@ function toggle() {
 
 function setLevel(n) {
   level = clamp(Math.round(n)||1,1,data.levels)
+  history.replaceState(null,'','#'+scene.id+(level > 1 ? '/'+level : ''))
+  $('shots').replaceChildren()
+  show('history',false)
+  $('history').open = false
+  hint = null
   $('level').value = level
   $('lower').disabled = level === 1
   $('upper').disabled = level === data.levels
@@ -328,7 +364,7 @@ async function fire(animate) {
     if (id !== pending) return
     hint = next.hint
     if (animate) attempts++
-    round = animate ? next.round : null
+    round = animate ? {...next.round, x, y, number:attempts} : null
     dirtyShot = !animate
     text('outcome',animate ? 'In motion' : 'Ready')
     text('result',animate ? 'Watch the result or scrub to the end.' : 'Choose your settings and press Play shot.')
@@ -341,16 +377,74 @@ async function fire(animate) {
 }
 function progress() {
   const total = [...completed].filter(key => key.startsWith(scene.id+'/')).length
-  text('progress',`${attempts} ${attempts === 1 ? 'attempt' : 'attempts'} · ${total}/${data.levels} cleared`)
+  text('progress',`${total}/${data.levels} cleared`)
+  text('control',attempts ? `Attempt ${attempts}` : 'Set your shot')
+  if ($('map').open) updateMap()
+}
+function openMap() {
+  text('mapTitle',scene.title)
+  const grid = $('grid')
+  grid.replaceChildren()
+  let current
+  for (let n = 1; n <= data.levels; n++) {
+    const el = make('button',n,grid)
+    if (level === n) {
+      el.setAttribute('aria-current','step')
+      current = el
+    }
+    el.onclick = () => {
+      $('map').close()
+      if (n !== level) setLevel(n)
+    }
+  }
+  updateMap()
+  $('map').showModal()
+  current.focus()
+  current.scrollIntoView({block:'center'})
+}
+function updateMap() {
+  let firstOpen, count = 0
+  for (const el of $('grid').children) {
+    const n = el.textContent
+    const cleared = completed.has(scene.id+'/'+n)
+    if (cleared) count++
+    else firstOpen ??= el
+    el.classList.toggle('cleared',cleared)
+    el.setAttribute('aria-label',`Level ${n}, ${cleared ? 'cleared' : 'open'}`)
+  }
+  text('mapScore',`${count} of ${data.levels} cleared`)
+  show('resume',!!firstOpen)
+  $('resume').onclick = () => firstOpen?.click()
+}
+function rememberShot() {
+  if (round.recorded) return
+  round.recorded = true
+  const {number, x, y, won, feedback} = round
+  const btn = make('button','')
+  make('strong',`#${number} · ${won ? 'Clear' : 'Miss'} · ${x} / ${y}  ↺`,btn)
+  btn.append(feedback || round.film.result)
+  btn.title = `Restore ${scene.x} ${x}, ${scene.y} ${y}`
+  btn.onclick = () => {
+    knobs[0].set(x)
+    knobs[1].set(y)
+    seek(0)
+    text('result',`Attempt ${number} restored. Adjust the controls or play again.`)
+  }
+  $('shots').prepend(btn)
+  if ($('shots').children.length > 5) $('shots').lastElementChild.remove()
+  show('history',true)
 }
 function finish() {
   if (!round) return
+  rememberShot()
   text('outcome',round.won ? 'Level cleared' : 'Try again')
   text('result',round.feedback || round.film.result)
   if (round.won) {
     show('advance',level < data.levels)
-    completed.add(scene.id+'/'+level)
-    try { localStorage.setItem('py-arcade-v1', JSON.stringify([...completed])) } catch {}
+    const key = scene.id+'/'+level
+    if (completed.has(key)) return
+    completed.add(key)
+    try { localStorage.setItem(clearPrefix+key,'1') } catch {}
     progress()
   }
 }

@@ -7,7 +7,8 @@ internal static class Arcade
 {
     public const int Levels = 200;
 
-    public static Game[] Games() => [.. ArcadeMove.Build(), .. ArcadeAim.Build(), .. ArcadeForce.Build(), .. ArcadeTiming.Build(), .. ArcadeLab.Build()];
+    public static Game[] Games() => [.. ArcadeMove.Build(), .. ArcadeAim.Build(), .. ArcadeForce.Build(), .. ArcadeTiming.Build(), .. ArcadeLab.Build(),
+        .. ArcadeTraversal.Build(), .. ArcadeField.Build(), .. ArcadeBalance.Build()];
 
 #if !PY_BROWSER
     public static void Check(Take take)
@@ -19,7 +20,21 @@ internal static class Arcade
             throw new InvalidOperationException($"Malformed recording in {take.Label}.");
     }
 
-    public static void Verify(Game game)
+    static (int X, int Y, Round Try) FindMiss(Game game, int level)
+    {
+        ReadOnlySpan<(int, int)> corners = [(0, 0), (100, 100), (0, 100), (100, 0)];
+        foreach (var (x, y) in corners)
+        {
+            var attempt = game.Play(level, x, y);
+            Check(attempt.Film);
+            if (!attempt.Won) return (x, y, attempt);
+        }
+        throw new InvalidOperationException($"{game.Id} {level} accepts every corner");
+    }
+
+    static string Csv(string text) => "\"" + text.Replace("\"", "\"\"") + "\"";
+
+    public static void Verify(Game game, TextWriter? report = null)
     {
         var layouts = new HashSet<string>();
         for (int level = 1; level <= Levels; level++)
@@ -29,11 +44,9 @@ internal static class Arcade
             var win = game.Play(level, x, y);
             Check(win.Film);
             if (!win.Won) throw new InvalidOperationException($"{game.Id} {level} failed at {x}, {y}. {win.Feedback}");
-            var miss = game.Play(level, 0, 0);
-            Check(miss.Film);
+            var (u, v, miss) = FindMiss(game, level);
+            report?.WriteLine($"{game.Id},{level},{Csv(game.X)},{Csv(game.Y)},{x},{y},{win.Film.Frames.Count},{Csv(win.Feedback)},{u},{v},{miss.Film.Frames.Count},{Csv(miss.Feedback)}");
             layouts.Add(System.Text.Json.JsonSerializer.Serialize(new { win.Film.Shapes, Start = win.Film.Frames[0] }));
-            if (miss.Won && game.Play(level, 100, 100).Won && game.Play(level, 0, 100).Won && game.Play(level, 100, 0).Won)
-                throw new InvalidOperationException($"{game.Id} {level} accepts every corner");
         }
         if (layouts.Count != Levels) throw new InvalidOperationException($"{game.Id} has duplicate layouts");
         Console.WriteLine($"{game.Title}    {Levels} winning inputs    {Levels} misses    {layouts.Count} opening layouts");
