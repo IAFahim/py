@@ -13,6 +13,44 @@ namespace Py.Unity
         const int Ticks = 90;
 
         [BurstCompile(FloatPrecision.High, FloatMode.Strict, CompileSynchronously = true)]
+        struct SampleSurface : IJobParallelFor
+        {
+            [NativeDisableUnsafePtrRestriction] public World* World;
+            [WriteOnly] public NativeArray<float> Distance;
+
+            [BurstDiscard]
+            static void Mark(ref bool managed) => managed = true;
+
+            public void Execute(int index)
+            {
+                bool managed = false;
+                Mark(ref managed);
+                var input = new PointInput(new V3(index * 0.125f, 1f, 0f), 2f, Filter.Default);
+                Distance[index] = !managed && World->PointDistance(input, out var hit) ? hit.Distance : -1f;
+            }
+        }
+
+        [Test]
+        public void PointDistanceRunsInParallelUnderBurst()
+        {
+            var world = World.Create(8);
+            var distances = new NativeArray<float>(64, Allocator.TempJob);
+            try
+            {
+                int slab = world.Shapes.AddBox(new V3(0f, -0.5f, 0f), new V3(10f, 0.5f, 10f), Q.Identity);
+                world.AddStatic(slab, Pose.Identity, Filter.Default);
+                world.UpdateBroadphase();
+                new SampleSurface { World = &world, Distance = distances }.Schedule(distances.Length, 4).Complete();
+                for (int i = 0; i < distances.Length; i++) Assert.AreEqual(1f, distances[i], 1e-5f);
+            }
+            finally
+            {
+                distances.Dispose();
+                world.Dispose();
+            }
+        }
+
+        [BurstCompile(FloatPrecision.High, FloatMode.Strict, CompileSynchronously = true)]
         struct WitnessStep : IJob
         {
             [NativeDisableUnsafePtrRestriction] public World* World;

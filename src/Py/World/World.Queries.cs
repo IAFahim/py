@@ -165,6 +165,45 @@ namespace Py
         }
 
         [SkipLocalsInit]
+        public readonly bool PointDistance<C>(in PointInput input, ref C collector) where C : struct, ICollector<DistanceHit>
+        {
+            var range = M.Max(M.Min(input.MaxDistance, collector.MaxFraction), 0f);
+            var box = new Aabb(input.Position, input.Position).Expanded(range);
+            var v = new PointVisitor<C> { Shapes = Shapes, Bodies = Bodies.Ptr, Input = input, Collector = collector };
+            OverlapAabb(box, input.Filter, ref v);
+            collector = v.Collector;
+            return collector.Count > 0;
+        }
+
+        public readonly bool PointDistance(in PointInput input, out DistanceHit hit)
+        {
+            var c = new ClosestCollector<DistanceHit>(input.MaxDistance);
+            bool found = PointDistance(input, ref c);
+            hit = c.Hit;
+            return found;
+        }
+
+        [SkipLocalsInit]
+        struct PointVisitor<C> : IBodyCollector where C : struct, ICollector<DistanceHit>
+        {
+            public ShapeStore Shapes;
+            public Body* Bodies;
+            public PointInput Input;
+            public C Collector;
+
+            public bool Add(int body)
+            {
+                if (body == Input.IgnoreBody) return true;
+                ref var b = ref Bodies[body];
+                float max = M.Min(Input.MaxDistance, Collector.MaxFraction);
+                if (!Narrow.DistancePoint(Shapes, Input.Position, b.Shape, b.Pose, max, out var hit)) return true;
+                hit.Body = body;
+                hit.Material = b.Material;
+                return !Collector.Add(hit) || !Collector.EarlyOutOnFirstHit;
+            }
+        }
+
+        [SkipLocalsInit]
         public readonly bool Distance<C>(in DistanceInput input, ref C collector) where C : struct, ICollector<DistanceHit>
         {
             var box = Aabb.Transform(input.Pose, Shapes[input.Shape].LocalBounds).Expanded(M.Max(input.MaxDistance, 0f));
