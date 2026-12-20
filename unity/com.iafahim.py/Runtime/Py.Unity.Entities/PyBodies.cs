@@ -24,6 +24,43 @@ namespace Py.Unity
         Kinematic
     }
 
+    public struct PySpawnOrder : IComponentData
+    {
+        public int Value;
+
+        struct Entry : IComparable<Entry>
+        {
+            public Entity Entity;
+            public int Index;
+            public int Order;
+
+            public readonly int CompareTo(Entry other)
+            {
+                int order = Order.CompareTo(other.Order);
+                return order != 0 ? order : Index.CompareTo(other.Index);
+            }
+        }
+
+        internal static void Sort(EntityManager entities, NativeArray<Entity> batch)
+        {
+            if (batch.Length < 2) return;
+            int first = 0;
+            while (first < batch.Length && !entities.HasComponent<PySpawnOrder>(batch[first])) first++;
+            if (first == batch.Length) return;
+            var list = new NativeList<Entry>(batch.Length, Allocator.Temp);
+            for (int i = 0; i < batch.Length; i++)
+            {
+                var e = batch[i];
+                int order = i >= first && entities.HasComponent<PySpawnOrder>(e)
+                    ? entities.GetComponentData<PySpawnOrder>(e).Value : int.MaxValue;
+                list.Add(new Entry { Entity = e, Index = i, Order = order });
+            }
+            list.Sort();
+            for (int i = 0; i < batch.Length; i++) batch[i] = list[i].Entity;
+            list.Dispose();
+        }
+    }
+
     public struct PyBodyDefinition : IComponentData
     {
         public Pose Pose;
@@ -335,6 +372,7 @@ namespace Py.Unity
             if (!removedQuery.IsEmptyIgnoreFilter)
             {
                 var removed = removedQuery.ToEntityArray(Allocator.Temp);
+                PySpawnOrder.Sort(entities, removed);
                 var retired = new PyBodyRetirements(bindings.Binding.Characters, world->Bodies.Length, removed.Length);
                 for (int i = 0; i < removed.Length; i++)
                 {
@@ -352,6 +390,7 @@ namespace Py.Unity
             }
             if (pendingQuery.IsEmptyIgnoreFilter) return;
             var pending = pendingQuery.ToEntityArray(Allocator.Temp);
+            PySpawnOrder.Sort(entities, pending);
             for (int i = 0; i < pending.Length; i++)
             {
                 var e = pending[i];

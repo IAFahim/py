@@ -336,6 +336,7 @@ namespace Py.Unity
             if (!removedQuery.IsEmptyIgnoreFilter)
             {
                 var removed = removedQuery.ToEntityArray(Allocator.Temp);
+                PySpawnOrder.Sort(entities, removed);
                 var retired = new PyBodyRetirements(host, world->Bodies.Length, removed.Length);
                 for (int i = 0; i < removed.Length; i++)
                 {
@@ -355,6 +356,7 @@ namespace Py.Unity
             if (!pendingQuery.IsEmptyIgnoreFilter)
             {
                 var pending = pendingQuery.ToEntityArray(Allocator.Temp);
+                PySpawnOrder.Sort(entities, pending);
                 for (int i = 0; i < pending.Length; i++)
                 {
                     var e = pending[i];

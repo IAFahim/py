@@ -94,6 +94,45 @@ namespace Py.Unity
             return rider;
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ExplicitSpawnOrderSurvivesReversedCreationAndMixedArchetypes(bool reverse)
+        {
+            var py = PyWorld.Create(96, 1);
+            var person = ScriptableObject.CreateInstance<PyCharacterAsset>();
+            var vehicle = ScriptableObject.CreateInstance<PyVehicleAsset>();
+            try
+            {
+                using var ecs = new global::Unity.Entities.World("py ordered spawn");
+                var entities = ecs.EntityManager;
+                entities.AddComponentData(entities.CreateEntity(), py);
+                var actors = new Entity[12];
+                for (int j = 0; j < actors.Length; j++)
+                {
+                    int index = reverse ? actors.Length - 1 - j : j;
+                    var e = actors[index] = index < 4 ? Deck(entities, 20f * index) :
+                        index < 8 ? Runner(entities, person, 20f * index) : Vehicle(entities, vehicle);
+                    if (index >= 8) entities.SetComponentData(e, LocalTransform.FromPosition(new float3(20f * index, 1f, 0f)));
+                    if ((index & 1) == 0) entities.AddComponent<OrderedTag>(e);
+                    entities.AddComponentData(e, new PySpawnOrder { Value = index * 3 - 18 });
+                }
+                var systems = new[] { ecs.CreateSystem<PyBodySpawnSystem>(), ecs.CreateSystem<PyCharacterSystem>(),
+                    ecs.CreateSystem<PyVehicleSystem>(), ecs.CreateSystem<PyStepSystem>() };
+                double time = 0;
+                Tick(ecs, systems, 3, ref time);
+                for (int i = 0; i < actors.Length; i++)
+                    Assert.AreEqual(i, entities.GetComponentData<PyBody>(actors[i]).Id);
+            }
+            finally
+            {
+                py.Dispose();
+                Object.DestroyImmediate(person);
+                Object.DestroyImmediate(vehicle);
+            }
+        }
+
+        public struct OrderedTag : IComponentData { }
+
         [TestCase(1)]
         [TestCase(4)]
         public void DrivenDeckIsReadOnceBeforeCharactersAndCarriesRiderUntilJump(int workers)
