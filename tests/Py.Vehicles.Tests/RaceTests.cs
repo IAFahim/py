@@ -69,6 +69,28 @@ public class RaceTests
     }
 
     [Fact]
+    public void LapLimitedAdvanceFreezesTheFinishTickAndRanks()
+    {
+        Gate[] gates = { new Gate(Pose.Identity, 2f, 1f) };
+        var progress = new RaceProgress[2];
+        var positions = new V3[2];
+        var order = new int[2];
+        for (int i = 0; i < 2; i++)
+        {
+            Assert.True(Race.Advance(gates, ref progress[i], V3.Back, V3.Forward, 5, 1));
+            Assert.False(Race.Advance(gates, ref progress[i], V3.Back, V3.Forward, 5, 1));
+            Assert.False(Race.Advance(gates, ref progress[i], V3.Back, V3.Forward, 4, 1));
+            Assert.True(Race.Advance(gates, ref progress[i], V3.Back, V3.Forward, 10 + i, 1));
+        }
+        Assert.False(Race.Advance(gates, ref progress[0], V3.Back, V3.Forward, 20, 1));
+        Assert.Equal(10, progress[0].LastTick);
+        Assert.Equal(2, progress[0].Lap);
+        Race.Rank(gates, progress, positions, 1, order);
+        Assert.Equal(new[] { 0, 1 }, order);
+        Assert.True(Race.Advance(gates, ref progress[0], V3.Back, V3.Forward, 20));
+    }
+
+    [Fact]
     public void RankBreaksTiesByDistanceThenFinishTickThenIndex()
     {
         var gates = Square();
