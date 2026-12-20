@@ -39,6 +39,32 @@ namespace Py
 
         public readonly bool IsCreated => Ticks.IsCreated;
 
+        public bool GrowStride(int minimum)
+        {
+            if (!IsCreated || minimum < 1) return false;
+            if (minimum <= Stride) return true;
+            long size = (minimum + 63L) & ~63L;
+            if (size * Capacity > int.MaxValue) return false;
+            int bytes = (int)(size * Capacity);
+            var data = AlignedBuf<byte>.Exact(bytes);
+            data.Resize(bytes);
+            for (int i = 0; i < Capacity; i++)
+            {
+                if (Ticks.Ptr[i] == long.MinValue) continue;
+                int length = Lengths.Ptr[i];
+                if ((uint)length > (uint)Stride)
+                {
+                    data.Dispose();
+                    return false;
+                }
+                if (length > 0) Buffer.MemoryCopy(Data.Ptr + (long)i * Stride, data.Ptr + i * size, size, length);
+            }
+            Data.Dispose();
+            Data = data;
+            Stride = (int)size;
+            return true;
+        }
+
         public void Clear()
         {
             for (int i = 0; i < Ticks.Length; i++)

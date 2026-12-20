@@ -170,6 +170,8 @@ static void Resimulate(ref World world, ref TickRing ring, ShoveInput[] used, lo
 
 `TickRing` keeps one 64-byte aligned blob per tick for the last `capacity` ticks. Capture before applying the tick's inputs, so the snapshot of tick `t` is the state the inputs of tick `t` act on. The test runs this with inputs 6 ticks late, sees a rollback for every shove, and ends on the same digest as the straight run.
 
+If your snapshot size changes, call `ring.GrowStride(minimumBytes)` before `Begin`. The ring rounds up to a 64-byte boundary and preserves all committed ticks. Growth replaces the data buffer, so finish all outstanding reads and writes first and reacquire pointers from the owning ring afterward. An existing stride that fits succeeds without allocating. An invalid request or a total above `int.MaxValue` bytes returns `false`. An allocation failure throws `OutOfMemoryException` and leaves the ring intact.
+
 Costs to plan for: capturing 4,096 bodies takes about 150 µs on one core (22 µs on 4 workers), and resimulating is a normal step per tick. Rollback suits games with a few hundred active bodies and small input delay; for large worlds use the next model.
 
 ### 2.2 Server-authoritative with client prediction
@@ -179,6 +181,10 @@ The server runs the real game and sends state; each client predicts its own play
 - `VehicleSim` is one world plus the vehicle buffers, with one-blob `Capture`/`Restore`.
 - `VehicleNetServer` collects inputs per client and tick (each input packet repeats the last `Redundancy` = 8 inputs, so a lost packet costs nothing), uses the last known input when one is late, keeps snapshots in a `TickRing`, and writes per-client snapshot packets against the newest tick that client acknowledged.
 - `VehicleNetClient` restores the newest server snapshot, resimulates to `serverTick + Lead` (default 8 ticks ahead) with its own stored inputs, and smooths its own car so corrections do not pop. Remote cars are drawn `InterpolationDelay` (default 6) ticks in the past from received poses.
+
+Lifecycle clients can set `settings.GrowPredictionHistory = true` before `VehicleNetClient.Create` to reserve less memory initially. The default reserves the full stride up front. Both modes keep the same tick count and the same per-tick ceiling, the larger of `MaxStateBytes` and the initial `sim.StateSize`, rounded up to 64 bytes. A snapshot above that ceiling invalidates its slot and increments `CaptureFailures`.
+
+With growth enabled, reacquire pointers into `client.Predicted` after every step. A larger snapshot can trigger one native allocation and a copy of committed rows. Allow space for both buffers during the copy. The larger stride stays allocated until disposal. If allocation fails, the old history remains intact but the simulation may have advanced.
 
 A tick on each side, with one client driving car 0 and the server driving car 1:
 

@@ -53,6 +53,30 @@ public unsafe class NetAllocationFailureTests
     public void NetLinkReleasesBuffersWhenAnyAllocationFails(int failure) =>
         AssertCleanup(failure, () => NetLink.Create(NetLinkSettings.Lossless(0, 1200, 32)).Dispose());
 
+    [Fact]
+    public void TickRingFailedGrowthKeepsTheOldRowAndAnyBorrowedPointerValid()
+    {
+        var ring = TickRing.Create(65, 2050);
+        try
+        {
+            byte* data = ring.Begin(67);
+            *data = 29;
+            Assert.True(ring.Commit(67, 1));
+            AssertCleanup(1, () => ring.GrowStride(8192));
+            Assert.Equal(2112, ring.Stride);
+            Assert.True(data == ring.Get(67, out int n));
+            Assert.Equal(1, n);
+            Assert.Equal(29, *data);
+            int row = ring.Row(67);
+            ring.Lengths.Ptr[row] = int.MaxValue;
+            long live = PyMemory.Live;
+            Assert.False(ring.GrowStride(8192));
+            Assert.Equal(live, PyMemory.Live);
+            Assert.True(data == ring.Get(67, out _));
+        }
+        finally { ring.Dispose(); }
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
