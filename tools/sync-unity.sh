@@ -58,7 +58,7 @@ meta() {
         *.cs) printf 'MonoImporter:\n  externalObjects: {}\n  serializedVersion: 2\n  defaultReferences: []\n  executionOrder: 0\n  icon: {instanceID: 0}\n' ;;
         *.asmdef) printf 'AssemblyDefinitionImporter:\n  externalObjects: {}\n' ;;
         */package.json) printf 'PackageManifestImporter:\n  externalObjects: {}\n' ;;
-        *.md) printf 'TextScriptImporter:\n  externalObjects: {}\n' ;;
+        *.md|*.json) printf 'TextScriptImporter:\n  externalObjects: {}\n' ;;
         *) printf 'DefaultImporter:\n  externalObjects: {}\n' ;;
       esac
     fi
@@ -67,6 +67,6 @@ meta() {
 }
 
 find "$pkg" -name '*.meta' -delete
-(cd "$pkg" && find . -mindepth 1 -not -name '*.meta' -not -path './Samples~' | sed 's:^\./::' | sort) | while read -r rel; do
+(cd "$pkg" && find . -mindepth 1 -not -name '*.meta' -not -name '*.gen.csproj' -not -path './Samples~' | sed 's:^\./::' | sort) | while read -r rel; do
   meta "$pkg/$rel" "$rel"
 done
