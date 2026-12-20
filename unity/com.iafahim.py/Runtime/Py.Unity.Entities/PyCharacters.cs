@@ -133,6 +133,7 @@ namespace Py.Unity
         EntityQuery pendingQuery;
         EntityQuery liveQuery;
         EntityQuery removedQuery;
+        EntityTypeHandle entityType;
         NativeList<ArchetypeChunk> liveChunks;
         PyCharacterHost* host;
         Entity hostWorld;
@@ -143,6 +144,7 @@ namespace Py.Unity
             pendingQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyCharacterDefinition>(), ComponentType.ReadOnly<LocalTransform>(), ComponentType.Exclude<PyBody>());
             liveQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyCharacterCleanup>(), ComponentType.ReadOnly<PyBody>(), ComponentType.ReadOnly<PyCharacterControl>(), ComponentType.ReadWrite<PyCharacterInput>(), ComponentType.ReadWrite<PyCharacterState>());
             removedQuery = PyBodies.RemovedQuery<PyCharacterCleanup, PyCharacterDefinition>(ref state);
+            entityType = state.GetEntityTypeHandle();
             state.RequireForUpdate(worldQuery);
         }
 
@@ -187,7 +189,7 @@ namespace Py.Unity
             }
             if (host->Count == 0) return;
             PyBodies.CollectLiveChunks(liveQuery, ref liveChunks);
-            var entityType = state.GetEntityTypeHandle();
+            entityType.Update(ref state);
             host->BeginInputs();
             for (int chunkIndex = 0; chunkIndex < liveChunks.Length; chunkIndex++)
             {
