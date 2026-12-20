@@ -283,6 +283,60 @@ public unsafe class PlatformerMovementTests
         Assert.True(s.S(c).IsGrounded);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReusedBodyCannotPullAHangingOrClimbingActor(bool climb)
+    {
+        using var s = new PlatformerScene();
+        s.Floor();
+        int body = s.R.Box(new V3(0f, 1.5f, 3f), Q.Identity, new V3(6f, 3f, 2f), Motion3.Kinematic);
+        int c = Grab(s, new V3(0f, 0f, 0.5f));
+        if (climb) s.Press(c, PlatformerButtons.Jump);
+        Assert.Equal(climb ? PlatformerMode.LedgeClimb : PlatformerMode.LedgeHang, s.St(c).Mode);
+        Assert.Equal(body, s.St(c).AnchorBody);
+        var before = s.S(c).Pose.pos;
+        s.P.ReleaseBodyReferences(ref s.R.System, body);
+        s.R.World.Remove(body);
+        int fresh = s.R.Box(new V3(80f, 1.5f, 3f), Q.Identity, new V3(6f, 3f, 2f), Motion3.Kinematic);
+        Assert.Equal(body, fresh);
+        s.Step();
+        Assert.Equal(PlatformerMode.Air, s.St(c).Mode);
+        Assert.False(s.St(c).Anchored);
+        Assert.True(M.Distance(s.S(c).Pose.pos, before) < 0.5f);
+    }
+
+    [Fact]
+    public void ReusedBodyCannotCaptureOrReactToAnOldRope()
+    {
+        using var s = new PlatformerScene();
+        int ship = s.R.Box(new V3(0f, 12f, 0f), Q.Identity, new V3(4f, 1f, 2f), Motion3.Kinematic);
+        var anchors = new Buf<RopeAnchor>(2);
+        try
+        {
+            anchors.Add(new RopeAnchor { Body = ship, Point = -V3.Up * 0.5f });
+            int c = s.Add(new V3(-4f, 6f, 0f));
+            Press(s, c, PlatformerButtons.Interact, PlatformerEnv.From(s.Volumes, s.Pads, s.Anchors, anchors));
+            Assert.Equal(PlatformerMode.Rope, s.St(c).Mode);
+            s.P.ReleaseBodyReferences(ref s.R.System, ship, ref anchors);
+            s.R.World.Remove(ship);
+            int replacement = s.R.Box(new V3(2f, 12f, 0f), Q.Identity, new V3(1f), Motion3.Dynamic);
+            Assert.Equal(ship, replacement);
+            var env = PlatformerEnv.From(s.Volumes, s.Pads, s.Anchors, anchors);
+            Step(s, env);
+            Assert.Equal(PlatformerMode.Air, s.St(c).Mode);
+            Assert.False(s.St(c).Anchored);
+            Near.Eq(s.R.Mot(replacement).Linear, default);
+            Press(s, c, PlatformerButtons.Interact, env);
+            Assert.False(s.St(c).Anchored);
+            Assert.Equal(0, anchors.Length);
+        }
+        finally
+        {
+            anchors.Dispose();
+        }
+    }
+
     [Fact]
     public void HangsOnAMovingKinematicLedgeAndMovesWithIt()
     {

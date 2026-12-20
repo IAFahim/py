@@ -664,6 +664,12 @@ namespace Py.Character
             st.Flags |= PlatformerFlags.Anchored;
         }
 
+        internal static void ReleaseAnchor(ref PlatformerState st)
+        {
+            if (Hangs(st.Mode)) SetMode(ref st, PlatformerMode.Air);
+            AnchorTo(ref st, CharacterConstants.None, default, default);
+        }
+
         public static void SetAnchor<W>(ref W world, ref PlatformerState st, V3 point, V3 normal, int body) where W : struct, ICharacterWorld
         {
             st.Anchor = point;

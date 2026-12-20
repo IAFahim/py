@@ -199,6 +199,60 @@ namespace Py.Character
             Platforms.Length = last;
         }
 
+        public void ReleaseBodyReferences(int body) => ReleaseBodyReferences(body, default);
+
+        public void ReleaseBodyReferences(ReadOnlySpan<byte> retiredByBody) => ReleaseBodyReferences(CharacterConstants.None, retiredByBody);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static bool Released(int id, int body, ReadOnlySpan<byte> retiredByBody) =>
+            id >= 0 && (id == body || ((uint)id < (uint)retiredByBody.Length && retiredByBody[id] != 0));
+
+        internal void ReleaseBodyReferences(int body, ReadOnlySpan<byte> retiredByBody)
+        {
+            if (body >= 0) RemovePlatform(body);
+            else
+            {
+                if (retiredByBody.IsEmpty) return;
+                for (int p = PlatformBodies.Length - 1; p >= 0; p--)
+                {
+                    int id = PlatformBodies.Ptr[p];
+                    if (Released(id, body, retiredByBody)) RemovePlatform(id);
+                }
+            }
+            for (int i = 0; i < States.Length; i++)
+            {
+                ref var b = ref States.Ptr[i];
+                if (Released(b.Parent, body, retiredByBody))
+                {
+                    b.RelativeVelocity += b.ParentVelocity;
+                    b.ParentVelocity = default;
+                    b.Parent = CharacterConstants.None;
+                    b.ParentLocalAnchorPoint = default;
+                    b.RotationFromParent = Q.Identity;
+                }
+                if (Released(b.PreviousParent, body, retiredByBody)) b.PreviousParent = CharacterConstants.None;
+                if (Released(b.GroundHit.Body, body, retiredByBody))
+                {
+                    b.IsGrounded = false;
+                    b.WasGroundedBeforeCharacterUpdate = false;
+                    b.GroundHit = BasicHit.None;
+                    RestStates.Ptr[i] = default;
+                }
+                int count = StatefulCounts.Ptr[i];
+                var hits = Stateful.Ptr + (long)i * StatefulCapacity;
+                int kept = 0;
+                for (int j = 0; j < count; j++)
+                {
+                    if (Released(hits[j].Hit.Hit.Body, body, retiredByBody)) continue;
+                    if (j != kept) hits[kept] = hits[j];
+                    kept++;
+                }
+                if (kept == count) continue;
+                StatefulCounts.Ptr[i] = kept;
+                for (int j = kept; j < count; j++) hits[j] = default;
+            }
+        }
+
         public readonly bool HasTrackedTransform(in World world, int body)
         {
             if (PlatformOf(body) < 0) return false;
@@ -527,6 +581,27 @@ namespace Py.Character
             StaticRegions.AsSpan().Clear();
             StaticRegionIds.Resize(States.Length * StaticRegionCapacity);
             StaticEpoch++;
+        }
+
+        internal void RestoreRoster(in World world, in Buf<int> bodies, in Buf<CharacterCollider> colliders, in Buf<int> platforms)
+        {
+            Bodies.CopyFrom(bodies);
+            Colliders.CopyFrom(colliders);
+            PlatformBodies.CopyFrom(platforms);
+            int count = world.Bodies.Length;
+            characterOfBody.Resize(count);
+            platformOfBody.Resize(count);
+            for (int id = 0; id < count; id++)
+                characterOfBody.Ptr[id] = platformOfBody.Ptr[id] = CharacterConstants.None;
+            for (int i = 0; i < Bodies.Length; i++) characterOfBody.Ptr[Bodies.Ptr[i]] = i;
+            for (int i = 0; i < PlatformBodies.Length; i++) platformOfBody.Ptr[PlatformBodies.Ptr[i]] = i;
+            Stored.Resize(Count);
+            DeferredRanges.Resize(Count);
+            BeginTick();
+            Neighbors.Stamp = 0;
+            Neighbors.Source = null;
+            StaticKey = world.StaticTreeStamp;
+            StaticSource = world.Bounds.Ptr;
         }
 
         public void Dispose()

@@ -67,6 +67,6 @@ meta() {
 }
 
 find "$pkg" -name '*.meta' -delete
-(cd "$pkg" && find . -mindepth 1 -not -name '*.meta' -not -name '*.gen.csproj' -not -path './Samples~' | sed 's:^\./::' | sort) | while read -r rel; do
+(cd "$pkg" && find . -mindepth 1 -not -name '*.meta' -not -name '*.gen.csproj' -not -name '*.gen.props' -not -path './Samples~' | sed 's:^\./::' | sort) | while read -r rel; do
   meta "$pkg/$rel" "$rel"
 done
