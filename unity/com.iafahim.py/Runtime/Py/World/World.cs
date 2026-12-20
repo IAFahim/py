@@ -81,9 +81,7 @@ namespace Py
             w.Pushes = new Buf<Push>(64);
             w.StaticIds = new Buf<int>(capacity);
             w.DynamicIds = new Buf<int>(capacity);
-            w.StaticTree = Bvh.Create(capacity);
             w.StaticTree.Indexed = true;
-            w.DynamicTree = Bvh.Create(capacity);
             w.freeList = new Buf<int>(16);
             w.scratchAabb = new Buf<Aabb>(capacity);
             w.stamps = new Buf<int>(2);

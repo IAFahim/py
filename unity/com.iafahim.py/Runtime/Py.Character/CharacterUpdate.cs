@@ -212,13 +212,16 @@ namespace Py.Character
             ref var b = ref *s.State;
             if (!b.IsGrounded) return;
             if (!(p.PreventGroundingWhenMovingTowardsNoGrounding || p.HasMaxDownwardSlopeChangeAngle)) return;
-            DetectFutureSlopeChange(ref rules, ref world, ref s, p, verticalOffset, downDetectionDepth, secondaryNoGroundingCheckDistance, out bool towardNoGrounding, out bool found, out float angle);
+            ProbeFutureSlope(ref rules, ref world, ref s, p, verticalOffset, downDetectionDepth, secondaryNoGroundingCheckDistance, p.HasMaxDownwardSlopeChangeAngle, out bool towardNoGrounding, out bool found, out float angle);
             if ((p.PreventGroundingWhenMovingTowardsNoGrounding && towardNoGrounding)
                 || (p.HasMaxDownwardSlopeChangeAngle && found && angle / M.DegToRad < -p.MaxDownwardSlopeChangeAngle))
                 b.IsGrounded = false;
         }
 
-        public static void DetectFutureSlopeChange<R, W>(ref R rules, ref W world, ref CharacterStep s, in StepParams p, float verticalOffset, float downDepth, float secondaryDistance, out bool towardNoGrounding, out bool found, out float angle) where R : struct, ICharacterRules where W : struct, ICharacterWorld
+        public static void DetectFutureSlopeChange<R, W>(ref R rules, ref W world, ref CharacterStep s, in StepParams p, float verticalOffset, float downDepth, float secondaryDistance, out bool towardNoGrounding, out bool found, out float angle) where R : struct, ICharacterRules where W : struct, ICharacterWorld =>
+            ProbeFutureSlope(ref rules, ref world, ref s, p, verticalOffset, downDepth, secondaryDistance, true, out towardNoGrounding, out found, out angle);
+
+        static void ProbeFutureSlope<R, W>(ref R rules, ref W world, ref CharacterStep s, in StepParams p, float verticalOffset, float downDepth, float secondaryDistance, bool measureAngle, out bool towardNoGrounding, out bool found, out float angle) where R : struct, ICharacterRules where W : struct, ICharacterWorld
         {
             towardNoGrounding = false;
             found = false;
@@ -237,14 +240,14 @@ namespace Py.Character
             if (CharacterQueries.RaycastClosest(ref rules, ref world, ref s, start, velDir, rayLen, out var r, out _))
             {
                 found = true;
-                angle = CharacterMath.CalculateAngleOfHitWithGroundUp(groundN, r.Normal, velDir, up);
+                if (measureAngle) angle = CharacterMath.CalculateAngleOfHitWithGroundUp(groundN, r.Normal, velDir, up);
                 return;
             }
             var end = start + velDir * rayLen;
             if (CharacterQueries.RaycastClosest(ref rules, ref world, ref s, end, -up, depth, out r, out _))
             {
                 found = true;
-                angle = CharacterMath.CalculateAngleOfHitWithGroundUp(groundN, r.Normal, velDir, up);
+                if (measureAngle) angle = CharacterMath.CalculateAngleOfHitWithGroundUp(groundN, r.Normal, velDir, up);
                 if (!CharacterDefaults.IsGroundedOnSlopeNormal(ref s, r.Normal)) towardNoGrounding = true;
             }
             else
@@ -257,14 +260,14 @@ namespace Py.Character
                 if (!found)
                 {
                     found = true;
-                    angle = CharacterMath.CalculateAngleOfHitWithGroundUp(groundN, r.Normal, velDir, up);
+                    if (measureAngle) angle = CharacterMath.CalculateAngleOfHitWithGroundUp(groundN, r.Normal, velDir, up);
                 }
                 if (CharacterDefaults.IsGroundedOnSlopeNormal(ref s, r.Normal)) towardNoGrounding = false;
             }
             else if (CharacterQueries.RaycastClosest(ref rules, ref world, ref s, s2 - up * depth, -velDir, rayLen + secondaryDistance, out r, out _))
             {
                 found = true;
-                angle = CharacterMath.CalculateAngleOfHitWithGroundUp(groundN, r.Normal, velDir, up);
+                if (measureAngle) angle = CharacterMath.CalculateAngleOfHitWithGroundUp(groundN, r.Normal, velDir, up);
                 if (CharacterDefaults.IsGroundedOnSlopeNormal(ref s, r.Normal)) towardNoGrounding = false;
             }
         }

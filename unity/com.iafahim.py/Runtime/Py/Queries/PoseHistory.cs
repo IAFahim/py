@@ -348,38 +348,58 @@ namespace Py
             frameVersion = version - 1;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        readonly int LowerBound(int body)
+        {
+            int n = Tracked.Length;
+            if (n == 0 || Tracked.Ptr[n - 1] < body) return n;
+            if (Tracked.Ptr[n - 1] == body) return n - 1;
+            int start = 0;
+            while (n > 1)
+            {
+                int half = n >> 1;
+                int probe = start + half;
+                start = Tracked.Ptr[probe] < body ? probe : start;
+                n -= half;
+            }
+            return Tracked.Ptr[start] < body ? start + 1 : start;
+        }
+
         public bool Track(int body)
         {
-            if (body < 0) return false;
             int n = Tracked.Length;
-            int at = 0;
-            while (at < n && Tracked.Ptr[at] < body) at++;
+            if (body < 0 || n >= Width) return false;
+            int at = LowerBound(body);
             if (at < n && Tracked.Ptr[at] == body) return false;
-            if (n >= Width) return false;
             Tracked.Add(body);
-            for (int i = n; i > at; i--) Tracked.Ptr[i] = Tracked.Ptr[i - 1];
-            Tracked.Ptr[at] = body;
+            if (at < n)
+            {
+                var p = Tracked.Ptr + at;
+                new ReadOnlySpan<int>(p, n - at).CopyTo(new Span<int>(p + 1, n - at));
+                *p = body;
+            }
             return true;
         }
 
         public bool Untrack(int body)
         {
             int n = Tracked.Length;
-            for (int i = 0; i < n; i++)
+            int at = LowerBound(body);
+            if (at == n || Tracked.Ptr[at] != body) return false;
+            int count = n - at - 1;
+            if (count > 0)
             {
-                if (Tracked.Ptr[i] != body) continue;
-                for (int k = i + 1; k < n; k++) Tracked.Ptr[k - 1] = Tracked.Ptr[k];
-                Tracked.Length = n - 1;
-                return true;
+                var p = Tracked.Ptr + at;
+                new ReadOnlySpan<int>(p + 1, count).CopyTo(new Span<int>(p, count));
             }
-            return false;
+            Tracked.Length = n - 1;
+            return true;
         }
 
         public readonly bool IsTracked(int body)
         {
-            for (int i = 0; i < Tracked.Length; i++)
-                if (Tracked.Ptr[i] == body) return true;
-            return false;
+            int at = LowerBound(body);
+            return at < Tracked.Length && Tracked.Ptr[at] == body;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]

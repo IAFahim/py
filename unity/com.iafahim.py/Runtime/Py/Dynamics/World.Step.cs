@@ -74,6 +74,21 @@ namespace Py
 
         internal readonly int StepWorkersOut => dyn.Shared == null ? -1 : Volatile.Read(ref dyn.Shared->Team.Away);
 
+        static void ResizeScratch<T>(ref AlignedBuf<T> buffer, int length) where T : unmanaged
+        {
+            if (length > buffer.Capacity)
+            {
+                if (buffer.Capacity == 0 && length < 16)
+                {
+                    int size = 1;
+                    while (size < length) size *= 2;
+                    buffer = AlignedBuf<T>.Exact(size);
+                }
+                else buffer.Reserve(length);
+            }
+            buffer.Length = length;
+        }
+
         StepShared* EnsureShared(int workers)
         {
             if (dyn.Shared == null)
@@ -84,7 +99,7 @@ namespace Py
             }
             if (dyn.Workers.Length < workers)
             {
-                dyn.Workers.Resize(workers);
+                ResizeScratch(ref dyn.Workers, workers);
             }
             var s = dyn.Shared;
             s->Workers = workers;
@@ -307,7 +322,7 @@ namespace Py
             for (int k = 0; k < s->Workers; k++) total += s->Scratch[k].Count;
             dyn.SolverBodies.Reserve(total);
             dyn.SolverBodies.Length = total;
-            dyn.States.Resize(n + 1);
+            dyn.States.Resize(total);
             dyn.SolverBodies.Ptr[0] = new SolverBody { Rot = Q.Identity, Rot0 = Q.Identity, Body = -1 };
             dyn.States.Ptr[0] = default;
             s->Gather.SolverBodies = dyn.SolverBodies.Ptr;

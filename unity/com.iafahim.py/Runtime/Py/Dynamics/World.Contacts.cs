@@ -51,26 +51,36 @@ namespace Py
             return conflicts;
         }
 
+        [SkipLocalsInit]
         void ColorContacts()
         {
             int mc = dyn.Manifolds.Length;
-            int nb = dyn.SolverBodies.Length;
-            dyn.BodyColors.Resize(nb);
-            var colors = dyn.BodyColors.Ptr;
-            for (int i = 0; i < nb; i++) colors[i] = 0;
-            dyn.Slots.Resize(mc);
             dyn.ColorLanes.Resize(MaxColors + 1);
             dyn.ColorStart.Resize(MaxColors + 2);
+            dyn.ColorLanes.AsSpan().Clear();
+            var start = dyn.ColorStart.Ptr;
+            dyn.Slots.Resize(mc);
+            if (mc == 0)
+            {
+                dyn.ColorCount = 0;
+                start[0] = start[MaxColors] = start[MaxColors + 1] = 0;
+                dyn.Blocks.Clear();
+                dyn.Impulses.Clear();
+                dyn.RelVel.Clear();
+                return;
+            }
+            dyn.BodyColors.Resize(dyn.SolverBodies.Length);
+            dyn.BodyColors.AsSpan().Clear();
+            var colors = dyn.BodyColors.Ptr;
             dyn.ColorPoints.Resize((MaxColors + 1) * 5);
             var slots = dyn.Slots.Ptr;
             var lanes = dyn.ColorLanes.Ptr;
-            for (int c = 0; c <= MaxColors; c++) lanes[c] = 0;
             var st = dyn.States.Ptr;
             var map = dyn.SolverMap.Ptr;
             var ms = dyn.Manifolds.Ptr;
             int used = 0;
             int* hist = stackalloc int[(MaxColors + 1) * 5];
-            for (int k = 0; k < (MaxColors + 1) * 5; k++) hist[k] = 0;
+            new Span<int>(hist, (MaxColors + 1) * 5).Clear();
             for (int m = 0; m < mc; m++)
             {
                 int a = map[ms[m].BodyA], b = map[ms[m].BodyB];
@@ -91,9 +101,9 @@ namespace Py
                 lanes[c]++;
             }
             int blocks = 0;
-            var start = dyn.ColorStart.Ptr;
             for (int c = 0; c <= MaxColors; c++)
             {
+                if (c == used) c = MaxColors;
                 start[c] = blocks;
                 blocks += (lanes[c] + ContactBlock.Mask) >> ContactBlock.Shift;
                 for (int k = 0; k < 5; k++) dyn.ColorPoints.Ptr[c * 5 + k] = hist[c * 5 + k];
@@ -105,10 +115,11 @@ namespace Py
                     at += h;
                 }
             }
+            if (used < MaxColors) start[used] = blocks;
             start[MaxColors + 1] = blocks;
             dyn.ColorCount = used;
-            dyn.Blocks.Resize(blocks);
-            dyn.Impulses.Resize(blocks);
+            ResizeScratch(ref dyn.Blocks, blocks);
+            ResizeScratch(ref dyn.Impulses, blocks);
             dyn.RelVel.Resize(blocks * ContactBlock.Cold);
             int overflow = start[MaxColors] * ContactBlock.Lanes;
             for (int m = 0; m < mc; m++)
@@ -121,6 +132,7 @@ namespace Py
             var ip = dyn.Impulses.Ptr;
             for (int c = 0; c <= MaxColors; c++)
             {
+                if (c == used) c = MaxColors;
                 int n = lanes[c];
                 if ((n & ContactBlock.Mask) == 0) continue;
                 var last = bp + start[c] + (n >> ContactBlock.Shift);
