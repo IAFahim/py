@@ -14,10 +14,10 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Module | Types | Methods | Kernels | Wrappers | Benchmarked | Missing | Alloc yes | Alloc no | Alloc measured | Alloc unknown | SIMD |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Py | 76 | 602 | 343 | 66 | 602 | 0 | 447 | 0 | 154 | 1 | 184 |
+| Py | 76 | 602 | 343 | 66 | 602 | 0 | 448 | 0 | 153 | 1 | 184 |
 | Py.Character | 34 | 243 | 109 | 37 | 243 | 0 | 107 | 0 | 136 | 0 | 49 |
 | Py.Vehicles | 23 | 117 | 69 | 20 | 117 | 0 | 94 | 0 | 20 | 3 | 18 |
-| all | 133 | 962 | 521 | 123 | 962 | 0 | 648 | 0 | 310 | 4 | 251 |
+| all | 133 | 962 | 521 | 123 | 962 | 0 | 649 | 0 | 309 | 4 | 251 |
 
 ## Py
 
@@ -137,7 +137,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `Buf.Exact(int)` | kernel | Py.Micro: VehicleStorageBench.Exact | measured | no |
+| `Buf.Exact(int)` | kernel | Py.Micro: VehicleStorageBench.Exact | yes: Py.Tests: DestructionTests.UpdateAllocatesNothingWarmWithAndWithoutBreaks via Destructibles.Update | no |
 | `Buf.AsSpan()` | instance | Py.Micro: MemoryBench.BufAsSpan | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `Buf.Reserve(int)` | instance | Py.Micro: MemoryBench.BufReserveHeld; Py.Micro: MemoryBench.BufGrowAndDispose; +2 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `Buf.Resize(int)` | instance | Py.Micro: MemoryBench.BufResize; Py.Micro: ShapeBuildBench.AddSphere; +7 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |

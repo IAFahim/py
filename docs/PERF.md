@@ -1,5 +1,36 @@
 # Py performance
 
+## Ray batches, world storage and vehicle prediction, 21 December 2026
+
+The ray batch reuses the transformed convex shape when one static collider passes the common filter and the dynamic tree cannot contribute. A mixed batch still visits dynamic bodies. A lone static item goes through the same bounds, response and shape tests without a tree walk. Shape data, collision transitions, contacts, forces and vehicle columns reserve space as needed. Initial body columns round up to a multiple of 64 and can still grow.
+
+The comparison ran on a Ryzen 5 8500G with .NET 10 Release on Linux x64. It used 12 alternating process pairs, one pinned core, tiered compilation off and the same drivers for `e663fe2` and `2046e88`. Times below are medians. The last column is the median within-pair change. Checksums matched, with zero managed bytes in each measured loop.
+
+| Work per sample | Before | After | Time change |
+| --- | ---: | ---: | ---: |
+| Static ground, 32 rays per batch | 85.01 ns/ray | 32.26 ns/ray | −62.7% |
+| Ground filter rejects 64 moving boxes | 95.67 ns/ray | 32.73 ns/ray | −66.0% |
+| Dynamic hits | 187.40 ns/ray | 169.61 ns/ray | −9.9% |
+| Mixed filters | 98.97 ns/ray | 78.87 ns/ray | −20.2% |
+| Many static boxes | 160.75 ns/ray | 159.25 ns/ray | −0.8% |
+| Create and step 256 idle spheres | 89.76 µs | 67.00 µs | −25.3% |
+| Create and step 256 touching spheres | 324.53 µs | 271.36 µs | −16.6% |
+| Warm step with 256 touching spheres | 94.62 µs | 94.29 µs | −0.6% |
+| Eight cars, eight clients, median tick | 1,000.48 µs | 881.90 µs | −11.7% |
+| Same workload, p99 tick | 1,781.82 µs | 1,620.66 µs | −9.8% |
+
+Cold construction depends on the allocator. One 128-contact run took 12.5% longer after the last capacity change. Varying allocation order reversed that regression. Changing heap trimming in a control run removed most of the page faults. The library leaves process allocator settings alone. The 8- and 256-body warm steps changed by less than 1%.
+
+For the eight-car simulation alone, Py native memory after 672 ticks fell from 93,048 to 69,632 bytes and the peak fell from 95,736 to 72,320. The default eight-client harness with a 128 KiB prediction slot retained 71,565,456 bytes, down from 71,776,200. Both returned to zero on disposal. This measures allocator requests and excludes process, driver and Unity memory. To reduce the prediction allocation further, see the opt-in history setting below.
+
+Use `StaticRayBatchBench` and `SmallWorldBench` in `benchmarks/Py.Micro` for the fixtures. Ray timing used 100 warm-up batches and 18,000 measured batches per layout. The network driver uses 160 warm-up and 512 measured ticks with 5% loss and two ticks of jitter. Replay counts, entity traffic and state digests were identical.
+
+```sh
+export DOTNET_TieredCompilation=0
+dotnet run -c Release --project benchmarks/Py.Micro -- --filter '*StaticRayBatchBench*' '*SmallWorldBench*'
+dotnet run -c Release --project benchmarks/Py.Vehicles.Bench -- --net-loop 128
+```
+
 ## Body removal and response changes, 21 December 2026
 
 When you call `World.Remove`, Py clears pending inputs, forces, mass updates and cached contact data, detaches joints and wakes sleeping partners. The next event pass closes the old owner's overlap before reporting a new one even if the body ID has already been reused. A change from solid to trigger or back during contact also closes the old interaction and opens the new one. Keep an application-level generation with each replicated actor ID so you can distinguish the previous owner of a leave event.
