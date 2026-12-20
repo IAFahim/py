@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Py · Physics lab</title>
+<style>/*STYLE*/</style>
+</head>
+<body>
+<header>
+  <div class="brand"><svg width="34" height="36" viewBox="0 0 34 36" fill="none" aria-hidden="true"><path d="M2 10 17 2l15 8-15 8z" fill="#ffcb7a"/><path d="M2 13 15.5 21v14L2 27z" fill="#fe885a"/><path d="M32 13 18.5 21v14L32 27z" fill="#f55b3e"/></svg> Py <span>Physics lab</span></div>
+  <nav><button id="lab" class="chosen">Lab</button><button id="arcade">Arcade</button><button id="unity">Unity</button></nav>
+  <div class="status"><b></b><span id="mode">Starting Py</span></div>
+</header>
+<main>
+  <aside>
+    <label class="search"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="8" cy="8" r="5.5"/><path d="m12 12 5 5"/></svg><input type="search" placeholder="Find a scene" aria-label="Search scenes" id="search"></label>
+    <div id="list"></div>
+  </aside>
+  <article>
+    <div class="intro"><div><div id="genre" class="eyebrow">Py</div><h1 id="title">Loading simulation…</h1></div>
+      <div id="pager"><button id="prev" aria-label="Previous scene">‹</button><button id="next" aria-label="Next scene">›</button></div>
+    </div>
+    <p id="description"></p>
+    <div id="stage">
+      <div id="viewport" tabindex="0" aria-label="Physics scene. Drag to orbit, scroll to zoom, space to play."></div>
+      <div id="tag"><i></i><span id="note"></span></div>
+      <div id="cam"><button id="reset" title="Reset camera" aria-label="Reset camera"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M2 9h6V3"/><path d="M3 9a9 9 0 1 1 1 8"/></svg></button>
+      <button id="full" title="Expand" aria-label="Expand scene"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></svg></button></div>
+      <div id="bar"><button id="play" aria-label="Pause">Ⅱ</button><button id="restart" aria-label="Replay" title="Replay">↺</button>
+      <input type="range" id="seek" min="0" value="0" aria-label="Frame"><span id="time"></span>
+      <select id="speed" aria-label="Playback speed"><option value=".25">¼×</option><option value=".5">½×</option><option selected value="1">1×</option><option value="2">2×</option></select></div>
+    </div>
+    <div id="help">Drag to orbit <span>·</span> Scroll to zoom <span>·</span> Space to pause <span>·</span> ← → step one frame</div>
+    <div id="meters"></div>
+    <div id="unityContent" hidden></div>
+  </article>
+  <section>
+    <div id="parameters">
+      <div class="eyebrow">Experiment</div>
+      <h2 id="control"></h2>
+      <div id="variants"></div>
+      <div id="game" hidden>
+        <div class="level"><button id="lower" aria-label="Previous level">−</button><label>Level <input type="number" id="level" value="1" min="1" max="200" aria-label="Level"> / 200</label><button id="upper" aria-label="Next level">+</button></div>
+        <div id="knobs"></div>
+        <button id="run">Play shot</button>
+        <div class="twins"><button id="hint">Show solution</button><button id="retry">Try again</button></div>
+        <small id="progress"></small>
+      </div>
+    </div>
+    <div class="block" id="observations"><div class="eyebrow" id="outcome">Result</div><p id="result"></p></div>
+    <div class="block"><div class="eyebrow" id="tipTitle">Designer note</div><p id="recipe"></p></div>
+    <div class="block" id="code"><div class="eyebrow">Py API</div><div id="api"></div></div>
+    <footer id="info"></footer>
+  </section>
+</main>
+<div id="error" hidden></div>
+<script id="recording" type="application/octet-stream">DATA_PAYLOAD</script>
+<script>/*CODE*/</script>
+</body>
+</html>

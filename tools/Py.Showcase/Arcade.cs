@@ -1,0 +1,42 @@
+namespace Py.Showcase;
+
+internal sealed record Game(string Id, string Title, string Mission, string X, string Y, Func<int, int, int, Round> Play, Func<int, (int X, int Y)> Hint);
+internal sealed record Round(Take Film, bool Won, string Feedback);
+
+internal static class Arcade
+{
+    public const int Levels = 200;
+
+    public static Game[] Games() => [.. ArcadeMove.Build(), .. ArcadeAim.Build(), .. ArcadeForce.Build(), .. ArcadeTiming.Build(), .. ArcadeLab.Build()];
+
+#if !PY_BROWSER
+    public static void Check(Take take)
+    {
+        if (take.Frames.Count < 2 || take.Fps <= 0 || take.Meters.Length == 0 || take.Shapes.Count == 0 ||
+            take.Frames.Count != take.Readings.Count || take.Notes.Count != take.Frames.Count ||
+            take.Frames.Any(frame => frame.Length != take.Shapes.Count) ||
+            take.Shapes.Any(shape => shape.Size.Any(v => !float.IsFinite(v) || v < 0)))
+            throw new InvalidOperationException($"Malformed recording in {take.Label}.");
+    }
+
+    public static void Verify(Game game)
+    {
+        var layouts = new HashSet<string>();
+        for (int level = 1; level <= Levels; level++)
+        {
+            var (x, y) = game.Hint(level);
+            if ((uint)x > 100 || (uint)y > 100) throw new InvalidOperationException($"{game.Id} {level} controls out of range");
+            var win = game.Play(level, x, y);
+            Check(win.Film);
+            if (!win.Won) throw new InvalidOperationException($"{game.Id} {level} failed at {x}, {y}. {win.Feedback}");
+            var miss = game.Play(level, 0, 0);
+            Check(miss.Film);
+            layouts.Add(System.Text.Json.JsonSerializer.Serialize(new { win.Film.Shapes, Start = win.Film.Frames[0] }));
+            if (miss.Won && game.Play(level, 100, 100).Won && game.Play(level, 0, 100).Won && game.Play(level, 100, 0).Won)
+                throw new InvalidOperationException($"{game.Id} {level} accepts every corner");
+        }
+        if (layouts.Count != Levels) throw new InvalidOperationException($"{game.Id} has duplicate layouts");
+        Console.WriteLine($"{game.Title}    {Levels} winning inputs    {Levels} misses    {layouts.Count} opening layouts");
+    }
+#endif
+}
