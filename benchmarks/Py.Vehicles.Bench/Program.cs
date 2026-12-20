@@ -13,6 +13,7 @@ namespace Py.Vehicles.Bench
         public static int Main(string[] args)
         {
             if (Array.IndexOf(args, "--net-memory") >= 0) return NetMemory.Run();
+            if (Array.IndexOf(args, "--net-loop") >= 0) return NetLoop.Run();
             int methods = Array.IndexOf(args, "--methods");
             if (methods >= 0)
             {
