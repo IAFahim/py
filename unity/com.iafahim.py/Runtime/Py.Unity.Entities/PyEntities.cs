@@ -22,6 +22,8 @@ namespace Py.Unity
         public World* Value;
         public int Workers;
 
+        internal static PyWorld Resolve(EntityQuery query) => query.CalculateEntityCount() == 1 ? query.GetSingleton<PyWorld>() : default;
+
         public static PyWorld Create(int capacity, int workers = 0)
         {
             var p = (World*)UnsafeUtility.Malloc(sizeof(World), 64, Allocator.Persistent);
@@ -106,7 +108,7 @@ namespace Py.Unity
 
         public void OnUpdate(ref SystemState state)
         {
-            var py = worldQuery.GetSingleton<PyWorld>();
+            var py = PyWorld.Resolve(worldQuery);
             var world = py.Value;
             if (world == null) return;
             ids.Update(ref state);

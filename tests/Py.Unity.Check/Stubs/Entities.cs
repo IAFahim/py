@@ -10,6 +10,10 @@ namespace Unity.Entities
     {
     }
 
+    public struct Disabled : IComponentData
+    {
+    }
+
     public struct Entity
     {
         public int Index;

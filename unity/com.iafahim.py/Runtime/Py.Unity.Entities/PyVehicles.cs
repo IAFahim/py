@@ -81,9 +81,11 @@ namespace Py.Unity
 
         public readonly int Count => Bodies.Length;
 
-        public static int AddChassis(ref World world, in PyVehicleDefinition vehicle, Pose pose)
+        public static int AddChassis(ref World world, in PyVehicleDefinition vehicle, Pose pose) => AddChassis(ref world, vehicle, pose, default);
+
+        internal static int AddChassis(ref World world, in PyVehicleDefinition vehicle, Pose pose, PySuspendedShape saved)
         {
-            int shape = world.Shapes.AddBox(V3.Zero, vehicle.HalfExtents, Q.Identity);
+            int shape = saved.Box(ref world.Shapes, V3.Zero, vehicle.HalfExtents);
             int body = world.AddDynamic(shape, pose, vehicle.Mass, vehicle.Filter);
             ref var motion = ref world.MotionRef(body);
             motion.CenterOfMass = new Pose(Q.Identity, vehicle.CenterOfMass);
@@ -194,7 +196,7 @@ namespace Py.Unity
         public void OnUpdate(ref SystemState state)
         {
             if (pendingQuery.IsEmptyIgnoreFilter && liveQuery.IsEmptyIgnoreFilter && removedQuery.IsEmptyIgnoreFilter) return;
-            var world = worldQuery.GetSingleton<PyWorld>().Value;
+            var world = PyWorld.Resolve(worldQuery).Value;
             if (world == null) return;
             var entities = state.EntityManager;
             entities.CompleteDependencyBeforeRW<LocalTransform>();
@@ -204,7 +206,9 @@ namespace Py.Unity
                 for (int i = 0; i < removed.Length; i++)
                 {
                     var e = removed[i];
-                    world->Remove(entities.GetComponentData<PyVehicleCleanup>(e).Body);
+                    int id = entities.GetComponentData<PyVehicleCleanup>(e).Body;
+                    PySuspendedShape.Save(entities, e, *world, id);
+                    world->Remove(id);
                     entities.RemoveComponent<PyBody>(e);
                 }
                 removed.Dispose();
@@ -216,7 +220,7 @@ namespace Py.Unity
                 for (int i = 0; i < pending.Length; i++)
                 {
                     var e = pending[i];
-                    int body = PyVehicleHost.AddChassis(ref *world, entities.GetComponentData<PyVehicleDefinition>(e), PyBodies.PoseOf(entities.GetComponentData<LocalTransform>(e)));
+                    int body = PyVehicleHost.AddChassis(ref *world, entities.GetComponentData<PyVehicleDefinition>(e), PyBodies.PoseOf(entities.GetComponentData<LocalTransform>(e)), PySuspendedShape.Take(entities, e));
                     entities.AddComponentData(e, new PyBody { Id = body });
                     entities.AddComponentData(e, new PyVehicleCleanup { Body = body });
                 }

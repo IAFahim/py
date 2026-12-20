@@ -59,11 +59,13 @@ namespace Py.Unity
 
         public readonly int Count => Characters.Count;
 
-        public int Add(ref World world, in PyCharacterDefinition character, Pose pose)
+        public int Add(ref World world, in PyCharacterDefinition character, Pose pose) => Add(ref world, character, pose, default);
+
+        internal int Add(ref World world, in PyCharacterDefinition character, Pose pose, PySuspendedShape saved)
         {
             var mid = new V3(0f, character.Height * 0.5f, 0f);
             var halfSegment = new V3(0f, M.Max(0f, character.Height * 0.5f - character.Radius), 0f);
-            int shape = world.Shapes.AddCapsule(mid - halfSegment, mid + halfSegment, character.Radius);
+            int shape = saved.Capsule(ref world.Shapes, mid - halfSegment, mid + halfSegment, character.Radius);
             int index = Characters.Add(ref world, shape, pose, character.Filter, character.Properties);
             return Characters.Bodies.Ptr[index];
         }
@@ -151,7 +153,7 @@ namespace Py.Unity
         public void OnUpdate(ref SystemState state)
         {
             if (pendingQuery.IsEmptyIgnoreFilter && liveQuery.IsEmptyIgnoreFilter && removedQuery.IsEmptyIgnoreFilter) return;
-            var world = worldQuery.GetSingleton<PyWorld>().Value;
+            var world = PyWorld.Resolve(worldQuery).Value;
             if (world == null) return;
             var entities = state.EntityManager;
             entities.CompleteDependencyBeforeRW<LocalTransform>();
@@ -169,7 +171,9 @@ namespace Py.Unity
                 for (int i = 0; i < removed.Length; i++)
                 {
                     var e = removed[i];
-                    host->Remove(ref *world, entities.GetComponentData<PyCharacterCleanup>(e).Body);
+                    int id = entities.GetComponentData<PyCharacterCleanup>(e).Body;
+                    PySuspendedShape.Save(entities, e, *world, id);
+                    host->Remove(ref *world, id);
                     entities.RemoveComponent<PyBody>(e);
                 }
                 removed.Dispose();
@@ -181,7 +185,7 @@ namespace Py.Unity
                 for (int i = 0; i < pending.Length; i++)
                 {
                     var e = pending[i];
-                    int body = host->Add(ref *world, entities.GetComponentData<PyCharacterDefinition>(e), PyBodies.PoseOf(entities.GetComponentData<LocalTransform>(e)));
+                    int body = host->Add(ref *world, entities.GetComponentData<PyCharacterDefinition>(e), PyBodies.PoseOf(entities.GetComponentData<LocalTransform>(e)), PySuspendedShape.Take(entities, e));
                     entities.AddComponentData(e, new PyBody { Id = body });
                     entities.AddComponentData(e, new PyCharacterCleanup { Body = body });
                 }
