@@ -349,6 +349,7 @@ public static unsafe class Program
     public static int Main(string[] args)
     {
         if (args.Length > 0 && args[0] == "methods") return Methods.Run();
+        if (args.Length > 0 && args[0] == "rollback") return RollbackBench.Run(args.Length > 1 ? int.Parse(args[1]) : 10_000, args.Length > 2 ? int.Parse(args[2]) : 120);
         if (args.Length > 0 && args[0] == "platformer") return PlatformerBench.Run(args.Length > 1 ? int.Parse(args[1]) : 10_000, args.Length > 2 ? int.Parse(args[2]) : 120);
         if (args.Length > 0 && args[0] == "phases") return RunPhases(args.Length > 1 ? int.Parse(args[1]) : 10_000, args.Length > 2 ? int.Parse(args[2]) : 120);
         int count = args.Length > 0 ? int.Parse(args[0]) : 100_000;

@@ -68,6 +68,7 @@ namespace Py.Vehicles
         public long ServerTick;
         public ShotCommand Shot;
         public RayHit Hit;
+        public int TargetGeneration;
     }
 
     public struct InputPacketHeader

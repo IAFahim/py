@@ -14,10 +14,10 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Module | Types | Methods | Kernels | Wrappers | Benchmarked | Missing | Alloc yes | Alloc no | Alloc measured | Alloc unknown | SIMD |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Py | 76 | 596 | 341 | 68 | 596 | 0 | 436 | 0 | 159 | 1 | 183 |
-| Py.Character | 33 | 235 | 109 | 37 | 235 | 0 | 93 | 0 | 142 | 0 | 49 |
+| Py | 76 | 599 | 342 | 68 | 599 | 0 | 441 | 0 | 157 | 1 | 183 |
+| Py.Character | 33 | 235 | 109 | 37 | 235 | 0 | 94 | 0 | 141 | 0 | 49 |
 | Py.Vehicles | 22 | 112 | 68 | 18 | 112 | 0 | 83 | 0 | 20 | 9 | 18 |
-| all | 131 | 943 | 518 | 123 | 943 | 0 | 612 | 0 | 321 | 10 | 250 |
+| all | 131 | 946 | 519 | 123 | 946 | 0 | 618 | 0 | 318 | 10 | 250 |
 
 ## Py
 
@@ -40,7 +40,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `AlignedBuf.Reserve(int)` | wrapper -> PyMemory.Alloc | Py.Micro: MemoryBench.AlignedReserveHeld; Py.Micro: MemoryBench.AlignedGrowAndDispose | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
+| `AlignedBuf.Reserve(int)` | instance | Py.Micro: MemoryBench.AlignedReserveHeld; Py.Micro: MemoryBench.AlignedGrowAndDispose | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `AlignedBuf.Resize(int)` | instance | Py.Micro: MemoryBench.AlignedResize | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `AlignedBuf.Clear()` | instance | Py.Micro: MemoryBench.AlignedResize; Py.Micro: WideBench.Collapse; +8 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `AlignedBuf.Dispose()` | wrapper -> PyMemory.Free | Py.Micro: MemoryBench.AlignedGrowAndDispose | measured | no |
@@ -137,15 +137,15 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `Buf.AsSpan()` | instance | Py.Micro: MemoryBench.BufAsSpan | measured | no |
+| `Buf.AsSpan()` | instance | Py.Micro: MemoryBench.BufAsSpan | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `Buf.Reserve(int)` | wrapper -> PyMemory.Realloc | Py.Micro: MemoryBench.BufReserveHeld; Py.Micro: MemoryBench.BufGrowAndDispose; +2 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `Buf.Resize(int)` | instance | Py.Micro: MemoryBench.BufResize; Py.Micro: ShapeBuildBench.AddSphere; +7 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `Buf.AddRange(T*, int)` | instance | Py.Micro: MemoryBench.BufAddRange; Py.Micro: MemoryBench.BufRemoveAtSwapBack | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `Buf.Add(in T)` | instance | Py.Micro: MemoryBench.BufAdd; Py.Bench: SoakBench.Run; +11 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
-| `Buf.Clear()` | instance | Py.Micro: BulletBench.GatherThousand; Py.Micro: ClothBench.ApplyPushes; +106 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
+| `Buf.Clear()` | instance | Py.Micro: BulletBench.GatherThousand; Py.Micro: ClothBench.ApplyPushes; +107 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `Buf.RemoveAtSwapBack(int)` | instance | Py.Micro: MemoryBench.BufRemoveAtSwapBack | measured | no |
-| `Buf.CopyFrom(in Buf<T>)` | instance | Py.Micro: MemoryBench.BufCopyFrom | measured | no |
-| `Buf.Dispose()` | wrapper -> PyMemory.Free | Py.Micro: MemoryBench.BufGrowAndDispose | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
+| `Buf.CopyFrom(in Buf<T>)` | instance | Py.Micro: MemoryBench.BufCopyFrom | yes: Py.Character.Tests: CharacterSnapshotTests.SparseRollbackUsesLessNativeStorageAndNoWarmAllocations via CharacterSystem.Save | no |
+| `Buf.Dispose()` | wrapper -> PyMemory.Free | Py.Micro: MemoryBench.BufGrowAndDispose | measured | no |
 
 ### Bullets (`src/Py/Dynamics/Bullets.cs`)
 
@@ -332,9 +332,9 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 |---|---|---|---|---|
 | `EntityReceiver.Create(int, int, int)` | kernel | Py.Micro: EntityPacketBench.ChannelCreate | measured | no |
 | `EntityReceiver.Reset()` | instance | Py.Micro: EntityPacketBench.ChannelCreate | measured | no |
-| `EntityReceiver.Has(long)` | instance | Py.Micro: EntityPacketBench.ReceiverReceive | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.Receive | no |
-| `EntityReceiver.Table(long)` | instance | Py.Micro: EntityPacketBench.ReceiverReceive; Py.Micro: ProductionNetBench.ApplyRemoteState | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.Step | no |
-| `EntityReceiver.EntitiesAt(long)` | instance | Py.Micro: EntityPacketBench.ReceiverReceive | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.Step | no |
+| `EntityReceiver.Has(long)` | instance | Py.Micro: EntityPacketBench.ReceiverReceive | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.RemotePose | no |
+| `EntityReceiver.Table(long)` | instance | Py.Micro: EntityPacketBench.ReceiverReceive; Py.Micro: ProductionNetBench.ApplyRemoteState | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.RemotePose | no |
+| `EntityReceiver.EntitiesAt(long)` | instance | Py.Micro: EntityPacketBench.ReceiverReceive | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.RemotePose | no |
 | `EntityReceiver.ExtrasAt(long)` | instance | Py.Micro: EntityPacketBench.ReceiverReceive; Py.Micro: ProductionNetBench.ApplyRemoteState | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.Step | no |
 | `EntityReceiver.Receive(byte*, int, in BodyQuant, long, out long, out NetSync)` | wrapper -> StatePacket.ReadEntityHeader | Py.Micro: EntityPacketBench.ReceiverReceive | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.Receive | via StatePacket.Lead |
 | `EntityReceiver.Dispose()` | instance | Py.Micro: EntityPacketBench.ChannelCreate | measured | no |
@@ -347,8 +347,8 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `EntitySender.Reset()` | instance | Py.Micro: EntityPacketBench.ChannelCreate | measured | no |
 | `EntitySender.Ack(long)` | instance | Py.Micro: EntityPacketBench.SenderWrite; Py.Micro: EntityPacketBench.ReceiverReceive | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetServer.Receive | no |
 | `EntitySender.Has(long)` | instance | Py.Micro: EntityPacketBench.SenderWrite | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetServer.WriteSnapshot | no |
-| `EntitySender.View(long)` | instance | Py.Micro: EntityPacketBench.SenderWrite | measured | no |
-| `EntitySender.EntitiesAt(long)` | instance | Py.Micro: EntityPacketBench.SenderWrite | measured | no |
+| `EntitySender.View(long)` | instance | Py.Micro: EntityPacketBench.SenderWrite | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetServer.Receive | no |
+| `EntitySender.EntitiesAt(long)` | instance | Py.Micro: EntityPacketBench.SenderWrite | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetServer.Receive | no |
 | `EntitySender.ExtrasAt(long)` | instance | Py.Micro: EntityPacketBench.SenderWrite | measured | no |
 | `EntitySender.Write(ReadOnlySpan<QBody>, ReadOnlySpan<NetEntity>, ReadOnlySpan<int>, long, in BodyQuant, in StateView, in NetSync, byte*, int)` | wrapper -> StatePacket.EncodeEntities | Py.Micro: EntityPacketBench.SenderWrite; Py.Micro: EntityPacketBench.ReceiverReceive | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetServer.WriteSnapshot | via StatePacket.Lead |
 | `EntitySender.Dispose()` | instance | Py.Micro: EntityPacketBench.ChannelCreate | measured | no |
@@ -396,8 +396,8 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
 | `Hitboxes.Stride(int)` | kernel | Py.Micro: LagCompBench.RayMaskScalar | measured | no |
-| `Hitboxes.Gather(Body*, int, Shape*, int*, int, float*, int, HitboxPose*)` | kernel | Py.Micro: LagCompBench.Gather | yes: Py.Tests: LagCompTests.WarmQueriesAllocateNothing via PoseHistory.Record | no |
-| `Hitboxes.Blend(Shape*, int, float*, HitboxPose*, int, HitboxPose*, int, float, float*, HitboxPose*)` | kernel | Py.Micro: LagCompBench.Blend | yes: Py.Tests: LagCompTests.WarmQueriesAllocateNothing via PoseHistory.CastRay | no |
+| `Hitboxes.Gather(Body*, int, Shape*, int*, int, float*, int, HitboxPose*)` | kernel | Py.Micro: LagCompBench.Gather | measured | no |
+| `Hitboxes.Blend(Shape*, int, float*, HitboxPose*, int, HitboxPose*, int, float, float*, HitboxPose*)` | kernel | Py.Micro: LagCompBench.Blend | measured | no |
 | `Hitboxes.RayMaskScalar(float*, int, int, int, V3, V3, V3, V3, float)` | kernel | Py.Micro: LagCompBench.RayMaskScalar | yes: Py.Tests: LagCompTests.WarmQueriesAllocateNothing via PoseHistory.CastRay | via M.Max |
 | `Hitboxes.RayMask(float*, int, int, int, V3, V3, V3, V3, float)` | kernel | Py.Micro: LagCompBench.RayMask | yes: Py.Tests: LagCompTests.WarmQueriesAllocateNothing via PoseHistory.CastRay | yes |
 | `Hitboxes.CastRay<C>(in ShapeStore, float*, int, HitboxPose*, int, in RayInput, RayHit*, ref C)` | kernel | Py.Micro: LagCompBench.KernelCastRay | yes: Py.Tests: LagCompTests.WarmQueriesAllocateNothing via PoseHistory.CastRay | via M.Max |
@@ -573,7 +573,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `NetEcho.Create()` | kernel | Py.Micro: NetClockBench.Create | measured | no |
+| `NetEcho.Create()` | kernel | Py.Micro: NetClockBench.Create | yes: Py.Vehicles.Tests: NetLifecycleTests.WarmProductionTicksAllocateNothing via VehicleNetServer.DespawnCar | no |
 | `NetEcho.OnInput(int, long)` | instance | Py.Micro: NetClockBench.OneFrame; Py.Micro: NetClockBench.Echo | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetServer.Receive | no |
 | `NetEcho.OnConsume(long, long)` | instance | Py.Micro: NetClockBench.OneFrame; Py.Micro: NetClockBench.Echo | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetServer.Step | no |
 | `NetEcho.Report(long)` | instance | Py.Micro: NetClockBench.OneFrame; Py.Micro: NetClockBench.Echo | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetServer.WriteSnapshot | no |
@@ -583,10 +583,10 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
 | `NetLink.Create(in NetLinkSettings)` | kernel | Py.Micro: NetPartsBench.LinkCreateDispose | measured | no |
-| `NetLink.Clear()` | instance | Py.Micro: NetPartsBench.LinkInFlightAndClear | measured | no |
-| `NetLink.Next(ref uint)` | kernel | Py.Micro: NetPartsBench.LinkNext | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via NetLink.Send | no |
-| `NetLink.Send(long, byte*, int)` | instance | Py.Micro: NetPartsBench.LinkSendReceive; Py.Micro: ProductionNetBench.HarnessTick | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing | no |
-| `NetLink.Receive(long, byte*, int)` | instance | Py.Micro: NetPartsBench.LinkSendReceive; Py.Micro: ProductionNetBench.HarnessTick | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing | no |
+| `NetLink.Clear()` | instance | Py.Micro: NetPartsBench.LinkInFlightAndClear | yes: Py.Tests: NetLinkTests.WarmSchedulingAllocatesNothing | no |
+| `NetLink.Next(ref uint)` | kernel | Py.Micro: NetPartsBench.LinkNext | yes: Py.Tests: NetLinkTests.WarmSchedulingAllocatesNothing via NetLink.Send | no |
+| `NetLink.Send(long, byte*, int)` | instance | Py.Micro: NetPartsBench.LinkSendReceive; Py.Micro: ProductionNetBench.HarnessTick; +2 more | yes: Py.Tests: NetLinkTests.WarmSchedulingAllocatesNothing | no |
+| `NetLink.Receive(long, byte*, int)` | instance | Py.Micro: NetPartsBench.LinkSendReceive; Py.Micro: ProductionNetBench.HarnessTick; +2 more | yes: Py.Tests: NetLinkTests.WarmSchedulingAllocatesNothing | no |
 | `NetLink.Dispose()` | instance | Py.Micro: NetPartsBench.LinkCreateDispose | measured | no |
 
 ### NetLinkSettings (`src/Py/Net/NetLink.cs`)
@@ -614,12 +614,15 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
 | `PoseHistory.Create(int, int)` | kernel | Py.Micro: LagCompBench.CreateClearDispose | measured | no |
+| `PoseHistory.Create(int, int, bool)` | kernel | Py.Micro: LagGenerationBench.Create | measured | no |
 | `PoseHistory.Clear()` | instance | Py.Micro: LagCompBench.CreateClearDispose | measured | no |
-| `PoseHistory.Track(int)` | instance | Py.Micro: LagCompBench.Track | yes: Py.Tests: LagCompTests.WarmQueriesAllocateNothing | no |
-| `PoseHistory.Untrack(int)` | instance | Py.Micro: LagCompBench.Track | yes: Py.Tests: LagCompTests.WarmQueriesAllocateNothing | no |
-| `PoseHistory.IsTracked(int)` | instance | Py.Micro: LagCompBench.Track | yes: Py.Tests: LagCompTests.WarmQueriesAllocateNothing | no |
+| `PoseHistory.SetGeneration(int, int)` | instance | Py.Micro: LagGenerationBench.SetGeneration | yes: Py.Vehicles.Tests: NetLifecycleTests.WarmProductionTicksAllocateNothing via VehicleNetServer.SpawnCar | no |
+| `PoseHistory.TryGetCurrentGeneration(long, int, out int)` | wrapper -> Hitboxes.Find | Py.Micro: LagGenerationBench.TryGetCurrentGeneration | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetServer.Receive | no |
+| `PoseHistory.Track(int)` | instance | Py.Micro: LagCompBench.Track; Py.Bench: HitboxIds.Run | yes: Py.Tests: LagCompTests.WarmQueriesAllocateNothing | no |
+| `PoseHistory.Untrack(int)` | instance | Py.Micro: LagCompBench.Track; Py.Bench: HitboxIds.Run | yes: Py.Tests: LagCompTests.WarmQueriesAllocateNothing | no |
+| `PoseHistory.IsTracked(int)` | instance | Py.Micro: LagCompBench.Track; Py.Bench: HitboxIds.Run | yes: Py.Tests: LagCompTests.WarmQueriesAllocateNothing | no |
 | `PoseHistory.HasTick(long)` | instance | Py.Micro: LagCompBench.HasTick; Py.Bench: SoakBench.Run; +1 more | yes: Py.Tests: LagCompTests.WarmQueriesAllocateNothing via PoseHistory.CanQuery | no |
-| `PoseHistory.Record(in World)` | wrapper -> Hitboxes.Gather | Py.Micro: LagCompBench.Record; Py.Bench: SoakBench.Run; +1 more | yes: Py.Tests: LagCompTests.WarmQueriesAllocateNothing | no |
+| `PoseHistory.Record(in World)` | wrapper -> Hitboxes.Gather | Py.Micro: LagCompBench.Record; Py.Micro: LagGenerationBench.Record; +2 more | yes: Py.Tests: LagCompTests.WarmQueriesAllocateNothing | no |
 | `PoseHistory.TryGetPose(long, int, out Pose)` | wrapper -> Hitboxes.Find | Py.Micro: LagCompBench.TryGetPose | yes: Py.Tests: LagCompTests.WarmQueriesAllocateNothing | no |
 | `PoseHistory.TryGetPose(long, float, int, out Pose)` | wrapper -> Hitboxes.Find | Py.Micro: LagCompBench.TryGetPoseInterpolated; Py.Bench: SoakBench.Run; +1 more | yes: Py.Tests: LagCompTests.WarmQueriesAllocateNothing | no |
 | `PoseHistory.CanQuery(long, float)` | instance | Py.Micro: LagCompBench.HasTick | yes: Py.Tests: LagCompTests.WarmQueriesAllocateNothing | no |
@@ -627,7 +630,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `PoseHistory.CastRay(in World, long, float, in RayInput, out RayHit)` | instance | Py.Micro: LagCompBench.CastRayClosest; Py.Micro: LagCompBench.CastRayClosestInterpolated | yes: Py.Tests: LagCompTests.WarmQueriesAllocateNothing | via M.Max |
 | `PoseHistory.CastShape<C>(in World, long, float, in CastInput, ref C)` | wrapper -> Hitboxes.CastShape | Py.Micro: LagCompBench.CastShape | yes: Py.Tests: LagCompTests.WarmQueriesAllocateNothing | via Wide.RayMask |
 | `PoseHistory.CastRays(in World, long, float, RayInput*, RayHit*, int)` | wrapper -> Hitboxes.CastRays | Py.Micro: LagCompBench.CastRays; Py.Micro: LagCompBench.CastRaysInterpolated; +3 more | yes: Py.Tests: LagCompTests.WarmQueriesAllocateNothing | via M.Max |
-| `PoseHistory.Dispose()` | instance | Py.Micro: LagCompBench.CreateClearDispose | measured | no |
+| `PoseHistory.Dispose()` | instance | Py.Micro: LagCompBench.CreateClearDispose; Py.Micro: LagGenerationBench.Create | measured | no |
 
 ### PoseInterp (`src/Py/Mathematics/PoseInterp.cs`)
 
@@ -948,7 +951,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `World.GetManifold(int)` | instance | Py.Micro: WorldEditBench.GetManifold | measured | no |
 | `World.WorkersFor(int)` | instance | Py.Micro: StepStageBench.WorkersFor | measured | no |
 | `World.Step()` | instance | Py.Micro: BulletBench.RestoreStepThousandBullets; Py.Micro: BulletBench.RestoreStepNoBullets; +9 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing | via M.Max |
-| `World.Step(int)` | wrapper -> StepPool.Begin | Py.Micro: BulletMovingBench.RestoreStepSerial; Py.Micro: BulletMovingBench.RestoreStepFourWorkers; +8 more | yes: Py.Tests: BulletMovingTests.WarmStepsAgainstMovingBodiesAllocateNothing (allocates in StepPool.Grow on another path) | via M.Max |
+| `World.Step(int)` | wrapper -> StepPool.Begin | Py.Micro: BulletMovingBench.RestoreStepSerial; Py.Micro: BulletMovingBench.RestoreStepFourWorkers; +9 more | yes: Py.Tests: BulletMovingTests.WarmStepsAgainstMovingBodiesAllocateNothing (allocates in StepPool.Grow on another path) | via M.Max |
 | `World.Open(World*, int)` | kernel | Py.Micro: StepStageBench.OpenAndJoin | yes: Py.Tests: StepTeamTests.JoinedStepsAllocateNothingWarm | no |
 | `World.Join(World*)` | kernel | Py.Micro: StepStageBench.OpenAndJoin | yes: Py.Tests: StepTeamTests.JoinedStepsAllocateNothingWarm | via M.Max |
 | `World.CaptureDelta(byte*, int, byte*, byte*)` | wrapper -> SnapshotDelta.Encode | Py.Micro: DeltaBench.CaptureDelta | yes: Py.Tests: SnapshotDeltaTests.WarmDeltasAllocateNothing | via SnapshotDelta.Pack |
@@ -1204,8 +1207,8 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `CharacterSystem.Tick<R>(ref World, ref R, ref CharacterContext, float)` | instance | Py.Character.Bench: Tick.Run | measured | via M.Max |
 | `CharacterSystem.StatefulCount(int)` | instance | Py.Character.Bench: StatefulCount.Run | measured | no |
 | `CharacterSystem.StatefulAt(int, int)` | instance | Py.Character.Bench: StatefulAt.Run | measured | no |
-| `CharacterSystem.Save(ref CharacterSnapshot)` | instance | Py.Character.Bench: SystemUpdateRange.Run; Py.Character.Bench: SystemUpdateRangeBackend.Run; +3 more | measured | no |
-| `CharacterSystem.Restore(in CharacterSnapshot)` | instance | Py.Character.Bench: SystemUpdateRange.Run; Py.Character.Bench: SystemUpdateRangeBackend.Run; +3 more | measured | no |
+| `CharacterSystem.Save(ref CharacterSnapshot)` | instance | Py.Character.Bench: SystemUpdateRange.Run; Py.Character.Bench: SystemUpdateRangeBackend.Run; +4 more | yes: Py.Character.Tests: CharacterSnapshotTests.SparseRollbackUsesLessNativeStorageAndNoWarmAllocations | no |
+| `CharacterSystem.Restore(in CharacterSnapshot)` | instance | Py.Character.Bench: SystemUpdateRange.Run; Py.Character.Bench: SystemUpdateRangeBackend.Run; +4 more | yes: Py.Character.Tests: CharacterSnapshotTests.SparseRollbackUsesLessNativeStorageAndNoWarmAllocations | no |
 | `CharacterSystem.Dispose()` | instance | Py.Character.Bench: SystemCreate.Run | measured | no |
 
 ### CharacterUpdate (`src/Py.Character/CharacterUpdate.Dynamics.cs`, `src/Py.Character/CharacterUpdate.Movement.cs`, `src/Py.Character/CharacterUpdate.Platforms.cs`, `src/Py.Character/CharacterUpdate.cs`)
@@ -1230,7 +1233,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `CharacterUpdate.Grounding<R, W>(ref R, ref W, ref CharacterStep)` | kernel | Py.Character.Bench: Phases.Run; Py.Character.Bench: Bench.Step | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing via PlatformerSystem.UpdateRange | no |
 | `CharacterUpdate.GroundDetection<R, W>(ref R, ref W, ref CharacterStep, float, out BasicHit, out float)` | kernel | Py.Character.Bench: GroundDetection.Run | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing via PlatformerSystem.UpdateRange | no |
 | `CharacterUpdate.PreventGroundingFromFutureSlopeChange<R, W>(ref R, ref W, ref CharacterStep, in StepParams, float, float, float)` | kernel | Py.Character.Bench: Phases.Run; Py.Character.Bench: Bench.Step | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing via PlatformerSystem.UpdateRange | via M.Max |
-| `CharacterUpdate.DetectFutureSlopeChange<R, W>(ref R, ref W, ref CharacterStep, in StepParams, float, float, float, out bool, out bool, out float)` | kernel | Py.Character.Bench: FutureSlope.Run | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing via PlatformerSystem.UpdateRange | via M.Max |
+| `CharacterUpdate.DetectFutureSlopeChange<R, W>(ref R, ref W, ref CharacterStep, in StepParams, float, float, float, out bool, out bool, out float)` | kernel | Py.Character.Bench: FutureSlope.Run | measured | via M.Max |
 
 ### DefaultRules (`src/Py.Character/CharacterContext.cs`)
 
@@ -1554,13 +1557,13 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
 | `VehicleNetClient.Create(VehicleSim, in VehicleNetSettings, int)` | kernel | Py.Micro: NetPartsBench.CreateServerAndClientDispose | measured | no |
-| `VehicleNetClient.Receive(byte*, int)` | wrapper -> SnapshotDelta.Decode | Py.Micro: NetClientBench.ReceiveDelta; Py.Micro: ProductionNetBench.HarnessTick | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing | via SnapshotDelta.Rebuild |
-| `VehicleNetClient.Step(in VehicleInput)` | wrapper -> VehicleInputs.Quantise | Py.Micro: ProductionNetBench.HarnessTick; Py.Micro: ProductionNetBench.ClientStepAdaptive | yes: Py.Vehicles.Tests: NetLifecycleTests.WarmProductionTicksAllocateNothing (allocates in StepPool.Grow on another path) | via M.Max |
+| `VehicleNetClient.Receive(byte*, int)` | wrapper -> SnapshotDelta.Decode | Py.Micro: NetClientBench.ReceiveDelta; Py.Micro: ProductionNetBench.HarnessTick; +1 more | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing | via SnapshotDelta.Rebuild |
+| `VehicleNetClient.Step(in VehicleInput)` | wrapper -> VehicleInputs.Quantise | Py.Micro: ProductionNetBench.HarnessTick; Py.Micro: ProductionNetBench.ClientStepAdaptive; +1 more | yes: Py.Vehicles.Tests: NetLifecycleTests.WarmProductionTicksAllocateNothing (allocates in StepPool.Grow on another path) | via M.Max |
 | `VehicleNetClient.Step(in VehicleInput, long)` | wrapper -> PoseInterp.Decay | Py.Micro: NetClientBench.Rollback10; Py.Micro: NetClientBench.PredictOneTick | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing (allocates in StepPool.Grow on another path) | via M.Max |
 | `VehicleNetClient.RemotePose(int, out Pose)` | instance | Py.Micro: NetClientBench.RemotePose | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing | no |
 | `VehicleNetClient.PoseAt(int, long, float, out Pose)` | wrapper -> PoseInterp.Lerp | Py.Micro: NetClientBench.PoseAt | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.RemotePose | no |
 | `VehicleNetClient.WriteInput(byte*, int)` | instance | Py.Micro: NetClientBench.WriteInput; Py.Micro: ProductionNetBench.WriteCompactInput | measured | no |
-| `VehicleNetClient.WriteInput(byte*, int, in ShotCommand, bool)` | wrapper -> VehicleInputs.Write | Py.Micro: NetClientBench.WriteInputWithShot; Py.Micro: ProductionNetBench.HarnessTick | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing | no |
+| `VehicleNetClient.WriteInput(byte*, int, in ShotCommand, bool)` | wrapper -> VehicleInputs.Write | Py.Micro: NetClientBench.WriteInputWithShot; Py.Micro: ProductionNetBench.HarnessTick; +1 more | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing | no |
 | `VehicleNetClient.Dispose()` | instance | Py.Micro: NetPartsBench.CreateServerAndClientDispose | measured | no |
 
 ### VehicleNetServer (`src/Py.Vehicles/Net/VehicleNetServer.cs`)
@@ -1571,11 +1574,11 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `VehicleNetServer.SendTick(long)` | instance | Py.Micro: QuantisedNetServerBench.WriteState | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetServer.WriteSnapshot | no |
 | `VehicleNetServer.SpawnCar(int, in Pose, V3, uint)` | instance | Py.Micro: ProductionNetBench.SpawnDespawnCar | yes: Py.Vehicles.Tests: NetLifecycleTests.WarmProductionTicksAllocateNothing | no |
 | `VehicleNetServer.DespawnCar(int)` | instance | Py.Micro: ProductionNetBench.SpawnDespawnCar | yes: Py.Vehicles.Tests: NetLifecycleTests.WarmProductionTicksAllocateNothing | via Wide.OverlapMask |
-| `VehicleNetServer.Receive(int, byte*, int)` | instance | Py.Micro: QuantisedNetServerBench.ServerTick; Py.Micro: NetServerBench.ServerTick16Clients; +3 more | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing | via M.Max |
-| `VehicleNetServer.Shoot(int, in ShotCommand)` | instance | Py.Micro: NetServerBench.Shoot | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetServer.Receive | via M.Max |
+| `VehicleNetServer.Receive(int, byte*, int)` | instance | Py.Micro: QuantisedNetServerBench.ServerTick; Py.Micro: NetServerBench.ServerTick16Clients; +4 more | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing | via M.Max |
+| `VehicleNetServer.Shoot(int, in ShotCommand)` | instance | Py.Micro: LagGenerationBench.CachedShot; Py.Micro: NetServerBench.Shoot | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetServer.Receive | via M.Max |
 | `VehicleNetServer.InputFor(int, long)` | instance | Py.Micro: NetServerBench.InputFor | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetServer.Step | no |
-| `VehicleNetServer.Step()` | instance | Py.Micro: QuantisedNetServerBench.ServerTick; Py.Micro: NetServerBench.ServerTick16Clients; +2 more | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing (allocates in StepPool.Grow on another path) | via M.Max |
-| `VehicleNetServer.WriteSnapshot(int, byte*, int)` | wrapper -> SnapshotDelta.MaxEncodedSize | Py.Micro: QuantisedNetServerBench.WriteState; Py.Micro: QuantisedNetServerBench.ServerTick; +5 more | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing | via SnapshotDelta.Pack |
+| `VehicleNetServer.Step()` | instance | Py.Micro: QuantisedNetServerBench.ServerTick; Py.Micro: NetServerBench.ServerTick16Clients; +3 more | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing (allocates in StepPool.Grow on another path) | via M.Max |
+| `VehicleNetServer.WriteSnapshot(int, byte*, int)` | wrapper -> SnapshotDelta.MaxEncodedSize | Py.Micro: QuantisedNetServerBench.WriteState; Py.Micro: QuantisedNetServerBench.ServerTick; +6 more | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing | via SnapshotDelta.Pack |
 | `VehicleNetServer.Dispose()` | instance | Py.Micro: NetPartsBench.CreateServerAndClientDispose | measured | no |
 
 ### VehicleNetSettings (`src/Py.Vehicles/Net/VehicleNetPackets.cs`)

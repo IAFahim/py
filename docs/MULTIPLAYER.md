@@ -295,10 +295,25 @@ public static (float JumpAtCorrection, bool SettledToZero) Correct()
 ### 2.6 Clock and input notes
 
 - Number everything by tick. Inputs, snapshots, acks and shots carry the tick they belong to.
-- py has no clock sync. Your game estimates the server tick (from round-trip time) and passes it in; the vehicle client takes it as `client.Step(input, serverTick)` and predicts to `serverTick + Lead`. Pick `Lead` above your one-way latency in ticks plus jitter; the harness does not adapt it yet.
+- For a host-managed clock, call `client.Step(input, serverTick)` with your server tick estimate. It predicts to `serverTick + Lead`. Start with a lead above the one-way delay plus jitter.
+- With `VehicleNetSettings.Production`, call `client.Step(input)` once per local fixed tick for adaptive prediction. The client clock consumes server timing and input depth feedback. The return value is the number of simulated ticks. See [TickAdaptive](../tests/Py.Vehicles.Tests/Support/NetHarness.cs).
 - Send each input several times (`Redundancy`) so losses cost nothing, and decide on the server what a missing input means (the harness repeats the last one).
 - Bigger `InterpolationDelay` hides more jitter and loss for remote objects at the cost of seeing them later.
 - Snapshot packets are validated: stale, truncated, corrupted or baseline-less packets are rejected, never half applied.
+
+| Vehicle preset | Snapshot channel | Host responsibility |
+|---|---|---|
+| `Default(maxStateBytes)` | Whole-world join and deltas | Supply a server tick estimate and budget for solver state |
+| `Relevant(maxStateBytes, dt, radius, budget)` | Whole-world join then quantised body updates | Allow the initial join to exceed the view budget |
+| `Production(maxStateBytes, dt, radius, budget)` | Entity joins, generation changes and departures, compressed inputs and remote vehicle state | Match settings at both ends, supply a transport and route each input to its client |
+
+A lifecycle client accepts only entity snapshots. It keeps a prediction ring, while the unused whole-snapshot ring and old body tables remain unallocated. Both compact and full input packets acknowledge the entity channel. Keep enough space for a peak local capture even with a tiny packet budget. Check `CaptureFailures` under load. `MaxSnapshotPacket` bounds the send buffer. A positive budget must fit the required records. A negative write result means there is no packet to send.
+
+Use `server.DespawnCar` and `server.SpawnCar` at tick boundaries. Advance the server before publishing the new state. A replacement driver begins with no held or queued controls. For a reused active slot the server expects acknowledgement of a snapshot showing that generation. Keep the acknowledged snapshot within history. Older inputs cannot evict more recent pending controls. After a replacement, the client drops old predicted commands and resets visual smoothing. Hide the proxy when `RemotePose` returns false.
+
+A shot can be valid and still miss. Check the hit body, then verify the queued `ShotResult.TargetGeneration` against the current recipient before delivering effects. A retired target can occlude the historical ray but cannot transfer its damage to a replacement. For generic pooled bodies create `PoseHistory.Create(ticks, width, true)`, track each body and call `SetGeneration` for each new lifetime before recording it. `TryGetCurrentGeneration` compares historical and current identity. Keep the active flag and ownership in the host. The two-argument history constructor assumes stable identity.
+
+[The shared-platform example](MECHANICS.md#put-two-mechanics-together) covers delayed player commands, controller state and randomness. Use `new CharacterSnapshot(packStatefulHits: true)` for sparse contacts. Only entries below each character's hit count are meaningful after restore. Prewarm for the largest expected contact set. The default snapshot still stores every slot.
 
 ## 3. Gameplay physics
 
@@ -644,8 +659,8 @@ What py does not do yet, collected from the gaps in PLAN.md section 9. Plan arou
 Netcode:
 
 - Whole-world snapshots and deltas include solver caches (warm contacts are about 60 % of a settled delta) and have no entropy coding; put a general compressor on top if you need it.
-- The vehicle harness has no clock sync and no adaptive lead: your game passes its server tick estimate. The client resimulates the whole world, remote cars with their last known inputs.
-- Quantised mode does not send remote cars' wheel and engine state or inputs; relevancy is by distance only (no visibility or occlusion); there is no despawn message when a body leaves relevancy; encode and decode are scalar.
+- Vehicle prediction resimulates the world. The adaptive clock uses lifecycle and compact input feedback. The game still owns connections, player assignment, reconnects, match rules and authoritative decisions.
+- Distance determines relevancy. Occlusion and visibility are game policies. Only lifecycle mode sends explicit departures, and remote wheel, engine and input updates require `RemoteState`. Encoding and decoding are scalar.
 - One `TickRing` stride caps the state size (`VehicleSim.Capture` returns -1 above it).
 - `PoseHistory` tests every tracked body per ray (fine to a few hundred tracked bodies; no tree).
 

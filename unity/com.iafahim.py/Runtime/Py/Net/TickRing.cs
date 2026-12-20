@@ -15,15 +15,26 @@ namespace Py
         {
             var ring = default(TickRing);
             ring.Capacity = capacity < 1 ? 1 : capacity;
-            ring.Stride = ((stride < 1 ? 1 : stride) + 63) & ~63;
-            ring.Data = new AlignedBuf<byte>(ring.Capacity * ring.Stride);
-            ring.Data.Resize(ring.Capacity * ring.Stride);
-            ring.Ticks = new Buf<long>(ring.Capacity);
-            ring.Ticks.Resize(ring.Capacity);
-            ring.Lengths = new Buf<int>(ring.Capacity);
-            ring.Lengths.Resize(ring.Capacity);
-            ring.Clear();
-            return ring;
+            long size = ((stride < 1 ? 1L : stride) + 63L) & ~63L;
+            if (size * ring.Capacity > int.MaxValue) throw new ArgumentOutOfRangeException(nameof(stride));
+            ring.Stride = (int)size;
+            bool ready = false;
+            try
+            {
+                ring.Data = AlignedBuf<byte>.Exact(ring.Capacity * ring.Stride);
+                ring.Data.Resize(ring.Capacity * ring.Stride);
+                ring.Ticks = new Buf<long>(ring.Capacity);
+                ring.Ticks.Resize(ring.Capacity);
+                ring.Lengths = new Buf<int>(ring.Capacity);
+                ring.Lengths.Resize(ring.Capacity);
+                ring.Clear();
+                ready = true;
+                return ring;
+            }
+            finally
+            {
+                if (!ready) ring.Dispose();
+            }
         }
 
         public readonly bool IsCreated => Ticks.IsCreated;
@@ -45,17 +56,14 @@ namespace Py
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public readonly bool Has(long tick) => tick != long.MinValue && Ticks.Ptr[Row(tick)] == tick;
+        public readonly bool Has(long tick) => IsCreated && tick != long.MinValue && Ticks.Ptr[Row(tick)] == tick;
 
         public readonly byte* Get(long tick, out int length)
         {
+            length = 0;
+            if (!IsCreated || tick == long.MinValue) return null;
             int row = Row(tick);
-            if (tick == long.MinValue || Ticks.Ptr[row] != tick)
-            {
-                length = 0;
-                return null;
-            }
-
+            if (Ticks.Ptr[row] != tick) return null;
             length = Lengths.Ptr[row];
             return Data.Ptr + (long)row * Stride;
         }

@@ -41,13 +41,29 @@ namespace Py.Vehicles
         public static VehicleNetClient Create(VehicleSim sim, in VehicleNetSettings settings, int car)
         {
             var c = default(VehicleNetClient);
-            c.Sim = sim;
+            bool ready = false;
+            try
+            {
+                Initialize(ref c, in sim, in settings, car);
+                c.Sim = sim;
+                ready = true;
+                return c;
+            }
+            finally
+            {
+                if (!ready) c.DisposeBuffers();
+            }
+        }
+
+        static void Initialize(ref VehicleNetClient c, in VehicleSim sim, in VehicleNetSettings settings, int car)
+        {
             c.Settings = settings;
             c.Settings.History = settings.History < 2 ? 2 : settings.History;
             if (c.Settings.Lifecycle) c.Settings.Quantised = true;
             c.Car = car;
             int h = c.Settings.History;
-            c.Received = TickRing.Create(h, settings.MaxStateBytes);
+            if (c.Settings.Lifecycle) c.Predicted = TickRing.Create(h, M.Max(settings.MaxStateBytes, sim.StateSize));
+            else c.Received = TickRing.Create(h, settings.MaxStateBytes);
             c.Poses = TickRing.Create(h, sim.CarCount * sizeof(Pose));
             c.InputRing = new Buf<VehicleInput>(h);
             c.InputRing.Resize(h);
@@ -59,14 +75,6 @@ namespace Py.Vehicles
             c.RenderTick = long.MinValue;
             c.CorrectedTick = long.MinValue;
             c.Rendered = sim.CarPose(car);
-            if (c.Settings.Quantised)
-            {
-                c.States = StateReceiver.Create(sim.CarCount, h);
-                c.Predicted = TickRing.Create(h, c.Settings.Lifecycle && settings.MaxStateBytes > sim.StateSize ? settings.MaxStateBytes : sim.StateSize);
-                c.Scratch = new Buf<QBody>(sim.CarCount > 0 ? sim.CarCount : 1);
-                c.Scratch.Resize(sim.CarCount);
-            }
-
             if (c.Settings.Lifecycle)
             {
                 int k = c.Settings.ExtraCount;
@@ -79,8 +87,13 @@ namespace Py.Vehicles
                 c.Extras = new Buf<int>(cars * k > 0 ? cars * k : 1);
                 c.Extras.Resize(cars * k);
             }
-
-            return c;
+            else if (c.Settings.Quantised)
+            {
+                c.Predicted = TickRing.Create(h, sim.StateSize);
+                c.States = StateReceiver.Create(sim.CarCount, h);
+                c.Scratch = new Buf<QBody>(sim.CarCount > 0 ? sim.CarCount : 1);
+                c.Scratch.Resize(sim.CarCount);
+            }
         }
 
         public readonly long Tick => Sim.World.Tick;
@@ -96,7 +109,8 @@ namespace Py.Vehicles
         public bool Receive(byte* packet, int length)
         {
             BytesReceived += length;
-            if (Settings.Lifecycle && length > 0 && packet[0] == StatePacket.EntityTag) return ReceiveEntity(packet, length);
+            if (Settings.Lifecycle)
+                return length > 0 && packet[0] == StatePacket.EntityTag ? ReceiveEntity(packet, length) : Reject();
             if (Settings.Quantised && length > 0 && packet[0] == StatePacket.Tag) return ReceiveState(packet, length);
             if (length < sizeof(SnapshotPacketHeader)) return Reject();
             var h = (SnapshotPacketHeader*)packet;
@@ -197,6 +211,8 @@ namespace Py.Vehicles
             {
                 bool known = table[v].Valid != 0;
                 int generation = known ? entities[v].Generation : 0;
+                if (v == Car && ProxyGen.Ptr[v] != generation)
+                    new Span<long>(InputTicks.Ptr, InputTicks.Length).Fill(long.MinValue);
                 bool alive = Sim.IsActive(v);
                 if (alive && (!known || ProxyGen.Ptr[v] != generation))
                 {
@@ -313,6 +329,7 @@ namespace Py.Vehicles
         void Rollback(long target)
         {
             bool wasSynced = Synced;
+            int previousGeneration = Settings.Lifecycle ? ProxyGen.Ptr[Car] : 0;
             long predicted = Tick;
             Pose before = Sim.CarPose(Car);
             Pose shown = Rendered;
@@ -321,7 +338,8 @@ namespace Py.Vehicles
             for (long t = from; t < Newest; t++)
             {
                 if (Poses.Has(t)) continue;
-                byte* old = Received.Get(t, out int oldLength);
+                int oldLength = 0;
+                byte* old = Settings.Lifecycle ? null : Received.Get(t, out oldLength);
                 if (old != null)
                 {
                     if (Sim.Restore(old, oldLength)) StorePoses(t);
@@ -332,7 +350,8 @@ namespace Py.Vehicles
                 }
             }
 
-            byte* src = Received.Get(Newest, out int length);
+            int length = 0;
+            byte* src = Settings.Lifecycle ? null : Received.Get(Newest, out length);
             bool full = src != null;
             bool ok = full ? Sim.Restore(src, length) : Settings.Lifecycle ? RestoreEntity(Newest) : Settings.Quantised && RestoreState(Newest);
             if (!ok && Settings.Lifecycle && Entities.Has(Newest))
@@ -356,7 +375,7 @@ namespace Py.Vehicles
             else if (Settings.Quantised) StorePredicted(Newest);
             Applied = Newest;
             StorePoses(Newest);
-            if (!wasSynced || predicted <= Newest)
+            if (!wasSynced || predicted <= Newest || (Settings.Lifecycle && previousGeneration != ProxyGen.Ptr[Car]))
             {
                 Offset = default;
                 Rendered = Sim.CarPose(Car);
@@ -449,6 +468,18 @@ namespace Py.Vehicles
             }
 
             if (a == long.MinValue && b == long.MinValue) return false;
+            if (Settings.Lifecycle)
+            {
+                if (a == long.MinValue) return false;
+                var previous = Entities.Table(a);
+                if (previous.IsEmpty || previous[car].Valid == 0) return false;
+                if (b != long.MinValue)
+                {
+                    var next = Entities.Table(b);
+                    if (next.IsEmpty || next[car].Valid == 0 || Entities.EntitiesAt(a)[car].Generation != Entities.EntitiesAt(b)[car].Generation)
+                        b = long.MinValue;
+                }
+            }
             if (b == long.MinValue)
             {
                 pose = ((Pose*)Poses.Get(a, out _))[car];
@@ -523,6 +554,11 @@ namespace Py.Vehicles
         public void Dispose()
         {
             Sim.Dispose();
+            DisposeBuffers();
+        }
+
+        void DisposeBuffers()
+        {
             Received.Dispose();
             Poses.Dispose();
             InputRing.Dispose();

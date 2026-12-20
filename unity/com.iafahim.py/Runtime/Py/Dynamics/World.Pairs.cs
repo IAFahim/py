@@ -73,11 +73,15 @@ namespace Py
             TreePairsPhase(s->Workers > 1 ? 128 * s->Workers : 0);
             Lap(3);
             int total = 0;
+            bool coldWorker = false;
             for (int k = 0; k < s->Workers; k++)
             {
                 if (ws[k].Wake) dyn.AnyWake = true;
                 total += ws[k].Keys.Length;
+                coldWorker |= ws[k].Keys.Capacity == 0;
             }
+            if (coldWorker && total != 0)
+                for (int k = 0; k < s->Workers; k++) ws[k].Keys.Reserve(1);
             dyn.PairKeys.Reserve(total);
             dyn.PairKeys.Length = total;
             s->KeysOut = dyn.PairKeys.Ptr;
@@ -140,9 +144,16 @@ namespace Py
             s->Count = nodes;
             StepTeam.Phase(s, StepPhase.TreeGather);
             TreePairs.Refit(dyn.SweptNodes.Ptr, nodes);
-            int capacity = target * 16 + 64;
+            const int rootTasks = 4 + 6 + 16;
+            int capacity = rootTasks;
+            if (target > 0)
+            {
+                long d = tree.Items.Length;
+                long possiblePairs = d * (d + 1) / 2 + d * StaticTree.Items.Length;
+                capacity += (int)Math.Min(10L * target, possiblePairs);
+                dyn.PairTaskScratch.Reserve(capacity);
+            }
             dyn.PairTasks.Reserve(capacity);
-            dyn.PairTaskScratch.Reserve(capacity);
             s->Tree.Tasks = dyn.PairTasks.Ptr;
             s->Tree.TaskCount = TreePairs.Plan(s->Tree, dyn.PairTasks.Ptr, dyn.PairTaskScratch.Ptr, capacity, target);
             s->TaskNext.Value = 0;

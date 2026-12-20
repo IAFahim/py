@@ -46,9 +46,14 @@ namespace Py.Vehicles
             if (s.Settings.Lifecycle) s.Settings.Quantised = true;
             int h = s.Settings.History;
             int clients = clientCars.Length;
-            s.Snapshots = TickRing.Create(h, settings.MaxStateBytes);
-            s.Lag = PoseHistory.Create(s.Settings.MaxRewind + 2 > h ? s.Settings.MaxRewind + 2 : h, sim.CarCount);
-            for (int v = 0; v < sim.CarCount; v++) s.Lag.Track(sim.BodyIds.Ptr[v]);
+            if (!s.Settings.Lifecycle) s.Snapshots = TickRing.Create(h, settings.MaxStateBytes);
+            s.Lag = PoseHistory.Create(s.Settings.MaxRewind + 2 > h ? s.Settings.MaxRewind + 2 : h, sim.CarCount, true);
+            for (int v = 0; v < sim.CarCount; v++)
+            {
+                int body = sim.BodyIds.Ptr[v];
+                s.Lag.Track(body);
+                s.Lag.SetGeneration(body, sim.IsActive(v) ? 1 : 0);
+            }
             s.ClientCars = new Buf<int>(clients);
             s.Acked = new Buf<long>(clients);
             s.NewestTick = new Buf<long>(clients);
@@ -74,8 +79,6 @@ namespace Py.Vehicles
                 int cars = sim.CarCount;
                 s.Authority = new Buf<QBody>(cars > 0 ? cars : 1);
                 s.Authority.Resize(cars);
-                s.Senders = new Buf<StateSender>(clients > 0 ? clients : 1);
-                for (int c = 0; c < clients; c++) s.Senders.Add(StateSender.Create(cars, h));
                 if (s.Settings.Lifecycle)
                 {
                     int k = s.Settings.ExtraCount;
@@ -85,6 +88,12 @@ namespace Py.Vehicles
                     s.Extras.Resize(cars * k);
                     s.EntitySenders = new Buf<EntitySender>(clients > 0 ? clients : 1);
                     for (int c = 0; c < clients; c++) s.EntitySenders.Add(EntitySender.Create(cars, h, k));
+                }
+
+                else
+                {
+                    s.Senders = new Buf<StateSender>(clients > 0 ? clients : 1);
+                    for (int c = 0; c < clients; c++) s.Senders.Add(StateSender.Create(cars, h));
                 }
 
                 s.Quantise();
@@ -125,6 +134,7 @@ namespace Py.Vehicles
                 e.Generation++;
                 e.User = user;
             }
+            Lag.SetGeneration(Sim.BodyIds.Ptr[car], Settings.Lifecycle ? Entities.Ptr[car].Generation : (int)Spawns + 1);
 
             return true;
         }
@@ -133,6 +143,19 @@ namespace Py.Vehicles
         {
             if (!Sim.Despawn(car)) return false;
             Despawns++;
+            if (Settings.Lifecycle)
+            {
+                for (int client = 0; client < ClientCars.Length; client++)
+                {
+                    if (ClientCars.Ptr[client] != car) continue;
+                    new Span<long>(InputTicks.Ptr + client * Settings.History, Settings.History).Fill(long.MinValue);
+                    NewestTick.Ptr[client] = long.MinValue;
+                    NewestInput.Ptr[client] = default;
+                    LastUsed.Ptr[client] = default;
+                    Echoes.Ptr[client] = NetEcho.Create();
+                    InputDepth.Ptr[client] = 0;
+                }
+            }
             return true;
         }
 
@@ -158,28 +181,8 @@ namespace Py.Vehicles
             if ((uint)client >= (uint)ClientCars.Length || length < sizeof(InputPacketHeader)) return false;
             var h = (InputPacketHeader*)packet;
             if (h->Magic != InputPacketHeader.Value || h->Count < 0 || h->Count > Settings.History || length != sizeof(InputPacketHeader) + h->Count * sizeof(VehicleInput)) return false;
-            long now = Tick;
-            if (h->Ack <= now && h->Ack > Acked.Ptr[client])
-            {
-                Acked.Ptr[client] = h->Ack;
-                if (Settings.Quantised) Senders.Ptr[client].Ack(h->Ack);
-            }
-            var inputs = (VehicleInput*)(packet + sizeof(InputPacketHeader));
-            int h2 = Settings.History;
-            for (int i = 0; i < h->Count; i++)
-            {
-                long tick = h->FirstTick + i;
-                if (tick <= now - h2 || tick > now + h2) continue;
-                int row = client * h2 + Row(tick, h2);
-                InputRing.Ptr[row] = inputs[i];
-                InputTicks.Ptr[row] = tick;
-                if (tick > NewestTick.Ptr[client])
-                {
-                    NewestTick.Ptr[client] = tick;
-                    NewestInput.Ptr[client] = inputs[i];
-                }
-            }
-
+            if (!AcceptInputs(client, h->Ack)) return false;
+            StoreInputs(client, h->FirstTick, (VehicleInput*)(packet + sizeof(InputPacketHeader)), h->Count);
             if (h->HasShot != 0) Shoot(client, in h->Shot);
             return true;
         }
@@ -189,22 +192,47 @@ namespace Py.Vehicles
             VehicleInput* inputs = stackalloc VehicleInput[VehicleInputs.MaxCount];
             long now = Tick;
             if (VehicleInputs.Read(packet, length, now, out VehicleInputHeader h, new Span<VehicleInput>(inputs, VehicleInputs.MaxCount), out ShotCommand shot) < 0) return false;
+            if (!AcceptInputs(client, h.Ack)) return false;
             InputBytes += length;
-            if (h.Ack != long.MinValue && h.Ack <= now && h.Ack > Acked.Ptr[client])
-            {
-                Acked.Ptr[client] = h.Ack;
-                if (Settings.Lifecycle) EntitySenders.Ptr[client].Ack(h.Ack);
-                else if (Settings.Quantised) Senders.Ptr[client].Ack(h.Ack);
-            }
-
             Echoes.Ptr[client].OnInput(h.Stamp, now + 1);
-            int h2 = Settings.History;
-            long first = h.Last - h.Count + 1;
-            for (int i = 0; i < h.Count; i++)
+            StoreInputs(client, h.Last - h.Count + 1, inputs, h.Count);
+            if (h.HasShot != 0) Shoot(client, in shot);
+            return true;
+        }
+
+        bool AcceptInputs(int client, long ack)
+        {
+            if (Settings.Lifecycle)
+            {
+                int car = ClientCars.Ptr[client];
+                if (!Sim.IsActive(car)) return false;
+                int generation = Entities.Ptr[car].Generation;
+                if (generation > 1)
+                {
+                    ref var sender = ref EntitySenders.Ptr[client];
+                    var entities = sender.EntitiesAt(ack);
+                    if (entities.IsEmpty || entities[car].Generation != generation || sender.View(ack)[car].Valid == 0) return false;
+                }
+            }
+            if (ack <= Tick && ack > Acked.Ptr[client])
+            {
+                Acked.Ptr[client] = ack;
+                if (Settings.Lifecycle) EntitySenders.Ptr[client].Ack(ack);
+                else if (Settings.Quantised) Senders.Ptr[client].Ack(ack);
+            }
+            return true;
+        }
+
+        void StoreInputs(int client, long first, VehicleInput* inputs, int count)
+        {
+            long now = Tick;
+            int h = Settings.History;
+            for (int i = 0; i < count; i++)
             {
                 long tick = first + i;
-                if (tick <= now - h2 || tick > now + h2) continue;
-                int row = client * h2 + Row(tick, h2);
+                if (tick <= now - h || tick >= now + h) continue;
+                int row = client * h + Row(tick, h);
+                if (InputTicks.Ptr[row] > tick) continue;
                 InputRing.Ptr[row] = inputs[i];
                 InputTicks.Ptr[row] = tick;
                 if (tick > NewestTick.Ptr[client])
@@ -213,9 +241,6 @@ namespace Py.Vehicles
                     NewestInput.Ptr[client] = inputs[i];
                 }
             }
-
-            if (h.HasShot != 0) Shoot(client, in shot);
-            return true;
         }
 
         static int Row(long tick, int capacity)
@@ -233,8 +258,10 @@ namespace Py.Vehicles
             {
                 int ignore = (uint)client < (uint)ClientCars.Length ? Sim.BodyIds.Ptr[ClientCars.Ptr[client]] : -1;
                 var input = new RayInput(shot.From, shot.To, shot.Filter, ignore);
-                Lag.CastRay(in Sim.World, shot.Tick, shot.Fraction, in input, out result.Hit);
-                if (result.Hit.Fraction >= 1f) result.Hit.Body = -1;
+                if (Lag.CastRay(in Sim.World, shot.Tick, shot.Fraction, in input, out var hit) && hit.Fraction < 1f &&
+                    (uint)hit.Body < (uint)Sim.World.Bodies.Length && Sim.World.Bodies.Ptr[hit.Body].IsAlive &&
+                    Lag.TryGetCurrentGeneration(shot.Tick, hit.Body, out result.TargetGeneration))
+                    result.Hit = hit;
                 result.Accepted = 1;
             }
 
@@ -280,10 +307,15 @@ namespace Py.Vehicles
         {
             get
             {
+                if (Settings.Lifecycle)
+                {
+                    int max = StatePacket.MaxEntityPacketBytes(Sim.CarCount, in Settings.Quant, Settings.ExtraCount);
+                    int budget = Settings.View.Budget;
+                    return budget > 0 && budget < max ? budget : max;
+                }
+
                 int full = sizeof(SnapshotPacketHeader) + SnapshotDelta.MaxEncodedSize(Snapshots.Stride);
                 int state = Settings.Quantised ? StatePacket.MaxPacketBytes(Sim.CarCount, in Settings.Quant) : 0;
-                int entity = Settings.Lifecycle ? StatePacket.MaxEntityPacketBytes(Sim.CarCount, in Settings.Quant, Settings.ExtraCount) : 0;
-                if (entity > state) state = entity;
                 return full > state ? full : state;
             }
         }

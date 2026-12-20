@@ -1,0 +1,54 @@
+# Build a mechanic with Py
+
+Start with a player action and the state that must survive a rewind. The links below open C# examples that build and run in the test suite. A game supplies input, scoring, game rules, transport and presentation.
+
+## Try it in Unity
+
+1. In the Studio project choose **Studio > Build Py Demo**. Press Play, click a body above its center, then press **R**. Compare the spin and the replay indicator. Stop Play mode before editing.
+2. Duplicate a **Py Body** beneath **Py Demo**. Change its scale and mass. A mass of zero fixes it in place. Play again and compare how the same push moves each object. Rebuild the demo only when you want to regenerate its setup.
+3. For an Entities scene, install the [Unity package and Playground sample](UNITY.md#install). Choose **py Playground > Build Scene** and open the generated SubScene. Find the world, character, vehicle and body definitions. Duplicate a shared asset before changing just one instance.
+4. On the character asset, change the maximum step height and approach the same obstacle with WASD. Compare grounded movement and a jump with Space. On the vehicle asset, adjust suspension and use the arrow keys on the ramp. On a body asset, compare friction on a slope and restitution on a drop. Reset the starting pose between runs.
+
+The Studio demo and the package sample have different authoring workflows. The [baker and system table](UNITY.md#authoring-bootstrap-and-the-playground-sample-py_entities) lists the four asset families. Mechanics beyond those assets require host code. The [offline lab](SHOWCASE.md) lets a designer inspect recorded trajectories without opening an Editor.
+
+## Choose the building blocks
+
+| Player action | Compose these blocks | Executable starting point |
+|---|---|---|
+| Knock down a stack or bank a shot | Shape, mass, friction, restitution and impulse | [FirstScene and BodyBlocks](../tests/Py.Examples/Start.cs) |
+| Pick a nearby target, test sight or check clearance | Filter by layer, ignore the acting body, cast a ray or a shape, collect overlaps and distances | [QueryBlocks](../tests/Py.Examples/Start.cs) and [point distances](../tests/Py.Tests/PointQueryTests.cs) |
+| Open a door or power a winch | Limited hinge, motor, distance constraint and rope | [JointBlocks](../tests/Py.Examples/Start.cs) and [Joints.MotorAndRope](../tests/Py.Examples/Gameplay.cs) |
+| Carry, swing and drop an item | Bone pose, local grip pose, kinematic following or a breakable weld | [BoneBlocks](../tests/Py.Examples/Start.cs) |
+| Grapple, hang a crate or pull a chain | Rigid links for collision, a rope joint for maximum distance or pinned cloth particles for a flexible line | [RopeBlocks](../tests/Py.Examples/Start.cs) and [two-way pin tests](../tests/Py.Tests/ClothCouplingTests.cs) |
+| Run, jump, dash, climb or glide | Capsule, grounded controller, player buttons and platformer state | [Platforming](../tests/Py.Examples/Gameplay.cs) and [movement tests](../tests/Py.Character.Tests/PlatformerMovementTests.cs) |
+| Ride a moving platform with other players | Kinematic deck, tracked transform, platform-relative control and stateful hits | [PlatformRollback](../tests/Py.Examples/PlatformRollback.cs) |
+| Drive, brake and tune grip | Wheel contact, tyre model, suspension, engine, chassis and reactions | [Cars.Drive](../tests/Py.Examples/Netcode.cs) and [driving tests](../tests/Py.Vehicles.Tests/DrivingTests.cs) |
+| Float, get blown away or orbit a planet | Water, wind, gravity region and radial impulse | [Volumes](../tests/Py.Examples/Gameplay.cs) and [volume tests](../tests/Py.Tests/VolumeTests.cs) |
+| Shoot a fast object | A swept bullet body for a physical impact or a projectile for a scripted hit response | [Shooting](../tests/Py.Examples/Gameplay.cs) and [projectile tests](../tests/Py.Tests/ProjectileTests.cs) |
+| Check a hit against an earlier frame | Bounded pose history, fractional tick, filter, owner and target generation | [LagCompensation](../tests/Py.Examples/Netcode.cs) and [respawn tests](../tests/Py.Vehicles.Tests/LagGenerationTests.cs) |
+| Break a wall or knock over a character | Fractured boxes, breakable bonds, ragdoll and joint limits | [Destruction and Ragdolls](../tests/Py.Examples/Gameplay.cs) |
+| Make a checkpoint or a timed hit region | Trigger enter and leave events, collision masks and tick spans | [Triggers](../tests/Py.Examples/Gameplay.cs) and [the combined simulation](../tools/Py.Golden/Soak.cs) |
+| Rewind or correct a late command | Fixed tick, input log, snapshot ring, replay and digest comparison | [Loop](../tests/Py.Examples/Loop.cs) and [RewindBlocks](../tests/Py.Examples/Start.cs) |
+| Predict, reconcile and render remote drivers | Per-client view, acknowledgements, redundant inputs, interpolation and spawn generations | [PredictedRace](../tests/Py.Examples/Netcode.cs), [adaptive loop](../tests/Py.Vehicles.Tests/Support/NetHarness.cs) and [input lifetime tests](../tests/Py.Vehicles.Tests/InputLifetimeTests.cs) |
+
+## Put two mechanics together
+
+For a shared jumping platform, use one world for all riders. Apply a command per player and tick. Move the deck, step physics, update the tracked transforms and run the controllers in a fixed order. A late jump changes who rides the deck and when the previous contact exits.
+
+[PlatformRollback.Run](../tests/Py.Examples/PlatformRollback.cs) keeps one checkpoint per tick in a ring with one more slot than the input delay. A checkpoint owns the world bytes, packed character contacts and platform transforms, platformer states and the seed that drives the deck. The command log lives outside that ring. When an input arrives late, rewind to the start of its tick, replace that command and replay through the last simulated tick. Delay visible one-shot effects until confirmed or deduplicate them by tick and actor.
+
+Run the cases from the Py repository root.
+
+```sh
+dotnet test tests/Py.Examples -c Release --filter 'FullyQualifiedName~PlatformRollback'
+dotnet test tests/Py.Vehicles.Tests -c Release --filter 'FullyQualifiedName~InputLifetime|FullyQualifiedName~ProxyPose|FullyQualifiedName~LagGeneration'
+```
+
+The platform cases compare all 100 corrected ticks for 1, 4, 8 and 2 riders with 1, 6, 17 and 100 ticks of delay respectively. They use reliable delivery, fixed geometry and a fixed roster. The harness keeps the trace for assertions. Budget production histories for peak contacts, delay and jitter. A character snapshot alone cannot restore a complete match.
+
+## Choose a host and a budget
+
+- On .NET, reference Py and only the optional controllers you use. No Unity installation is required. Own each unmanaged buffer once. Dispose it after the last reader finishes.
+- In Unity, the fixed-step world system schedules the simulation through job dependencies. The supplied character and vehicle systems currently run their Burst jobs synchronously. A custom host can schedule them with explicit dependencies. Keep the backing buffers alive and avoid simultaneous writers.
+- For a server, [choose a replication mode](MULTIPLAYER.md#26-clock-and-input-notes) and size prediction history separately from packet buffers. Use [measured costs](PERF.md) for the closest scenario and repeat with your own contact density and input trace.
+- Check [known limits](MULTIPLAYER.md#6-known-limits) before promising a mechanic. Examples include cloth self-collision, non-convex sweeps, very long joint chains and shape-specific fracture. The [method audit](AUDIT.md) counts benchmark references, which alone cannot establish behavior or platform support.

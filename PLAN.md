@@ -297,3 +297,8 @@ Next, from the gaps the first twelve left:
 23. [x] **Unity ownership and Burst.** Guard singleton resolution, retire stale bindings on replacement, suspend disabled authored bodies and support strict Burst jobs for character and vehicle control. [Integration instructions](docs/UNITY.md).
 24. [x] **Incident contacts.** Clip toward the reference surface in either body order. Verify beveled and square-edged cylinders and the rolling case. Refresh the pile, persistent pile, soak and mixed volume references. The seven scenarios match both Linux x64 CoreCLR and IL2CPP players with one and four workers.
 25. [ ] Recheck the updated replay fixtures on physical ARM64 hardware. Existing mobile results predate the restitution and incident face corrections.
+
+26. [x] Reduce world scratch, use the pending tree destination for rebuild work, and pack live character hits on demand. [Paired measurements and commands](docs/PERF.md) include native growth and timing regressions.
+27. [x] Give lifecycle replication its own bounded buffers. Protect rendering, controls and server hit tests across respawn, and release partial ring and link allocations. Keep old join modes. [Integration guide](docs/MULTIPLAYER.md#26-clock-and-input-notes).
+28. [x] [Mechanic recipes](docs/MECHANICS.md) and an executable delayed-input example for multiple riders sharing a moving platform.
+29. [ ] Reduce late native growth as contact density changes in the eight-car trace. Repeat paired p99 measurements under stable load and test gameplay over a real transport. Target-specific speedups do not establish a 100× engine-wide improvement.

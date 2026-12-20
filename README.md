@@ -2,6 +2,10 @@
 
 Engine-free, deterministic physics for games, in plain C#. It runs and tests in .NET without opening Unity, and a thin Unity package (`unity/com.iafahim.py`) plugs it into Unity, Entities and Unity Physics today: see [docs/UNITY.md](docs/UNITY.md).
 
+## Find a mechanic
+
+[Choose a physics building block](docs/MECHANICS.md) by player action, try it in Unity and open the matching C# example. For shared worlds, start with [late jumps on a moving platform](tests/Py.Examples/PlatformRollback.cs) and the [multiplayer guide](docs/MULTIPLAYER.md). Check the [measured tick and memory costs](docs/PERF.md) before choosing capacities.
+
 ## Play and inspect Py
 
 Build the [offline lab and arcade](docs/SHOWCASE.md) with `cd tools/Py.Showcase && npm ci && npm run build`. Open `dist/Py-Showcase.html` in a browser. Compare 47 recordings across 21 experiments or play 16 physics games with 200 levels each. The arcade runs the C# simulation locally through WebAssembly. The Unity tab walks through the Playground sample.
@@ -22,7 +26,7 @@ Making a multiplayer game? Then read [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md),
 
 How fast is it next to Unity Physics? [benchmarks/Py.Unity.Bench](benchmarks/Py.Unity.Bench/README.md) runs the same scenes in both engines in one Unity player: py is faster on box stacks and raycasts, Unity Physics on joint chains and on many threads.
 
-All warm paths are unmanaged structs and flat buffers with zero managed allocation.
+The simulation uses unmanaged structs and flat buffers. [Allocation tests and measurements](docs/AUDIT.md) cover specific paths. A new peak in contacts or entities can grow native buffers.
 
 ## Hosting on .NET (game servers, tools)
 

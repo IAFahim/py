@@ -198,12 +198,14 @@ public unsafe class DeterminismTests
         Assert.Equal(a, t.Digest());
     }
 
-    [Fact]
-    public void RollbackAndResimulateIsBitIdentical()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RollbackAndResimulateIsBitIdentical(bool packStatefulHits)
     {
         using var t = new Town(Characters, 1);
         for (int i = 0; i < 100; i++) t.Step();
-        var snap = new CharacterSnapshot();
+        var snap = new CharacterSnapshot(packStatefulHits);
         var bodies = new Buf<Body>(t.R.World.Bodies.Length);
         var motions = new Buf<Py.Motion>(t.R.World.Motions.Length);
         t.R.System.Save(ref snap);

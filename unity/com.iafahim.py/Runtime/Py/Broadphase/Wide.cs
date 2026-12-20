@@ -30,34 +30,22 @@ namespace Py
         internal static Vector128<float> Not(Vector128<float> mask) => mask ^ Vector128<float>.AllBitsSet;
 #endif
 
+        [SkipLocalsInit]
         public static int Collapse(TreeNode* nodes, int count, ref AlignedBuf<WideNode> wide, ref Buf<int> source, int itemOffset)
         {
             if (count == 0) return 0;
             int baseIndex = wide.Length;
-            var tasks = new Buf<int>(64);
-            try
-            {
-                Collapse(nodes, ref wide, ref source, itemOffset, baseIndex, ref tasks);
-            }
-            finally
-            {
-                tasks.Dispose();
-            }
-            return wide.Length - baseIndex;
-        }
-
-        [SkipLocalsInit]
-        static void Collapse(TreeNode* nodes, ref AlignedBuf<WideNode> wide, ref Buf<int> source, int itemOffset, int baseIndex, ref Buf<int> tasks)
-        {
             int* slot = stackalloc int[4];
             int* child = stackalloc int[4];
             Append(ref wide, ref source);
-            tasks.Add(0);
-            tasks.Add(0);
-            while (tasks.Length > 0)
+            int pending = -1;
+            PushPending(ref source, baseIndex, 0, 0, ref pending);
+            while (pending >= 0)
             {
-                int w = tasks.Ptr[--tasks.Length];
-                int b = tasks.Ptr[--tasks.Length];
+                int w = pending;
+                int* task = source.Ptr + 4 * (baseIndex + w);
+                int b = task[0];
+                pending = task[1];
                 int n;
                 ref var bn = ref nodes[b];
                 if (bn.IsLeaf)
@@ -97,8 +85,7 @@ namespace Py
                 for (int k = n - 1; k >= 0; k--)
                 {
                     if (child[k] < 0) continue;
-                    tasks.Add(slot[k]);
-                    tasks.Add(child[k]);
+                    PushPending(ref source, baseIndex, child[k], slot[k], ref pending);
                 }
                 var wn = wide.Ptr + baseIndex + w;
                 int* src = source.Ptr + 4 * (baseIndex + w);
@@ -128,6 +115,16 @@ namespace Py
                     }
                 }
             }
+            return wide.Length - baseIndex;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static void PushPending(ref Buf<int> source, int baseIndex, int output, int input, ref int pending)
+        {
+            int* task = source.Ptr + 4 * (baseIndex + output);
+            task[0] = input;
+            task[1] = pending;
+            pending = output;
         }
 
         static int Append(ref AlignedBuf<WideNode> wide, ref Buf<int> source)
