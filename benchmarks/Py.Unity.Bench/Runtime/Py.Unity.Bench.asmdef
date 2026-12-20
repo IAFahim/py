@@ -1,0 +1,24 @@
+{
+    "name": "Py.Unity.Bench",
+    "rootNamespace": "Py.Unity.Bench",
+    "references": [
+        "Py",
+        "Py.Unity",
+        "Py.Unity.Entities",
+        "Unity.Mathematics",
+        "Unity.Collections",
+        "Unity.Burst",
+        "Unity.Entities",
+        "Unity.Transforms",
+        "Unity.Physics"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": true,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

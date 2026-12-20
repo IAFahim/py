@@ -44,7 +44,8 @@ namespace Py.Unity
 
             var settings = entities.CreateEntity();
             entities.AddComponentData(settings, worldAsset.ToSettings());
-            entities.AddComponentData(entities.CreateEntity(), groundAsset.ToDefinition(new Vector3(0f, -0.5f, 0f), Quaternion.identity, new Vector3(80f, 1f, 80f)));
+            var ground = entities.CreateEntity();
+            entities.AddComponentData(ground, groundAsset.ToDefinition(new Vector3(0f, -0.5f, 0f), Quaternion.identity, new Vector3(80f, 1f, 80f)));
             var crate = Dynamic(entities, new float3(0f, 3f, 0f));
             entities.AddComponentData(crate, crateAsset.ToDefinition(new Vector3(0f, 3f, 0f), Quaternion.identity, Vector3.one));
             var character = Dynamic(entities, new float3(-10f, 0.05f, 0f));
@@ -162,7 +163,18 @@ namespace Py.Unity
             Assert.IsFalse(py->BodyRef(crateBody).IsAlive);
             Assert.IsFalse(py->BodyRef(characterBody).IsAlive);
             Assert.IsFalse(py->BodyRef(carBody).IsAlive);
-            Assert.AreEqual(0, entities.CreateEntityQuery(ComponentType.ReadOnly<PyBodyCleanup>()).CalculateEntityCount());
+            Assert.IsFalse(entities.Exists(crate));
+            Assert.IsFalse(entities.Exists(character));
+            Assert.IsFalse(entities.Exists(car));
+            using var cleanup = entities.CreateEntityQuery(ComponentType.ReadOnly<PyBodyCleanup>());
+            Assert.AreEqual(ground, cleanup.GetSingletonEntity());
+            int groundBody = entities.GetComponentData<PyBody>(ground).Id;
+            Assert.IsTrue(py->BodyRef(groundBody).IsAlive);
+            entities.DestroyEntity(ground);
+            Tick(ecs, systems, 1, ref time);
+            Assert.IsFalse(py->BodyRef(groundBody).IsAlive);
+            Assert.IsFalse(entities.Exists(ground));
+            Assert.AreEqual(0, cleanup.CalculateEntityCount());
 
             Object.DestroyImmediate(worldAsset);
             Object.DestroyImmediate(groundAsset);

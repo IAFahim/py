@@ -1,6 +1,6 @@
 # py
 
-Engine-free, deterministic physics for games, in plain C#. It runs and tests in .NET without opening Unity, and a thin Unity adapter plugs it into Unity Physics and ECS later.
+Engine-free, deterministic physics for games, in plain C#. It runs and tests in .NET without opening Unity, and a thin Unity package (`unity/com.iafahim.py`) plugs it into Unity, Entities and Unity Physics today: see [docs/UNITY.md](docs/UNITY.md).
 
 What it holds:
 
@@ -15,6 +15,8 @@ What it holds:
 New to py? Start with [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md): short recipes for a first scene in Unity, bodies and shapes, joints, queries, characters, items on bones, ropes and chains, and rollback, with every example compiled and tested.
 
 Making a multiplayer game? Then read [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md), a guide with compiled examples.
+
+How fast is it next to Unity Physics? [benchmarks/Py.Unity.Bench](benchmarks/Py.Unity.Bench/README.md) runs the same scenes in both engines in one Unity player: py is faster on box stacks and raycasts, Unity Physics on joint chains and on many threads.
 
 All warm paths are unmanaged structs and flat buffers with zero managed allocation.
 
