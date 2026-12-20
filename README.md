@@ -4,7 +4,7 @@ Engine-free, deterministic physics for games, in plain C#. It runs and tests in 
 
 ## Play and inspect Py
 
-Build the [offline lab and arcade](docs/SHOWCASE.md) with `cd tools/Py.Showcase && npm ci && npm run build`. Open `dist/Py-Showcase.html` in a browser. Compare 47 recordings across 21 experiments or play 10 physics games with 200 levels each. The arcade runs the C# simulation locally through WebAssembly. The Unity tab walks through the Playground sample.
+Build the [offline lab and arcade](docs/SHOWCASE.md) with `cd tools/Py.Showcase && npm ci && npm run build`. Open `dist/Py-Showcase.html` in a browser. Compare 47 recordings across 21 experiments or play 16 physics games with 200 levels each. The arcade runs the C# simulation locally through WebAssembly. The Unity tab walks through the Playground sample.
 
 ## What it holds
 

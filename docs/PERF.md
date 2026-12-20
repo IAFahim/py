@@ -1018,3 +1018,18 @@ Two gameplay fixes intentionally change outcomes.
 
 - Contact preparation clears per-tick maximum impulse. Clearing it again during later warm starts discarded the earlier impact. A frictionless sphere arriving at 6 m/s could stop at a perfectly elastic wall. The regression covers 257 spheres at nine offsets, a partial SIMD block and both single- and multi-worker stepping. Two bouncy pile fixtures changed. All seven updated digest streams matched byte-for-byte at one and four workers. Old replays that include these impacts may diverge. Keep peers and replay versions aligned.
 - The character step probe now checks the surface rise along the character’s up axis. In a sweep of 60 starts at a 40 cm riser, a 20 cm step limit admitted 23 unintended ascents before the fix and zero after it. A 50 cm limit admitted all 60 in both runs. The step microbenchmark allocated zero warm bytes. Paired timing differences varied in sign, so this is a correctness change.
+
+## Rolling cylinders and incident faces, 21 Dec 2026
+
+The incident face on the second body must face the reference surface. When the first body supplied the reference normal, the clipper selected the far side of the second body. A horizontal cylinder on a box could receive only one fallback contact. Both body orders now produce two supports, including with a bevel. Six of the eight new test cases failed before the fix. All eight cases pass with it.
+
+A sweep of 480 launches used floor half-thicknesses of 0.1, 0.25, 0.5 and 1 m, 12 and 20 cylinder sides, five tilts, three speeds and four spin rates. The centre of a pin fell more than 5 cm below the surface while over the lane in 112 cases before the correction and zero after it. The mixed-body stress test now has a larger floor so a pin can travel beyond 50 m without leaving the scene. All original checks on finite positions, height and repeatability remain.
+
+A local .NET 10 check pinned to one Ryzen 5 8500G core alternated five processes per build. Each process measured nine batches of 16,384 calls after two warmups with tiered compilation disabled. The table shows the median of the process medians. Other work was running on this host and the ranges overlapped. These timings support no speedup claim.
+
+| Contact against a flat box | Before | After | Managed bytes per warm call |
+|---|---:|---:|---:|
+| Horizontal cylinder, 0.16 m radius, 0.68 m half-height | 1,658 ns | 1,669 ns | 0 |
+| Horizontal capsule, same radius and half-segment | 239 ns | 234 ns | 0 |
+
+The corrected contact changes the pile, persistent pile and soak replay digests, plus the mixed volume and volume kernel reference values. The other four replay fixtures are unchanged. Keep all peers on the same simulation revision and start a new replay after upgrading.
