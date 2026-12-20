@@ -55,6 +55,66 @@ public unsafe class HookTests
         }
     }
 
+    static void CheckColumns(in World w, int capacity)
+    {
+        Assert.Equal(capacity, w.Bodies.Capacity);
+        Assert.Equal(capacity, w.Motions.Capacity);
+        Assert.Equal(capacity, w.Bounds.Capacity);
+        Assert.Equal(capacity, w.ForceX.Capacity);
+        Assert.Equal(capacity, w.ForceZ.Length);
+        Assert.Equal(capacity, w.TorqueX.Capacity);
+        Assert.Equal(capacity, w.TorqueZ.Length);
+        Assert.Equal(capacity / 64, w.MassDirty.Capacity);
+    }
+
+    [Theory]
+    [InlineData(129, 192)]
+    [InlineData(257, 320)]
+    [InlineData(576, 576)]
+    public void ReservationPadsOnceAndRestoresAcrossGrowth(int requested, int padded)
+    {
+        var w = World.Create(requested);
+        var restored = World.Create(requested);
+        try
+        {
+            int s = w.Shapes.AddSphere(default, 0.5f);
+            restored.Shapes.AddSphere(default, 0.5f);
+            Assert.Equal(padded, w.StaticIds.Capacity);
+            Assert.Equal(padded, w.DynamicIds.Capacity);
+            var initial = w.Bodies.Ptr;
+            for (int i = 0; i < padded; i++)
+                w.AddDynamic(s, new Pose(Q.Identity, new V3(i * 2f, 0f, 0f)), 1f, Filter.Default);
+            Assert.True(initial == w.Bodies.Ptr);
+            w.ForceZ[padded - 1] = 123f;
+            w.TorqueX[padded - 1] = -45f;
+            w.SetMassDirty(padded - 1);
+            CheckColumns(w, padded);
+            w.AddDynamic(s, new Pose(Q.Identity, new V3(padded * 2f, 0f, 0f)), 1f, Filter.Default);
+            CheckColumns(w, 2 * padded);
+            Assert.Equal(123f, w.ForceZ[padded - 1]);
+            Assert.Equal(-45f, w.TorqueX[padded - 1]);
+            Assert.Equal(1UL << 63, w.MassDirty[padded / 64 - 1]);
+            Assert.Equal(0f, w.ForceZ[padded]);
+            Assert.Equal(0f, w.TorqueX[padded]);
+            Assert.Equal(0UL, w.MassDirty[padded / 64]);
+            var snapshot = new byte[w.SnapshotSize];
+            fixed (byte* ptr = snapshot)
+            {
+                w.Capture(ptr);
+                restored.Restore(ptr);
+            }
+            Assert.Equal(w.Digest(), restored.Digest());
+            w.Step();
+            restored.Step();
+            Assert.Equal(w.Digest(), restored.Digest());
+        }
+        finally
+        {
+            w.Dispose();
+            restored.Dispose();
+        }
+    }
+
     [Fact]
     public void RefreshMassesRecomputesInertiaForDirtyBodiesOnly()
     {
