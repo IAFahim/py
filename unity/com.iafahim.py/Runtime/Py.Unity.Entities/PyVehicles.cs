@@ -77,6 +77,7 @@ namespace Py.Unity
         public Buf<WheelState> Wheels;
         public Buf<WheelContact> Contacts;
         public Buf<float> Table;
+        Buf<ulong> pushOrder;
 
         public static PyVehicleHost Create() => new PyVehicleHost
         {
@@ -185,8 +186,49 @@ namespace Py.Unity
         internal void Finish(ref World world)
         {
             VehicleWorld.StoreMotions(in world, Bodies.AsSpan(), Chassis.AsSpan(), Telemetry.AsSpan(), 0, Count);
-            VehicleWorld.Wake(ref world, Bodies.AsSpan(), Telemetry.AsSpan());
-            VehicleWorld.ApplyReactions(ref world, Specs.AsSpan(), Telemetry.AsSpan(), Contacts.AsSpan());
+            int previous = -1;
+            bool wakes = false, reactions = false;
+            for (int i = 0; i < Count; i++)
+            {
+                ref var status = ref Telemetry.Ptr[i];
+                if (status.Reactions == 0 && status.Store != VehicleStore.WriteAndWake) continue;
+                reactions |= status.Reactions != 0;
+                wakes |= status.Store == VehicleStore.WriteAndWake;
+                int body = Bodies.Ptr[i];
+                if (body < previous)
+                {
+                    SubmitOrdered(ref world);
+                    return;
+                }
+                previous = body;
+            }
+            if (wakes) VehicleWorld.Wake(ref world, Bodies.AsSpan(), Telemetry.AsSpan());
+            if (reactions) VehicleWorld.ApplyReactions(ref world, Specs.AsSpan(), Telemetry.AsSpan(), Contacts.AsSpan());
+        }
+
+        void SubmitOrdered(ref World world)
+        {
+            pushOrder.Clear();
+            for (int i = 0; i < Count; i++)
+            {
+                ref var status = ref Telemetry.Ptr[i];
+                if (status.Reactions != 0 || status.Store == VehicleStore.WriteAndWake)
+                    pushOrder.Add(((ulong)(uint)Bodies.Ptr[i] << 32) | (uint)i);
+            }
+            NativeSortExtension.Sort(pushOrder.Ptr, pushOrder.Length);
+            for (int i = 0; i < pushOrder.Length; i++)
+            {
+                int index = (int)pushOrder.Ptr[i];
+                if (Telemetry.Ptr[index].Store == VehicleStore.WriteAndWake)
+                    world.AddPush(new Push { Body = Bodies.Ptr[index] });
+            }
+            for (int i = 0; i < pushOrder.Length; i++)
+            {
+                int index = (int)pushOrder.Ptr[i];
+                if (Telemetry.Ptr[index].Reactions == 0) continue;
+                ref var spec = ref Specs.Ptr[index];
+                VehicleWorld.ApplyReactions(ref world, Contacts.AsSpan().Slice(spec.FirstWheel, spec.WheelCount));
+            }
         }
 
         public readonly void Scatter(int index, ref PyVehicleState state, PyWheel* wheels)
@@ -213,6 +255,7 @@ namespace Py.Unity
             Wheels.Dispose();
             Contacts.Dispose();
             Table.Dispose();
+            pushOrder.Dispose();
         }
     }
 
