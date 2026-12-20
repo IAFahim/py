@@ -18,14 +18,6 @@ namespace Py
         {
             var s = default(ShapeStore);
             s.Shapes = new Buf<Shape>(16);
-            s.Vertices = new Buf<V3>(16);
-            s.Faces = new Buf<HullFace>(16);
-            s.FaceIndices = new Buf<int>(16);
-            s.Triangles = new Buf<Tri>(16);
-            s.Nodes = new AlignedBuf<WideNode>(16);
-            s.NodeItems = new Buf<int>(16);
-            s.Heights = new Buf<float>(16);
-            s.Children = new Buf<ChildShape>(16);
             return s;
         }
 

@@ -77,13 +77,10 @@ namespace Py
             w.Bounds = new Buf<Aabb>(capacity);
             w.Materials = new Buf<Material>(8);
             w.Materials.Add(Material.Default);
-            w.Spans = new Buf<ModeSpan>(16);
-            w.Pushes = new Buf<Push>(64);
             w.StaticIds = new Buf<int>(capacity);
             w.DynamicIds = new Buf<int>(capacity);
             w.StaticTree.Indexed = true;
             w.freeList = new Buf<int>(16);
-            w.scratchAabb = new Buf<Aabb>(capacity);
             w.stamps = new Buf<int>(2);
             w.stamps.Resize(2);
             w.Gravity = new V3(0f, -9.81f, 0f);
