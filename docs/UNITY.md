@@ -141,8 +141,7 @@ A designer builds a py scene without code: assets hold the numbers, authoring co
 
 - Every asset's defaults are py's own: `PyCharacterAsset` reads `CharacterProperties.Default`, `BasicControlParams.Default`, `StepParams.Default` and `DefaultRules`, `PyVehicleAsset` reads `VehiclePresets.Car`, `WriteCarWheels` and `WriteCarTable`, `PyWorldAsset` matches `World.Create`. `SetupTests` checks each against the library, and that a car stepped through `PyVehicleHost` gives the same world digest every tick as the same car stepped with `VehicleWorld` directly.
 - Game code drives characters and vehicles by writing `PyCharacterInput` and `PyVehicleInput` (a player, an AI or a test are interchangeable). `Jump` is a request: it stays set until a fixed tick uses it.
-- The character and vehicle systems gather inputs and scatter outputs on the main thread. They run `PyCharacterTickJob` and `PyVehicleTickJob` synchronously via `Run()` between these operations with strict Burst settings. Their state belongs to the system and is freed in `OnDestroy`.
-- A custom host may schedule those jobs on workers instead. Prepare the hosts with inputs, schedule character then vehicle with an explicit dependency, and complete the chain before scattering state or stepping the same world. Both jobs write through unsafe pointers. Keep the world and host storage valid until completion. The ECS wrapper does not overlap those writes.
+- A character or vehicle needs its definition, transform, controls, state and any wheel and table buffers to enter the simulation. Removing a required component retires its body. Restoring the component lets it spawn again and reuse its unchanged shape. Use the input component for ordinary play and `SetEnabled` for pooling.
 - Not covered yet: moving platforms for characters (`CharacterSystem.AddPlatform` is not called for kinematic bodies), wheel shapes other than rays, and meshes, hulls or compounds as body shapes.
 - Bakers live in `Editor/Bakers` (`Py.Unity.Bakers`, Editor only); assets and authoring in `Runtime/Py.Unity.Authoring`. Both compile only with Entities. The .NET check compiles them, and the sample, against the stubs in `tests/Py.Unity.Check`.
 
@@ -153,6 +152,20 @@ Unity checks for this part:
 1. Import the Playground sample, run **py Playground > Build Scene**, and press Play: crates and balls fall and rest, WASD and Space move and jump the character, the arrow keys and Right Shift drive the car. The Console shows no errors or warnings from `com.iafahim.py` or the sample.
 2. Change a number in each asset (crate mass, character jump speed, car engine torque, world gravity) and see the behaviour change; clear the Body on one crate and see the baker's error naming the missing asset.
 3. Run `PySetupSystemsTests` in PlayMode (`Py.Unity.Tests`): the five systems step bodies, a character and a car. The test also pauses and resumes controls, removes and restores definitions, loads conflicting settings, unloads and replaces settings and destroys the entities. Check that body handles expire with their owner and that a fresh simulation starts from the authoring data.
+
+### Controller jobs
+
+The fixed-step group orders `PyCharacterSystem`, `PyVehicleSystem` and `PyStepSystem`. They declare write access to `PyWorld` and publish their scheduled handles through `state.Dependency`. Input jobs should run before their controller. Presentation jobs should run after the step and declare the components they read. Creating bodies, changing settings or releasing a simulation may have to wait for outstanding jobs.
+
+The character and vehicle systems gather inputs and publish results in strict Burst `IJobChunk` jobs. With one chunk and one range a single job handles both directions. Larger groups gather every chunk first. With multiple workers, the systems partition actors into contiguous ranges of up to 64 characters or 16 vehicles when enough workers are available. Each character range has separate query scratch. The last pass applies deferred impulses in character order, stores vehicle motions and wheel reactions in order, and writes results to the original entities.
+
+`PyWorld.Workers = 0` uses the job worker count plus one, capped by `World.MaxWorkers`. Set it to 1 to force one range. The number of jobs is an upper bound on concurrency. The main thread can execute a job when it waits for completion.
+
+**Access from game code.** An ECS component holding a pointer cannot protect the pointed-to world by itself. A system scheduling custom jobs must register its read or write dependency on `PyWorld`, pass `state.Dependency` into its job chain and assign the last handle back. Before dereferencing a caller-owned pointer on the main thread, replacing it or disposing it, call `entityManager.CompleteDependencyBeforeRW<PyWorld>()` and complete any jobs scheduled outside that chain. Reading a singleton alone does not finish the jobs.
+
+A custom host can still use `PyCharacterTickJob` and `PyVehicleTickJob`. Gather inputs first, schedule the character job, pass its handle to the vehicle job, and pass that handle to `PyJobs.ScheduleStep`. Keep all backing storage alive until the chain finishes.
+
+Run `PySetupSystemsTests.WorkerRangesReplayEveryTickIncludingSharedContacts` to compare 120 ticks with one and four workers. It checks the world digest, character velocity components and wheel speeds for 193 characters, 49 cars and 32 shared crates. `MixedControllerChunksKeepInputsAndWheelState` reports submission time, time through completion and managed bytes on the calling thread after warmup.
 
 ## Burst
 

@@ -1,6 +1,7 @@
 #if PY_ENTITIES && UNITY_5_3_OR_NEWER
 using NUnit.Framework;
 using Unity.Entities;
+using Unity.Jobs;
 using Unity.Mathematics;
 using Unity.Transforms;
 using UnityEngine;
@@ -51,6 +52,276 @@ namespace Py.Unity
             var table = entities.AddBuffer<PyVehicleTable>(car);
             for (int i = 0; i < vehicleAsset.TableLength; i++) table.Add(new PyVehicleTable { Value = vehicleAsset.TableValue(i) });
             return car;
+        }
+
+        [Test]
+        public void ControllersPublishWorldWriteDependencies()
+        {
+            var py = PyWorld.Create(16, 1);
+            var actor = ScriptableObject.CreateInstance<PyCharacterAsset>();
+            var car = ScriptableObject.CreateInstance<PyVehicleAsset>();
+            try
+            {
+                using var ecs = new global::Unity.Entities.World("py controller chain");
+                var entities = ecs.EntityManager;
+                entities.AddComponentData(entities.CreateEntity(), py);
+                var runner = Runner(entities, actor, -5f);
+                var vehicle = Vehicle(entities, car);
+                var systems = new[] { ecs.CreateSystem<PyCharacterSystem>(), ecs.CreateSystem<PyVehicleSystem>(), ecs.CreateSystem<PyStepSystem>() };
+                double time = 0;
+                Tick(ecs, systems, 2, ref time);
+                using var worlds = entities.CreateEntityQuery(ComponentType.ReadOnly<PyWorld>());
+                entities.SetComponentData(runner, new PyCharacterInput { Jump = true });
+                var before = default(JobHandle);
+                foreach (var system in systems)
+                {
+                    system.Update(ecs.Unmanaged);
+                    var after = ecs.Unmanaged.ResolveSystemStateRef(system).Dependency;
+                    Assert.AreNotEqual(default(JobHandle), after);
+                    Assert.AreNotEqual(before, after);
+                    Assert.AreEqual(after, worlds.GetDependency());
+#if ENABLE_UNITY_COLLECTIONS_CHECKS && UNITY_7000_0_OR_NEWER
+                    if (!before.Equals(default(JobHandle)) && global::Unity.Jobs.LowLevel.Unsafe.JobsUtility.JobDebuggerEnabled)
+                        Assert.IsTrue(JobHandle.CheckFenceIsDependencyOrDidSyncFence(before, after));
+#endif
+                    before = after;
+                }
+                worlds.CompleteDependency();
+                Assert.AreEqual(3, py.Value->Tick);
+                Assert.IsFalse(entities.GetComponentData<PyCharacterInput>(runner).Jump);
+                Assert.Greater(entities.GetComponentData<PyVehicleState>(vehicle).State.Gear, 0);
+            }
+            finally
+            {
+                py.Dispose();
+                Object.DestroyImmediate(actor);
+                Object.DestroyImmediate(car);
+            }
+        }
+
+        [Test]
+        public void WorkerRangesReplayEveryTickIncludingSharedContacts()
+        {
+            CollectionAssert.AreEqual(ControllerTrace(1), ControllerTrace(4));
+        }
+
+        [Test]
+        public void GrowingWorkerScratchBetweenUpdatesKeepsTheSameResult()
+        {
+            long live = PyMemory.Live;
+            var serial = UpdateWithLimits(new[] { 1, 1, 1, 1, 1 });
+            Assert.AreEqual(serial, UpdateWithLimits(new[] { 2, 4, 1, 3, 4 }));
+            Assert.AreEqual(live, PyMemory.Live);
+        }
+
+        static ulong UpdateWithLimits(int[] limits)
+        {
+            var py = PyWorld.Create(200, limits[0]);
+            var asset = ScriptableObject.CreateInstance<PyCharacterAsset>();
+            try
+            {
+                using var ecs = new global::Unity.Entities.World("py worker limit changes");
+                var entities = ecs.EntityManager;
+                var owner = entities.CreateEntity();
+                entities.AddComponentData(owner, py);
+                int floor = py.Value->Shapes.AddBox(new V3(0f, -0.5f, 0f), new V3(400f, 0.5f, 20f), Q.Identity);
+                py.Value->AddStatic(floor, Pose.Identity, Filter.Default);
+                for (int i = 0; i < 193; i++) Runner(entities, asset, i * 2f);
+                var controller = ecs.CreateSystem<PyCharacterSystem>();
+                var step = ecs.CreateSystem<PyStepSystem>();
+                int tick = 0;
+                foreach (int limit in limits)
+                {
+                    py.Workers = limit;
+                    entities.SetComponentData(owner, py);
+                    for (int i = 0; i < 12; i++)
+                    {
+                        ecs.SetTime(new global::Unity.Core.TimeData(++tick * Dt, Dt));
+                        controller.Update(ecs.Unmanaged);
+                        step.Update(ecs.Unmanaged);
+                    }
+                }
+                entities.CompleteDependencyBeforeRW<PyWorld>();
+                Assert.AreEqual(tick, py.Value->Tick);
+                return py.Value->Digest();
+            }
+            finally
+            {
+                py.Dispose();
+                Object.DestroyImmediate(asset);
+            }
+        }
+
+        [Test]
+        public void CrossingRunnerAndCarReplayTheImpactAcrossWorkerCounts()
+        {
+            CollectionAssert.AreEqual(ControllerTrace(1, true), ControllerTrace(4, true));
+        }
+
+        static ulong[] ControllerTrace(int workers, bool crossing = false)
+        {
+            int players = crossing ? 65 : 193, cars = crossing ? 17 : 49, frames = crossing ? 420 : 120;
+            var py = PyWorld.Create(320, workers);
+            var actor = ScriptableObject.CreateInstance<PyCharacterAsset>();
+            var asset = ScriptableObject.CreateInstance<PyVehicleAsset>();
+            try
+            {
+                using var ecs = new global::Unity.Entities.World("py worker replay");
+                var entities = ecs.EntityManager;
+                entities.AddComponentData(entities.CreateEntity(), py);
+                var world = py.Value;
+                int floor = world->Shapes.AddBox(new V3(0f, -0.5f, 0f), new V3(350f, 0.5f, 350f), Q.Identity);
+                world->AddStatic(floor, Pose.Identity, Filter.Default);
+                int crate = world->Shapes.AddBox(V3.Zero, new V3(0.45f, 0.45f, 0.45f), Q.Identity);
+                for (int i = 0; !crossing && i < 32; i++)
+                    world->AddDynamic(crate, new Pose(Q.Identity, new V3(-50f, 0.46f, 2f * i)), 10f, Filter.Default);
+                var runners = new Entity[players];
+                var vehicles = new Entity[cars];
+                for (int i = 0; i < players; i++)
+                {
+                    var e = runners[i] = Runner(entities, actor, 0f);
+                    if (crossing)
+                    {
+                        entities.SetComponentData(e, LocalTransform.FromPosition(new float3(-60f, 0.05f, 2f * i)));
+                        continue;
+                    }
+                    float side = i < 97 ? -1f : 1f;
+                    entities.SetComponentData(e, LocalTransform.FromPosition(new float3(-50f + side * 2f, 0.05f, 2f * (i % 97))));
+                    entities.SetComponentData(e, new PyCharacterInput { Move = new float3(-side, 0f, 0f) });
+                }
+                for (int i = 0; i < cars; i++)
+                {
+                    var e = vehicles[i] = Vehicle(entities, asset);
+                    var position = crossing ? new float3(5f + 6f * i, 0.75f, 0f) : new float3(4f + 5f * i, 0.8f, 0f);
+                    entities.SetComponentData(e, LocalTransform.FromPosition(position));
+                }
+                var systems = new[] { ecs.CreateSystem<PyCharacterSystem>(), ecs.CreateSystem<PyVehicleSystem>(), ecs.CreateSystem<PyStepSystem>() };
+                var trace = new ulong[frames];
+                double time = 0;
+                int car = -1, pedestrian = -1;
+                bool impact = false;
+                for (int i = 0; i < frames; i++)
+                {
+                    if (!crossing && i == 47)
+                        for (int j = 0; j < players; j += 7) entities.SetComponentData(runners[j], new PyCharacterInput { Jump = true });
+                    if (!crossing && i == 68)
+                        for (int j = 0; j < cars; j += 3) entities.SetComponentData(vehicles[j], new PyVehicleInput { Steering = 0.35f, Brake = 0.8f });
+                    Tick(ecs, systems, 1, ref time);
+                    if (crossing && i == 0)
+                    {
+                        car = entities.GetComponentData<PyBody>(vehicles[0]).Id;
+                        pedestrian = entities.GetComponentData<PyBody>(runners[56]).Id;
+                        world->BodyRef(car).Flags |= BodyFlags.ReportContacts;
+                    }
+                    for (int j = 0; j < world->Events.Length; j++)
+                    {
+                        var contact = world->Events.Ptr[j];
+                        if ((contact.BodyA == car && contact.BodyB == pedestrian) || (contact.BodyB == car && contact.BodyA == pedestrian)) impact = true;
+                    }
+                    ulong hash = world->Digest();
+                    for (int j = 0; j < players; j++)
+                    {
+                        var state = entities.GetComponentData<PyCharacterState>(runners[j]);
+                        hash = PyHash.Mix(hash ^ math.asuint(state.Velocity.x) ^ ((ulong)math.asuint(state.Velocity.y) << 32));
+                    }
+                    for (int j = 0; j < cars; j++)
+                    {
+                        var wheels = entities.GetBuffer<PyWheel>(vehicles[j], true);
+                        for (int w = 0; w < wheels.Length; w++) hash = PyHash.Mix(hash ^ math.asuint(wheels[w].State.AngularVelocity));
+                    }
+                    trace[i] = hash;
+                }
+                if (crossing) Assert.IsTrue(impact);
+                Assert.AreEqual(frames, world->Tick);
+                Assert.Greater(entities.GetComponentData<LocalTransform>(vehicles[1]).Position.z, 1f);
+                return trace;
+            }
+            finally
+            {
+                py.Dispose();
+                Object.DestroyImmediate(actor);
+                Object.DestroyImmediate(asset);
+            }
+        }
+
+        [TestCase(1, 1, 1)]
+        [TestCase(192, 48, 1)]
+        [TestCase(192, 48, 4)]
+        public void MixedControllerChunksKeepInputsAndWheelState(int players, int cars, int workers)
+        {
+            const int Frames = 120;
+            var py = PyWorld.Create(players + cars + 4, workers);
+            var actor = ScriptableObject.CreateInstance<PyCharacterAsset>();
+            var asset = ScriptableObject.CreateInstance<PyVehicleAsset>();
+            try
+            {
+                using var ecs = new global::Unity.Entities.World("py mixed controller chunks");
+                var entities = ecs.EntityManager;
+                entities.AddComponentData(entities.CreateEntity(), py);
+                var world = py.Value;
+                int floor = world->Shapes.AddBox(new V3(0f, -0.5f, 0f), new V3(600f, 0.5f, 600f), Q.Identity);
+                world->AddStatic(floor, Pose.Identity, Filter.Default);
+                var runners = new Entity[players];
+                var vehicles = new Entity[cars];
+                for (int i = 0; i < players; i++)
+                {
+                    var e = runners[i] = Runner(entities, actor, 0f);
+                    entities.SetComponentData(e, LocalTransform.FromPosition(new float3(-60f, 0.05f, 2f * i)));
+                    entities.SetComponentData(e, new PyCharacterInput { Move = new float3((i & 1) == 0 ? 1f : -1f, 0f, 0f) });
+                    if ((i & 2) == 0) entities.AddComponent<PyWorldSettings>(e);
+                }
+                for (int i = 0; i < cars; i++)
+                {
+                    var e = vehicles[i] = Vehicle(entities, asset);
+                    entities.SetComponentData(e, LocalTransform.FromPosition(new float3(5f + 6f * i, 0.75f, 0f)));
+                    if ((i & 1) != 0) entities.SetComponentData(e, new PyVehicleInput { Brake = 1f });
+                    if ((i & 2) == 0) entities.AddComponent<PyWorldSettings>(e);
+                }
+                var systems = new[] { ecs.CreateSystem<PyCharacterSystem>(), ecs.CreateSystem<PyVehicleSystem>(), ecs.CreateSystem<PyStepSystem>() };
+                double time = 0;
+                Tick(ecs, systems, 60, ref time);
+                long[] submit = new long[Frames];
+                long[] total = new long[Frames];
+                long start = System.Diagnostics.Stopwatch.GetTimestamp();
+                long allocated = System.GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < Frames; i++)
+                {
+                    time += Dt;
+                    ecs.SetTime(new global::Unity.Core.TimeData(time, Dt));
+                    start = System.Diagnostics.Stopwatch.GetTimestamp();
+                    foreach (var system in systems) system.Update(ecs.Unmanaged);
+                    submit[i] = System.Diagnostics.Stopwatch.GetTimestamp() - start;
+                    entities.CompleteAllTrackedJobs();
+                    total[i] = System.Diagnostics.Stopwatch.GetTimestamp() - start;
+                }
+                long bytes = System.GC.GetAllocatedBytesForCurrentThread() - allocated;
+                System.Array.Sort(submit);
+                System.Array.Sort(total);
+                double micros = 1e6 / System.Diagnostics.Stopwatch.Frequency;
+                Debug.Log($"PY_CONTROL players={players} cars={cars} workers={workers} submit_us={submit[Frames / 2] * micros:F2} wall_us={total[Frames / 2] * micros:F2} p95_us={total[Frames * 95 / 100] * micros:F2} gc={bytes} digest={world->Digest():X16}");
+                Assert.AreEqual(0L, bytes);
+                for (int i = 0; i < players; i++)
+                {
+                    var velocity = entities.GetComponentData<PyCharacterState>(runners[i]).Velocity.x;
+                    Assert.Greater((i & 1) == 0 ? velocity : -velocity, 0f);
+                }
+                for (int i = 0; i < cars; i++)
+                {
+                    var position = entities.GetComponentData<LocalTransform>(vehicles[i]).Position;
+                    var wheels = entities.GetBuffer<PyWheel>(vehicles[i], true);
+                    Assert.AreEqual(asset.Wheels.Length, wheels.Length);
+                    int direction = (i & 1) == 0 ? 1 : -1;
+                    Assert.Greater(direction * position.z, 2f);
+                    Assert.Greater(direction * entities.GetComponentData<PyVehicleState>(vehicles[i]).State.Gear, 0);
+                    for (int w = 0; w < wheels.Length; w++) Assert.Greater(direction * wheels[w].State.AngularVelocity, 1f);
+                }
+            }
+            finally
+            {
+                py.Dispose();
+                Object.DestroyImmediate(actor);
+                Object.DestroyImmediate(asset);
+            }
         }
 
         [Test]
@@ -228,6 +499,59 @@ namespace Py.Unity
             {
                 py.Dispose();
                 Object.DestroyImmediate(playerAsset);
+            }
+        }
+
+        [Test]
+        public void IncompleteControllersRetireAndRebindWithoutReplayingOldInputs()
+        {
+            var py = PyWorld.Create(16, 4);
+            var actor = ScriptableObject.CreateInstance<PyCharacterAsset>();
+            var asset = ScriptableObject.CreateInstance<PyVehicleAsset>();
+            try
+            {
+                using var ecs = new global::Unity.Entities.World("py incomplete controllers");
+                var entities = ecs.EntityManager;
+                entities.AddComponentData(entities.CreateEntity(), py);
+                var moving = Runner(entities, actor, -10f);
+                var other = Runner(entities, actor, -20f);
+                var car = Vehicle(entities, asset);
+                entities.RemoveComponent<PyCharacterControl>(moving);
+                entities.RemoveComponent<PyVehicleInput>(car);
+                var systems = new[] { ecs.CreateSystem<PyCharacterSystem>(), ecs.CreateSystem<PyVehicleSystem>(), ecs.CreateSystem<PyStepSystem>() };
+                double time = 0;
+                Tick(ecs, systems, 1, ref time);
+                Assert.IsFalse(entities.HasComponent<PyBody>(moving));
+                Assert.IsFalse(entities.HasComponent<PyBody>(car));
+                Assert.IsTrue(entities.HasComponent<PyBody>(other));
+                entities.AddComponentData(moving, actor.ToControl());
+                entities.AddComponentData(car, new PyVehicleInput { Throttle = 1f });
+                Tick(ecs, systems, 3, ref time);
+                int first = entities.GetComponentData<PyBody>(moving).Id;
+                int second = entities.GetComponentData<PyBody>(car).Id;
+                int shapes = py.Value->Shapes.Shapes.Length;
+                entities.RemoveComponent<PyCharacterInput>(moving);
+                entities.RemoveComponent<PyWheel>(car);
+                Tick(ecs, systems, 4, ref time);
+                Assert.IsFalse(py.Value->BodyRef(first).IsAlive);
+                Assert.IsFalse(py.Value->BodyRef(second).IsAlive);
+                Assert.IsFalse(entities.HasComponent<PyCharacterCleanup>(moving));
+                Assert.IsFalse(entities.HasComponent<PyVehicleCleanup>(car));
+                Assert.Greater(entities.GetComponentData<PyCharacterState>(other).Velocity.x, 0f);
+                entities.AddComponentData(moving, new PyCharacterInput());
+                var wheels = entities.AddBuffer<PyWheel>(car);
+                for (int i = 0; i < asset.Wheels.Length; i++) wheels.Add(new PyWheel { Spec = asset.ToWheel(i) });
+                Tick(ecs, systems, 2, ref time);
+                Assert.IsTrue(entities.HasComponent<PyBody>(moving));
+                Assert.IsTrue(entities.HasComponent<PyBody>(car));
+                Assert.AreEqual(0f, entities.GetComponentData<PyCharacterState>(moving).Velocity.x);
+                Assert.AreEqual(shapes, py.Value->Shapes.Shapes.Length);
+            }
+            finally
+            {
+                py.Dispose();
+                Object.DestroyImmediate(actor);
+                Object.DestroyImmediate(asset);
             }
         }
 

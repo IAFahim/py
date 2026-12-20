@@ -3,6 +3,7 @@ using System;
 using Py.Character;
 using Unity.Burst;
 using Unity.Jobs;
+using Unity.Burst.Intrinsics;
 using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
 using Unity.Entities;
@@ -108,16 +109,26 @@ namespace Py.Unity
             int count = Characters.Count;
             if (count == 0) return;
             Characters.BeginTick(world);
+            Advance(ref world, ref Context, 0, count, deltaTime);
+            fixed (CharacterContext* context = &Context) Finish(ref world, context, 1);
+        }
+
+        internal void Advance(ref World world, ref CharacterContext context, int start, int end, float deltaTime)
+        {
             var rules = BasicRules.Create(Inputs);
-            for (int i = 0; i < count; i++)
+            for (int i = start; i < end; i++)
             {
                 ref var control = ref Controls.Ptr[i];
                 rules.Control = control.Control;
                 rules.Base.StepAndSlope = control.Steps;
                 rules.Base.GravityVector = control.Gravity;
-                Characters.UpdateRange(ref world, ref rules, ref Context, i, i + 1, deltaTime);
+                Characters.UpdateRange(ref world, ref rules, ref context, i, i + 1, deltaTime);
             }
-            fixed (CharacterContext* context = &Context) Characters.ApplyDeferredOrdered(ref world, context, 1);
+        }
+
+        internal void Finish(ref World world, CharacterContext* contexts, int workers)
+        {
+            Characters.ApplyDeferredOrdered(ref world, contexts, workers);
             Characters.WriteBack(ref world);
         }
 
@@ -143,33 +154,100 @@ namespace Py.Unity
     [UpdateBefore(typeof(PyStepSystem))]
     public unsafe partial struct PyCharacterSystem : ISystem, ISystemStartStop
     {
+        [BurstCompile(FloatPrecision.High, FloatMode.Strict)]
+        struct Advance : IJobParallelFor
+        {
+            [NativeDisableUnsafePtrRestriction] public World* World;
+            [NativeDisableUnsafePtrRestriction] public PyCharacterHost* Host;
+            [NativeDisableUnsafePtrRestriction] public CharacterContext* Contexts;
+            public int Workers;
+
+            public void Execute(int index)
+            {
+                long count = Host->Count;
+                int start = (int)(index * count / Workers);
+                int end = (int)((index + 1) * count / Workers);
+                Host->Advance(ref *World, ref Contexts[index], start, end, World->FixedDelta);
+            }
+        }
+
+        [BurstCompile(FloatPrecision.High, FloatMode.Strict)]
+        struct Control : IJobChunk
+        {
+            [NativeDisableUnsafePtrRestriction] public World* World;
+            [NativeDisableUnsafePtrRestriction] public PyCharacterHost* Host;
+            [ReadOnly] public ComponentTypeHandle<PyBody> Bodies;
+            [ReadOnly] public ComponentTypeHandle<PyCharacterControl> Controls;
+            public ComponentTypeHandle<PyCharacterInput> Inputs;
+            public ComponentTypeHandle<PyCharacterState> States;
+            public PyControllerPass Pass;
+            [NativeDisableUnsafePtrRestriction] public CharacterContext* Contexts;
+            public int Workers;
+
+            public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask)
+            {
+                var bodies = chunk.GetComponentDataPtrRO(ref Bodies);
+                if (Pass != PyControllerPass.Simulate)
+                {
+                    if (unfilteredChunkIndex == 0)
+                    {
+                        Host->BeginInputs();
+                        if (Workers > 1) Host->Characters.BeginTick(*World);
+                    }
+                    var controls = chunk.GetComponentDataPtrRO(ref Controls);
+                    var inputs = chunk.GetComponentDataPtrRW(ref Inputs);
+                    for (int i = 0; i < chunk.Count; i++)
+                    {
+                        Host->SetInput(bodies[i].Id, inputs[i], controls[i]);
+                        inputs[i].Jump = false;
+                    }
+                    if (Pass == PyControllerPass.Gather) return;
+                }
+                if (unfilteredChunkIndex == 0)
+                {
+                    if (Workers > 1) Host->Finish(ref *World, Contexts, Workers);
+                    else Host->Tick(ref *World, World->FixedDelta);
+                }
+                var states = chunk.GetComponentDataPtrRW(ref States);
+                for (int i = 0; i < chunk.Count; i++) states[i] = Host->StateOf(bodies[i].Id);
+            }
+        }
+
         PyWorldBindings bindings;
         EntityQuery pendingQuery;
         EntityQuery liveQuery;
         EntityQuery removedQuery;
-        EntityTypeHandle entityType;
-        NativeList<ArchetypeChunk> liveChunks;
+        ComponentTypeHandle<PyBody> bodies;
+        ComponentTypeHandle<PyCharacterControl> controls;
+        ComponentTypeHandle<PyCharacterInput> inputs;
+        ComponentTypeHandle<PyCharacterState> states;
         PyCharacterHost* host;
+        CharacterContext* contexts;
+        int contextCount;
         Entity hostBinding;
 
         public void OnCreate(ref SystemState state)
         {
             bindings.Create(ref state);
-            pendingQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyCharacterDefinition>(), ComponentType.ReadOnly<LocalTransform>(), ComponentType.Exclude<PyBody>());
+            PyBodies.ControllerQueries<PyCharacterCleanup, PyCharacterDefinition>(ref state, out pendingQuery, out removedQuery,
+                ComponentType.ReadOnly<LocalTransform>(), ComponentType.ReadOnly<PyCharacterControl>(), ComponentType.ReadOnly<PyCharacterInput>(), ComponentType.ReadOnly<PyCharacterState>());
             liveQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyCharacterCleanup>(), ComponentType.ReadOnly<PyBody>(), ComponentType.ReadOnly<PyCharacterControl>(), ComponentType.ReadWrite<PyCharacterInput>(), ComponentType.ReadWrite<PyCharacterState>());
-            removedQuery = PyBodies.RemovedQuery<PyCharacterCleanup, PyCharacterDefinition>(ref state);
-            entityType = state.GetEntityTypeHandle();
+            bodies = state.GetComponentTypeHandle<PyBody>(true);
+            controls = state.GetComponentTypeHandle<PyCharacterControl>(true);
+            inputs = state.GetComponentTypeHandle<PyCharacterInput>(false);
+            states = state.GetComponentTypeHandle<PyCharacterState>(false);
             state.RequireForUpdate(bindings.Worlds);
         }
 
         public void OnUpdate(ref SystemState state)
         {
-            var world = bindings.Resolve(state.EntityManager).Value;
+            var py = bindings.Resolve(state.EntityManager);
+            var world = py.Value;
             if (world == null) return;
             if (host != null && !hostBinding.Equals(bindings.Session)) ReleaseHost();
             if (pendingQuery.IsEmptyIgnoreFilter && liveQuery.IsEmptyIgnoreFilter && removedQuery.IsEmptyIgnoreFilter) return;
             var entities = state.EntityManager;
-            entities.CompleteDependencyBeforeRW<LocalTransform>();
+            if (!removedQuery.IsEmptyIgnoreFilter || !pendingQuery.IsEmptyIgnoreFilter) entities.CompleteDependencyBeforeRW<PyWorld>();
             if (host == null)
             {
                 host = (PyCharacterHost*)UnsafeUtility.Malloc(sizeof(PyCharacterHost), 64, Allocator.Persistent);
@@ -183,7 +261,7 @@ namespace Py.Unity
                 {
                     var e = removed[i];
                     int id = entities.GetComponentData<PyCharacterCleanup>(e).Body;
-                    PySuspendedShape.Save(entities, e, *world, id);
+                    PySuspendedShape.Save(entities, e, *world, id, entities.HasComponent<PyCharacterDefinition>(e));
                     host->Remove(ref *world, id);
                     entities.RemoveComponent<PyBody>(e);
                 }
@@ -202,32 +280,33 @@ namespace Py.Unity
                 }
                 pending.Dispose();
             }
-            if (host->Count == 0) return;
-            PyBodies.CollectLiveChunks(liveQuery, ref liveChunks);
-            entityType.Update(ref state);
-            host->BeginInputs();
-            for (int chunkIndex = 0; chunkIndex < liveChunks.Length; chunkIndex++)
+            if (host->Count == 0 || liveQuery.IsEmptyIgnoreFilter) return;
+            bodies.Update(ref state);
+            controls.Update(ref state);
+            inputs.Update(ref state);
+            states.Update(ref state);
+            int workers = PyBodies.WorkersFor(py.Workers, host->Count, 64);
+            if (workers > 1 && workers > contextCount)
             {
-                var live = liveChunks[chunkIndex].GetNativeArray(entityType);
-                for (int i = 0; i < live.Length; i++)
-                {
-                    var e = live[i];
-                    host->SetInput(entities.GetComponentData<PyBody>(e).Id, entities.GetComponentData<PyCharacterInput>(e), entities.GetComponentData<PyCharacterControl>(e));
-                }
+                if (contexts != null) state.CompleteDependency();
+                contexts = (CharacterContext*)PyMemory.Realloc(contexts, contextCount * sizeof(CharacterContext), workers * sizeof(CharacterContext), 64);
+                for (; contextCount < workers; contextCount++) contexts[contextCount] = CharacterContext.Create(0, contextCount);
             }
-            new PyCharacterTickJob { World = world, Host = host, DeltaTime = world->FixedDelta }.Run();
-            for (int chunkIndex = 0; chunkIndex < liveChunks.Length; chunkIndex++)
+            var job = new Control
             {
-                var live = liveChunks[chunkIndex].GetNativeArray(entityType);
-                for (int i = 0; i < live.Length; i++)
-                {
-                    var e = live[i];
-                    entities.SetComponentData(e, host->StateOf(entities.GetComponentData<PyBody>(e).Id));
-                    var input = entities.GetComponentData<PyCharacterInput>(e);
-                    input.Jump = false;
-                    entities.SetComponentData(e, input);
-                }
+                World = world, Host = host, Bodies = bodies, Controls = controls, Inputs = inputs, States = states,
+                Workers = workers, Contexts = contexts
+            };
+            var dep = state.Dependency;
+            if (workers > 1 || liveQuery.CalculateChunkCountWithoutFiltering() > 1)
+            {
+                job.Pass = PyControllerPass.Gather;
+                dep = job.Schedule(liveQuery, dep);
+                if (workers > 1)
+                    dep = new Advance { World = world, Host = host, Contexts = contexts, Workers = workers }.Schedule(workers, 1, dep);
+                job.Pass = PyControllerPass.Simulate;
             }
+            state.Dependency = job.Schedule(liveQuery, dep);
         }
 
         public void OnStartRunning(ref SystemState state)
@@ -236,18 +315,26 @@ namespace Py.Unity
 
         public void OnStopRunning(ref SystemState state)
         {
-            if (host != null && !state.EntityManager.Exists(hostBinding)) ReleaseHost();
+            if (host != null && !state.EntityManager.Exists(hostBinding))
+            {
+                state.CompleteDependency();
+                ReleaseHost();
+            }
         }
 
         public void OnDestroy(ref SystemState state)
         {
+            state.CompleteDependency();
             ReleaseHost();
-            if (liveChunks.IsCreated) liveChunks.Dispose();
         }
 
         void ReleaseHost()
         {
             if (host == null) return;
+            for (int i = 0; i < contextCount; i++) contexts[i].Dispose();
+            PyMemory.Free(contexts);
+            contexts = null;
+            contextCount = 0;
             host->Dispose();
             UnsafeUtility.Free(host, Allocator.Persistent);
             host = null;

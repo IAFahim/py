@@ -51,6 +51,6 @@ The platform cases compare all 100 corrected ticks for 1, 4, 8 and 2 riders with
 ## Choose a host and a budget
 
 - On .NET, reference Py and only the optional controllers you use. No Unity installation is required. Own each unmanaged buffer once. Dispose it after the last reader finishes.
-- In Unity, the fixed-step world system schedules the simulation through job dependencies. The supplied character and vehicle systems currently run their Burst jobs synchronously. A custom host can schedule them with explicit dependencies. Keep the backing buffers alive and avoid simultaneous writers.
+- In Unity, write input components before the [fixed-step controller jobs](UNITY.md#controller-jobs). Characters, vehicles and the world step share a dependency chain. Large groups split across workers. Complete the `PyWorld` dependency before reading its pointer on the main thread.
 - For a server, [choose a replication mode](MULTIPLAYER.md#26-clock-and-input-notes) and size prediction history separately from packet buffers. Use [measured costs](PERF.md) for the closest scenario and repeat with your own contact density and input trace.
 - Check [known limits](MULTIPLAYER.md#6-known-limits) before promising a mechanic. Examples include cloth self-collision, non-convex sweeps, very long joint chains and shape-specific fracture. The [method audit](AUDIT.md) counts benchmark references, which alone cannot establish behavior or platform support.

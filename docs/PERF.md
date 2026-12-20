@@ -1,5 +1,29 @@
 # Py performance
 
+## ECS character and vehicle ticks, 21 December 2026
+
+Unity 7000.0.0a23 on Linux x64, Ryzen 5 8500G, four Unity job workers, Burst forced to compile synchronously, no graphics. The baseline is the controller and step systems in `3c7377e`. The candidate schedules input and output as chunk jobs, splits larger groups across workers, and applies the deferred writes in simulation order. Both use automatic Py worker selection in this table.
+
+Times are microseconds. **Submit** ends when the three systems return to the caller. **Tick** includes waiting for all their jobs. Each cell shows the baseline and candidate medians. The change column uses the median of the ratios in matched trials, so it can differ from a ratio of the two medians.
+
+| Characters | Cars | Submit | Tick | Tick change | p95 tick |
+|---:|---:|---:|---:|---:|---:|
+| 0 | 0 | 3.96 → 3.90 | 9.61 → 9.25 | −3.4% | 10.76 → 11.21 |
+| 1 | 1 | 19.45 → 13.37 | 28.02 → 23.06 | −16.5% | 31.26 → 30.14 |
+| 8 | 8 | 53.81 → 14.03 | 65.16 → 40.14 | −36.0% | 70.38 → 48.31 |
+| 128 | 0 | 262.45 → 11.54 | 279.43 → 73.67 | −73.8% | 306.57 → 92.27 |
+| 0 | 32 | 105.80 → 11.77 | 116.80 → 63.98 | −45.4% | 129.03 → 80.51 |
+| 192 | 48 | 212.91 → 12.61 | 240.77 → 148.45 | −40.4% | 288.21 → 180.12 |
+| 512 | 128 | 548.25 → 11.65 | 597.62 → 269.05 | −55.4% | 666.10 → 303.59 |
+
+### How to check the controller timings
+
+Run [MixedControllerChunksKeepInputsAndWheelState](../unity/com.iafahim.py/Tests/Runtime/PySetupSystemsTests.cs) in Play Mode with `-job-worker-count 4 -burst-force-sync-compilation`. It prints a `PY_CONTROL` line for each workload. To compare revisions use the same fixture in each, set the last case argument to 0 for automatic workers and use a floor half-width of 1600 metres for 512 runners. Alternate input directions and split each group between two archetypes. Warm 60 ticks and measure the next 120. Keep the measured window clear of structural edits.
+
+For this comparison a temporary local package included the original systems, a scheduled single-range variant and the candidate. Each trial started in a fresh world. After discarding one warm trial per variant, rotate the order for nine trials in the same process. CPU affinity excluded logical CPUs 2 and 8. The 192/48 row pools two sets of nine pairs. Their individual paired tick changes were −59.9% and −38.0%. The other rows use nine pairs each. All final world digests matched and the calling thread allocated 0 managed bytes in the measured windows. A separate instrumented run found zero managed executions in 4,800 chunk and range calls. Disabling Burst put all 4,800 through the managed path.
+
+A second 192/48 test moved runners 100 metres farther away to keep them off the road for 420 ticks. Over the last 360 ticks the paired reduction was 40.9%. With the original lane spacing a runner hits a car around tick 390, so the test for wheels turning forward no longer describes the scene. A separate replay checks the collision. Editor timings vary with other work on the machine. They exclude rendering and networking. The empty case had a slightly higher p95, and one early run under heavy load also regressed at the tail for one character and one car.
+
 ## Multiplayer and world budgets, 21 December 2026
 
 Start with the cost of the whole simulation. A faster queue, smaller history or cheaper setup does not scale every frame by the same factor. These are x64 .NET 10 Release numbers on Ryzen 5 8500G Linux PCs, with tiered compilation off. All measurements are specific to their workloads.

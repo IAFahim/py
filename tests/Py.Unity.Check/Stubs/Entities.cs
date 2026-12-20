@@ -142,6 +142,7 @@ namespace Unity.Entities
         public Entity GetSingletonEntity() => default;
         public readonly bool IsEmptyIgnoreFilter => true;
         public int CalculateEntityCount() => 0;
+        public int CalculateChunkCountWithoutFiltering() => 0;
         public NativeArray<Entity> ToEntityArray(Allocator allocator) => new NativeArray<Entity>(0, allocator);
         public void CompleteDependency()
         {
@@ -172,7 +173,9 @@ namespace Unity.Entities
         public EntityQuery GetEntityQuery(params ComponentType[] componentTypes) => default;
         public EntityQuery GetEntityQuery(params EntityQueryDesc[] queries) => default;
         public ComponentTypeHandle<T> GetComponentTypeHandle<T>(bool isReadOnly = false) where T : unmanaged, IComponentData => default;
+        public BufferTypeHandle<T> GetBufferTypeHandle<T>(bool isReadOnly = false) where T : unmanaged, IBufferElementData => default;
         public EntityTypeHandle GetEntityTypeHandle() => default;
+        public void CompleteDependency() => Dependency.Complete();
         public void RequireForUpdate(EntityQuery query)
         {
         }
@@ -183,6 +186,18 @@ namespace Unity.Entities
         public void Update(ref SystemState state)
         {
         }
+    }
+
+    public struct BufferTypeHandle<T> where T : unmanaged, IBufferElementData
+    {
+        public void Update(ref SystemState state)
+        {
+        }
+    }
+
+    public struct BufferAccessor<T> where T : unmanaged, IBufferElementData
+    {
+        public readonly DynamicBuffer<T> this[int index] => default;
     }
 
     public struct EntityTypeHandle
@@ -196,6 +211,7 @@ namespace Unity.Entities
     {
         public readonly int Count => 0;
         public readonly NativeArray<Entity> GetNativeArray(EntityTypeHandle typeHandle) => default;
+        public readonly BufferAccessor<T> GetBufferAccessor<T>(ref BufferTypeHandle<T> typeHandle) where T : unmanaged, IBufferElementData => default;
         public readonly T* GetComponentDataPtrRO<T>(ref ComponentTypeHandle<T> typeHandle) where T : unmanaged, IComponentData => null;
         public readonly T* GetComponentDataPtrRW<T>(ref ComponentTypeHandle<T> typeHandle) where T : unmanaged, IComponentData => null;
     }
@@ -207,6 +223,7 @@ namespace Unity.Entities
 
     public static class JobChunkExtensions
     {
+        public static JobHandle Schedule<T>(this T jobData, EntityQuery query, JobHandle dependsOn) where T : struct, IJobChunk => dependsOn;
         public static JobHandle ScheduleParallel<T>(this T jobData, EntityQuery query, JobHandle dependsOn) where T : struct, IJobChunk => dependsOn;
         public static void Run<T>(this T jobData, EntityQuery query) where T : struct, IJobChunk
         {

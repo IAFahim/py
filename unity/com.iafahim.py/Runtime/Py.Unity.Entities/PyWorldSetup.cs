@@ -1,6 +1,5 @@
 #if PY_ENTITIES
 using Unity.Entities;
-using Unity.Transforms;
 
 namespace Py.Unity
 {
@@ -46,7 +45,7 @@ namespace Py.Unity
 
         internal void Create(ref SystemState state)
         {
-            Worlds = state.GetEntityQuery(ComponentType.ReadOnly<PyWorld>());
+            Worlds = state.GetEntityQuery(ComponentType.ReadWrite<PyWorld>());
             sessionQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyWorldBinding>());
             boundBodies = state.GetEntityQuery(new EntityQueryDesc
             {
@@ -139,7 +138,7 @@ namespace Py.Unity
                 return;
             }
             if (!PyWorldSetup.Differs(*owned.Value, settings, fixedDelta)) return;
-            entities.CompleteDependencyBeforeRW<LocalTransform>();
+            entities.CompleteDependencyBeforeRW<PyWorld>();
             PyWorldSetup.Apply(ref *owned.Value, settings, fixedDelta);
         }
 
