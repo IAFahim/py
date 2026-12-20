@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <DefineConstants>$(DefineConstants);PY_BROWSER</DefineConstants>
+    <WasmBuildNative>false</WasmBuildNative>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <CompressionEnabled>false</CompressionEnabled>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Py/Py.csproj" />
+    <ProjectReference Include="../../src/Py.Character/Py.Character.csproj" />
+    <ProjectReference Include="../../src/Py.Vehicles/Py.Vehicles.csproj" />
+    <Compile Include="../Py.Showcase/Arcade*.cs" />
+    <Compile Include="../Py.Showcase/Motion*.cs" />
+    <Compile Include="../Py.Showcase/Recording.cs" />
+  </ItemGroup>
+</Project>
