@@ -219,6 +219,22 @@ public unsafe class PhaseTests
     }
 
     [Fact]
+    public void SlopeQueryReportsAngleWhenMovementIgnoresTheLimit()
+    {
+        using var r = new Rig();
+        r.Box(default, Rig.Euler(45f, 0f, 0f), new V3(5f, 10f, 10f), Motion3.Static);
+        int c = r.Character(new V3(0f, 10f, -0.05f), Q.Identity);
+        r.MoveToClosestInDirection(c, -V3.Up);
+        var p = Prevent(false, 45f);
+        GroundThenPrevent(r, c, V3.Forward * 10f, p);
+        Assert.True(r.S(c).IsGrounded);
+        var s = r.Step(c);
+        CharacterUpdate.DetectFutureSlopeChange(ref r.Rules, ref r.Env, ref s, p, 0.05f, 0.05f, 0.25f, out _, out bool found, out float angle);
+        Assert.True(found);
+        Assert.True(angle < -45f * M.DegToRad);
+    }
+
+    [Fact]
     public void GroundPushingPushesDynamicGround()
     {
         using var r = new Rig();
