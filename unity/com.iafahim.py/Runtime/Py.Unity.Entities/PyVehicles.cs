@@ -1,6 +1,8 @@
 #if PY_ENTITIES
 using System;
 using Py.Vehicles;
+using Unity.Burst;
+using Unity.Jobs;
 using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
 using Unity.Entities;
@@ -50,6 +52,16 @@ namespace Py.Unity
     public struct PyVehicleCleanup : ICleanupComponentData
     {
         public int Body;
+    }
+
+    [BurstCompile(FloatPrecision.High, FloatMode.Strict)]
+    public unsafe struct PyVehicleTickJob : IJob
+    {
+        [NativeDisableUnsafePtrRestriction] public World* World;
+        [NativeDisableUnsafePtrRestriction] public PyVehicleHost* Host;
+        public float DeltaTime;
+
+        public void Execute() => Host->Step(ref *World, DeltaTime);
     }
 
     public unsafe struct PyVehicleHost : IDisposable
@@ -247,7 +259,7 @@ namespace Py.Unity
                         (PyWheel*)wheels.GetUnsafePtr(), wheels.Length, (float*)table.GetUnsafeReadOnlyPtr(), table.Length);
                 }
             }
-            host->Step(ref *world, world->FixedDelta);
+            new PyVehicleTickJob { World = world, Host = host, DeltaTime = world->FixedDelta }.Run();
             int vehicleIndex = 0;
             for (int chunkIndex = 0; chunkIndex < liveChunks.Length; chunkIndex++)
             {

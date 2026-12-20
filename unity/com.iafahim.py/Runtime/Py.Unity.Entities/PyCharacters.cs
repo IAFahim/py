@@ -1,6 +1,8 @@
 #if PY_ENTITIES
 using System;
 using Py.Character;
+using Unity.Burst;
+using Unity.Jobs;
 using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
 using Unity.Entities;
@@ -40,6 +42,16 @@ namespace Py.Unity
     public struct PyCharacterCleanup : ICleanupComponentData
     {
         public int Body;
+    }
+
+    [BurstCompile(FloatPrecision.High, FloatMode.Strict)]
+    public unsafe struct PyCharacterTickJob : IJob
+    {
+        [NativeDisableUnsafePtrRestriction] public World* World;
+        [NativeDisableUnsafePtrRestriction] public PyCharacterHost* Host;
+        public float DeltaTime;
+
+        public void Execute() => Host->Tick(ref *World, DeltaTime);
     }
 
     public unsafe struct PyCharacterHost : IDisposable
@@ -203,7 +215,7 @@ namespace Py.Unity
                     host->SetInput(entities.GetComponentData<PyBody>(e).Id, entities.GetComponentData<PyCharacterInput>(e), entities.GetComponentData<PyCharacterControl>(e));
                 }
             }
-            host->Tick(ref *world, world->FixedDelta);
+            new PyCharacterTickJob { World = world, Host = host, DeltaTime = world->FixedDelta }.Run();
             for (int chunkIndex = 0; chunkIndex < liveChunks.Length; chunkIndex++)
             {
                 var live = liveChunks[chunkIndex].GetNativeArray(entityType);

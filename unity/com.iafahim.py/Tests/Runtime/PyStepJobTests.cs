@@ -13,6 +13,72 @@ namespace Py.Unity
         const int Ticks = 90;
 
         [BurstCompile(FloatPrecision.High, FloatMode.Strict, CompileSynchronously = true)]
+        struct ControlProbe : IJob
+        {
+            public PyCharacterTickJob Characters;
+            public PyVehicleTickJob Vehicles;
+            public NativeReference<int> Managed;
+
+            [BurstDiscard]
+            static void Mark(ref int managed) => managed++;
+
+            public void Execute()
+            {
+                int managed = 0;
+                Mark(ref managed);
+                Managed.Value = managed;
+                Characters.Execute();
+                Vehicles.Execute();
+            }
+        }
+
+        [Test]
+        public void CharacterAndVehicleControllersRunUnderBurst()
+        {
+            var world = World.Create(16);
+            var characters = PyCharacterHost.Create();
+            var cars = PyVehicleHost.Create();
+            var player = UnityEngine.ScriptableObject.CreateInstance<PyCharacterAsset>();
+            var car = UnityEngine.ScriptableObject.CreateInstance<PyVehicleAsset>();
+            var managed = new NativeReference<int>(Allocator.TempJob);
+            try
+            {
+                int ground = world.Shapes.AddBox(new V3(0f, -0.5f, 0f), new V3(30f, 0.5f, 30f), Q.Identity);
+                world.AddStatic(ground, Pose.Identity, Filter.Default);
+                int body = characters.Add(ref world, player.ToDefinition(), new Pose(Q.Identity, new V3(0f, 0.01f, 0f)));
+                characters.BeginInputs();
+                var move = new PyCharacterInput { Move = new global::Unity.Mathematics.float3(1f, 0f, 0f) };
+                characters.SetInput(body, move, player.ToControl());
+                var spec = car.ToDefinition();
+                int chassis = PyVehicleHost.AddChassis(ref world, spec, new Pose(Q.Identity, new V3(5f, 0.65f, 0f)));
+                PyWheel* wheels = stackalloc PyWheel[car.Wheels.Length];
+                for (int i = 0; i < car.Wheels.Length; i++) wheels[i] = new PyWheel { Spec = car.ToWheel(i) };
+                float* table = stackalloc float[car.TableLength];
+                for (int i = 0; i < car.TableLength; i++) table[i] = car.TableValue(i);
+                cars.Gather(chassis, spec.Spec, default, new PyVehicleInput { Throttle = 1f }, wheels, car.Wheels.Length, table, car.TableLength);
+                world.UpdateBroadphase();
+                var runner = new PyCharacterTickJob { World = &world, Host = &characters, DeltaTime = world.FixedDelta };
+                var driver = new PyVehicleTickJob { World = &world, Host = &cars, DeltaTime = world.FixedDelta };
+                new ControlProbe { Characters = runner, Vehicles = driver, Managed = managed }.Schedule().Complete();
+                Assert.AreEqual(0, managed.Value);
+                world.Step();
+                driver.Schedule(runner.Schedule()).Complete();
+                Assert.Greater(characters.StateOf(body).Velocity.x, 0f);
+                Assert.Greater(cars.Telemetry.Length, 0);
+                Assert.Greater(M.LengthSq(world.MotionRef(chassis).Linear), 0f);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(player);
+                UnityEngine.Object.DestroyImmediate(car);
+                managed.Dispose();
+                cars.Dispose();
+                characters.Dispose();
+                world.Dispose();
+            }
+        }
+
+        [BurstCompile(FloatPrecision.High, FloatMode.Strict, CompileSynchronously = true)]
         struct SampleSurface : IJobParallelFor
         {
             [NativeDisableUnsafePtrRestriction] public World* World;
