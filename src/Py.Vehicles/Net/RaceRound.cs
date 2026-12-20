@@ -43,7 +43,8 @@ namespace Py.Vehicles
             if (s.Generation <= 0 || s.Rank < 1 || s.Rank > Count || p.Lap < 0 || p.Lap > Laps + 1 || (uint)p.Next >= (uint)GateCount) return false;
             if (p.Lap == 0) return p.Next == 0 && p.LastTick == 0;
             if (p.LastTick < StartTick || p.LastTick > Tick) return false;
-            return !Race.Finished(p, Laps) || (p.Next == (GateCount == 1 ? 0 : 1) && Deadline - p.LastTick <= GraceTicks);
+            if (Race.Finished(p, Laps) && (p.Next != (GateCount == 1 ? 0 : 1) || Deadline - p.LastTick > GraceTicks)) return false;
+            return Race.Score(p, GateCount) <= p.LastTick - StartTick + 1;
         }
 
         public bool Begin(uint id, long startTick, long deadline, int graceTicks, int laps, int gateCount,

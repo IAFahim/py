@@ -160,6 +160,63 @@ public unsafe class RaceRoundTests
     }
 
     [Fact]
+    public void ANewBoardCannotReverseAPartialOrCompletedLead()
+    {
+        var roster = Roster(2);
+        var rows = new RaceStanding[2];
+        var remote = new RaceStanding[2];
+        var moves = new[] { Cross(roster[0]), default };
+        var race = new RaceRound();
+        Assert.True(race.Begin(4, 1, 100, 10, 1, 1, roster, rows));
+        byte* packet = stackalloc byte[1200];
+        int n = race.PacketBytes;
+        for (int tick = 1; tick <= 3; tick++)
+        {
+            if (tick == 2) moves[1] = Cross(roster[1]);
+            Assert.True(race.Step(tick, gates.AsSpan(0, 1), moves, rows));
+            Assert.Equal(n, race.Write(rows, packet, n));
+            packet[n - 18] = 2;
+            packet[n - 1] = 1;
+            var client = new RaceRound();
+            Assert.False(client.Receive(4, packet, n, remote));
+            Assert.Equal(default, client);
+            Assert.Equal(new RaceStanding[2], remote);
+            (rows[0].Rank, rows[1].Rank) = (2, 1);
+            Assert.Equal(-1, race.Write(rows, packet, n));
+            (rows[0].Rank, rows[1].Rank) = (1, 2);
+        }
+    }
+
+    [Fact]
+    public void AnEntrantCannotPassTwoGatesInOneTickEvenAfterLostBoards()
+    {
+        var roster = Roster(1);
+        var rows = new RaceStanding[1];
+        var remote = new RaceStanding[1];
+        var moves = new RaceMovement[1];
+        var race = new RaceRound();
+        var client = new RaceRound();
+        Assert.True(race.Begin(4, 1, 100, 10, 3, 1, roster, rows));
+        byte* packet = stackalloc byte[1200];
+        int n = race.PacketBytes;
+        Assert.True(race.Step(9, gates.AsSpan(0, 1), moves, rows));
+        Assert.True(client.Receive(4, packet, race.Write(rows, packet, n), remote));
+        moves[0] = Cross(roster[0]);
+        Assert.True(race.Step(10, gates.AsSpan(0, 1), moves, rows));
+        Assert.Equal(n, race.Write(rows, packet, n));
+        packet[n - 9] = 2;
+        Assert.False(client.Receive(4, packet, n, remote));
+        Assert.Equal(9, client.Tick);
+        Assert.Equal(0, remote[0].Progress.Lap);
+        var late = new RaceRound();
+        packet[n - 5] = 0;
+        Assert.False(late.Receive(4, packet, n, remote));
+        Assert.True(race.Step(11, gates.AsSpan(0, 1), moves, rows));
+        Assert.True(client.Receive(4, packet, race.Write(rows, packet, n), remote));
+        Assert.Equal(2, remote[0].Progress.Lap);
+    }
+
+    [Fact]
     public void InvalidSetupCannotReplaceAnExistingRound()
     {
         var roster = Roster(2);

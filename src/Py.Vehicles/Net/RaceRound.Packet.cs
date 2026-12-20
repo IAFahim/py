@@ -37,9 +37,35 @@ namespace Py.Vehicles
             return (long)Get(ref src) << 32 | lo;
         }
 
+        readonly bool ValidStandings(ReadOnlySpan<RaceStanding> standings)
+        {
+            Span<byte> order = stackalloc byte[Count];
+            ulong ranks = 0;
+            for (int i = 0; i < Count; i++)
+            {
+                ref readonly RaceStanding entry = ref standings[i];
+                if (!ValidRow(entry)) return false;
+                int index = entry.Rank - 1;
+                ulong bit = 1UL << index;
+                if ((ranks & bit) != 0) return false;
+                ranks |= bit;
+                order[index] = (byte)i;
+            }
+            for (int i = 1; i < Count; i++)
+            {
+                ref readonly RaceProgress earlier = ref standings[order[i - 1]].Progress;
+                ref readonly RaceProgress later = ref standings[order[i]].Progress;
+                if (Race.Score(earlier, GateCount) < Race.Score(later, GateCount)) return false;
+                if (Race.Finished(later, Laps) && (earlier.LastTick > later.LastTick ||
+                    (earlier.LastTick == later.LastTick && order[i - 1] > order[i]))) return false;
+            }
+            return Closed || !Race.Finished(standings[order[Count - 1]].Progress, Laps);
+        }
+
         public readonly int Write(ReadOnlySpan<RaceStanding> standings, byte* dst, int capacity)
         {
             if (Tick < 0 || Count == 0 || standings.Length != Count || dst == null || capacity < PacketBytes) return -1;
+            if (!ValidStandings(standings)) return -1;
             *dst++ = Tag;
             *dst++ = (byte)Count;
             Put(ref dst, Id);
@@ -51,7 +77,6 @@ namespace Py.Vehicles
             for (int i = 0; i < Count; i++)
             {
                 ref readonly RaceStanding s = ref standings[i];
-                if (!ValidRow(s)) return -1;
                 Put(ref dst, s.User);
                 Put(ref dst, (uint)s.Generation);
                 Put(ref dst, (uint)s.Progress.Lap | (uint)s.Progress.Next << 16);
@@ -80,7 +105,6 @@ namespace Py.Vehicles
                 next.Deadline > Deadline || next.GateCount != GateCount || next.Laps != Laps || next.GraceTicks != GraceTicks)) return false;
 
             Span<RaceStanding> rows = stackalloc RaceStanding[next.Count];
-            ulong ranks = 0;
             for (int i = 0; i < next.Count; i++)
             {
                 uint user = Get(ref src);
@@ -92,19 +116,21 @@ namespace Py.Vehicles
                 if (elapsed > next.Deadline - next.StartTick || (lap == 0 && elapsed != 0)) return false;
                 var p = new RaceProgress { Lap = lap, Next = gate, LastTick = lap == 0 ? 0 : next.StartTick + elapsed };
                 var s = new RaceStanding { User = user, Generation = generation, Rank = *src++, Progress = p };
-                if (!next.ValidRow(s)) return false;
-                ulong bit = 1UL << (s.Rank - 1);
-                if ((ranks & bit) != 0) return false;
-                ranks |= bit;
-                if (Count != 0)
+                rows[i] = s;
+            }
+            if (!next.ValidStandings(rows)) return false;
+            if (Count != 0)
+            {
+                for (int i = 0; i < Count; i++)
                 {
                     ref readonly RaceStanding old = ref standings[i];
-                    if (!old.Matches(user, generation)) return false;
+                    ref readonly RaceStanding s = ref rows[i];
+                    if (!old.Matches(s.User, s.Generation)) return false;
+                    ref readonly RaceProgress p = ref s.Progress;
                     int gained = Race.Score(p, GateCount) - Race.Score(old.Progress, GateCount);
-                    if (gained < 0 || (gained == 0 ? p.LastTick != old.Progress.LastTick : p.LastTick <= Tick)) return false;
+                    if (gained < 0 || (gained == 0 ? p.LastTick != old.Progress.LastTick : p.LastTick - Tick < gained)) return false;
                     if (Race.Finished(old.Progress, Laps) && s.Rank != old.Rank) return false;
                 }
-                rows[i] = s;
             }
             rows.CopyTo(standings);
             this = next;

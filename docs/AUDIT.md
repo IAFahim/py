@@ -16,8 +16,8 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | Py | 76 | 601 | 342 | 68 | 601 | 0 | 447 | 0 | 153 | 1 | 184 |
 | Py.Character | 34 | 243 | 109 | 37 | 243 | 0 | 107 | 0 | 136 | 0 | 49 |
-| Py.Vehicles | 22 | 112 | 68 | 18 | 112 | 0 | 83 | 0 | 20 | 9 | 18 |
-| all | 132 | 956 | 519 | 123 | 956 | 0 | 637 | 0 | 309 | 10 | 251 |
+| Py.Vehicles | 23 | 117 | 69 | 20 | 117 | 0 | 94 | 0 | 20 | 3 | 18 |
+| all | 133 | 961 | 520 | 125 | 961 | 0 | 648 | 0 | 309 | 4 | 251 |
 
 ## Py
 
@@ -1486,14 +1486,24 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `Race.Crossed(in Gate, V3, V3)` | kernel | Py.Vehicles.Bench: RaceAdvanceOp.Run | unknown | no |
-| `Race.Advance(ReadOnlySpan<Gate>, ref RaceProgress, V3, V3, long)` | kernel | Py.Vehicles.Bench: RaceAdvanceOp.Run | unknown | no |
-| `Race.Score(in RaceProgress, int)` | kernel | Py.Vehicles.Bench: RaceQueriesOp.Run | unknown | no |
-| `Race.Finished(in RaceProgress, int)` | kernel | Py.Vehicles.Bench: RaceQueriesOp.Run | unknown | no |
-| `Race.Remaining(ReadOnlySpan<Gate>, in RaceProgress, V3)` | kernel | Py.Vehicles.Bench: RaceQueriesOp.Run | unknown | no |
+| `Race.Crossed(in Gate, V3, V3)` | kernel | Py.Vehicles.Bench: RaceAdvanceOp.Run | yes: Py.Vehicles.Tests: RaceRoundTests.WarmStepAndStandingsUseCallerStorageWithoutAllocating via RaceRound.Step | no |
+| `Race.Advance(ReadOnlySpan<Gate>, ref RaceProgress, V3, V3, long)` | kernel | Py.Vehicles.Bench: RaceAdvanceOp.Run | yes: Py.Vehicles.Tests: RaceRoundTests.WarmStepAndStandingsUseCallerStorageWithoutAllocating via RaceRound.Step | no |
+| `Race.Advance(ReadOnlySpan<Gate>, ref RaceProgress, V3, V3, long, int)` | kernel | Py.Vehicles.Bench: RaceLimitedOp.Run | yes: Py.Vehicles.Tests: RaceRoundTests.WarmStepAndStandingsUseCallerStorageWithoutAllocating via RaceRound.Step | no |
+| `Race.Score(in RaceProgress, int)` | kernel | Py.Vehicles.Bench: RaceQueriesOp.Run | yes: Py.Vehicles.Tests: RaceRoundTests.WarmStepAndStandingsUseCallerStorageWithoutAllocating via RaceRound.Step | no |
+| `Race.Finished(in RaceProgress, int)` | kernel | Py.Vehicles.Bench: RaceQueriesOp.Run | yes: Py.Vehicles.Tests: RaceRoundTests.WarmStepAndStandingsUseCallerStorageWithoutAllocating via RaceRound.Step | no |
+| `Race.Remaining(ReadOnlySpan<Gate>, in RaceProgress, V3)` | kernel | Py.Vehicles.Bench: RaceQueriesOp.Run | yes: Py.Vehicles.Tests: RaceRoundTests.WarmStepAndStandingsUseCallerStorageWithoutAllocating via RaceRound.Step | no |
 | `Race.Respawn(ReadOnlySpan<Gate>, in RaceProgress)` | kernel | Py.Vehicles.Bench: RaceQueriesOp.Run | unknown | no |
 | `Race.OutOfBounds(in Aabb, V3)` | kernel | Py.Vehicles.Bench: RaceQueriesOp.Run | unknown | no |
-| `Race.Rank(ReadOnlySpan<Gate>, ReadOnlySpan<RaceProgress>, ReadOnlySpan<V3>, int, Span<int>)` | kernel | Py.Vehicles.Bench: RaceRankOp.Run | unknown | no |
+| `Race.Rank(ReadOnlySpan<Gate>, ReadOnlySpan<RaceProgress>, ReadOnlySpan<V3>, int, Span<int>)` | kernel | Py.Vehicles.Bench: RaceRankOp.Run | yes: Py.Vehicles.Tests: RaceRoundTests.WarmStepAndStandingsUseCallerStorageWithoutAllocating via RaceRound.Step | no |
+
+### RaceRound (`src/Py.Vehicles/Net/RaceRound.Packet.cs`, `src/Py.Vehicles/Net/RaceRound.cs`)
+
+| Method | Kind | Benchmark | Alloc-free | SIMD |
+|---|---|---|---|---|
+| `RaceRound.Write(ReadOnlySpan<RaceStanding>, byte*, int)` | instance | Py.Vehicles.Bench: RaceRoundOp.Run | yes: Py.Vehicles.Tests: RaceRoundTests.WarmStepAndStandingsUseCallerStorageWithoutAllocating | no |
+| `RaceRound.Receive(uint, byte*, int, Span<RaceStanding>)` | wrapper -> Race.Score | Py.Vehicles.Bench: RaceRoundOp.Run | yes: Py.Vehicles.Tests: RaceRoundTests.WarmStepAndStandingsUseCallerStorageWithoutAllocating | no |
+| `RaceRound.Begin(uint, long, long, int, int, int, ReadOnlySpan<NetEntity>, Span<RaceStanding>)` | instance | Py.Vehicles.Bench: RaceRoundOp.Run | yes: Py.Vehicles.Tests: RaceRoundTests.WarmStepAndStandingsUseCallerStorageWithoutAllocating | no |
+| `RaceRound.Step(long, ReadOnlySpan<Gate>, ReadOnlySpan<RaceMovement>, Span<RaceStanding>)` | wrapper -> M.LengthSq | Py.Vehicles.Bench: RaceRoundOp.Run | yes: Py.Vehicles.Tests: RaceRoundTests.WarmStepAndStandingsUseCallerStorageWithoutAllocating | no |
 
 ### SolidCastCollector (`src/Py.Vehicles/VehicleWorld.cs`)
 
