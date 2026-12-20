@@ -177,6 +177,7 @@ namespace Py.Unity
         EntityQuery pendingQuery;
         EntityQuery liveQuery;
         EntityQuery removedQuery;
+        EntityTypeHandle entityType;
         NativeList<ArchetypeChunk> liveChunks;
         PyVehicleHost* host;
 
@@ -186,6 +187,7 @@ namespace Py.Unity
             pendingQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyVehicleDefinition>(), ComponentType.ReadOnly<LocalTransform>(), ComponentType.Exclude<PyBody>());
             liveQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyVehicleCleanup>(), ComponentType.ReadOnly<PyBody>(), ComponentType.ReadOnly<PyVehicleDefinition>(), ComponentType.ReadOnly<PyVehicleInput>(), ComponentType.ReadOnly<PyVehicleTable>(), ComponentType.ReadWrite<PyVehicleState>(), ComponentType.ReadWrite<PyWheel>());
             removedQuery = PyBodies.RemovedQuery<PyVehicleCleanup, PyVehicleDefinition>(ref state);
+            entityType = state.GetEntityTypeHandle();
             state.RequireForUpdate(worldQuery);
         }
 
@@ -227,7 +229,7 @@ namespace Py.Unity
                 *host = PyVehicleHost.Create();
             }
             PyBodies.CollectLiveChunks(liveQuery, ref liveChunks);
-            var entityType = state.GetEntityTypeHandle();
+            entityType.Update(ref state);
             host->Clear();
             for (int chunkIndex = 0; chunkIndex < liveChunks.Length; chunkIndex++)
             {

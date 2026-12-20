@@ -183,6 +183,9 @@ namespace Unity.Entities
 
     public struct EntityTypeHandle
     {
+        public void Update(ref SystemState state)
+        {
+        }
     }
 
     public unsafe struct ArchetypeChunk
