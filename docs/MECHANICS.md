@@ -7,7 +7,9 @@ Start with a player action and the state that must survive a rewind. The links b
 1. In the Studio project choose **Studio > Build Py Demo**. Press Play, click a body above its center, then press **R**. Compare the spin and the replay indicator. Stop Play mode before editing.
 2. Duplicate a **Py Body** beneath **Py Demo**. Change its scale and mass. A mass of zero fixes it in place. Play again and compare how the same push moves each object. Rebuild the demo only when you want to regenerate its setup.
 3. For an Entities scene, install the [Unity package and Playground sample](UNITY.md#install). Choose **py Playground > Build Scene** and open the generated SubScene. Find the world, character, vehicle and body definitions. Duplicate a shared asset before changing just one instance.
-4. On the character asset, change the maximum step height and approach the same obstacle with WASD. Compare grounded movement and a jump with Space. On the vehicle asset, adjust suspension and use the arrow keys on the ramp. On a body asset, compare friction on a slope and restitution on a drop. Reset the starting pose between runs.
+4. On the character asset, enable **Step Handling**, change **Max Step Height** and approach the same obstacle with WASD. Compare grounded movement and a jump with Space. On the vehicle asset, adjust suspension and use the arrow keys on the ramp. On a body asset, compare friction on a slope and restitution on a drop. Reset the starting pose between runs.
+
+If the Game view shows only sky after stopping and restarting, try the [tested Editor reload setting](UNITY.md#repeated-play-sessions).
 
 The Studio demo and the package sample have different authoring workflows. The [baker and system table](UNITY.md#authoring-bootstrap-and-the-playground-sample-py_entities) lists the four asset families. Mechanics beyond those assets require host code. The [offline lab](SHOWCASE.md) lets a designer inspect recorded trajectories without opening an Editor.
 

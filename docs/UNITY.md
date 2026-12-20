@@ -191,6 +191,16 @@ Rules:
 
 ## Playground and Burst verification, 21 Dec 2026
 
+### Repeated Play sessions
+
+In the Linux Vulkan Editor on 7000.0.0a23, **Reload Scene only** could leave the Game view showing only sky on subsequent plays. The simulation still had 18 live Py bodies and 22 renderable entities with valid bounds. Moving the camera and reimporting the scene did not restore visibility.
+
+Stop Play mode. In **Edit > Project Settings > Editor > Enter Play Mode Settings**, set **When entering Play Mode** to **Reload Code and Scene**. Open `Playground.unity` and press Play twice, with a stop between sessions. Allow the SubScene to stream before judging each frame. The camera should show the blue character, yellow car, ramp, balls and stacked crates. Focus Game, move with WASD, jump with Space, drive with the arrow keys and apply the handbrake with Right Shift.
+
+Full reload produced three consecutive visible sessions. Restoring **Reload Scene only** reproduced the blank view twice. Full reload restored rendering again. This is a tested Editor workaround on one configuration. The package leaves project reload preferences unchanged. A valid batch camera image alone does not verify repeated interactive Play sessions.
+
+### Runtime checks
+
 On Linux, Unity 7000.0.0a23 with Entities 7.0.0, Unity Physics 7.0.0 and Burst 2.0.0 ran 35 Play Mode tests. All 35 passed. With Burst disabled, all eight execution checks failed as expected and the other 27 passed. The Edit Mode run discovered zero package tests. Use Play Mode with `-assemblyNames Py.Unity.Tests` and check the XML count. A separate import compiled the core, character, vehicle and Unity adapters without Entities or Unity Physics. The Unity template emitted third-party warnings.
 
 The Playground camera showed the runner, car, ramp, balls and crates with 18 live `PyBody` entities. One immediate render returned only sky. Rendering on 45 successive Editor updates produced the complete image. The Editor's Search database also logged an indexing exception on startup during the captures. Check the rendered output and the Console independently.
