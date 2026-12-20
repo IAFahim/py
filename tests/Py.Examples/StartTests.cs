@@ -8,6 +8,32 @@ namespace Py.Examples;
 public class StartTests
 {
     [Fact]
+    public void ARaisedBarrierKeepsItsIdentityAndClearsTheLane()
+    {
+        var world = FirstScene.CreateWorld(1f / 60f);
+        try
+        {
+            var size = new V3(1f, 1f, 0.1f);
+            int closed = world.Shapes.AddBox(new V3(0f, 1f, 0f), size, Q.Identity);
+            int open = world.Shapes.AddBox(new V3(0f, 4f, 0f), size, Q.Identity);
+            int barrier = world.AddStatic(closed, Pose.Identity, Filter.Default);
+            world.Step();
+            Assert.True(BodyBlocks.SetBarrier(ref world, barrier, open, closed, 0, true));
+            world.UpdateBroadphase();
+            Assert.Equal(open, world.BodyRef(barrier).Shape);
+            Assert.Equal(3f, world.Bounds[barrier].min.y, 3);
+            Assert.True(BodyBlocks.SetBarrier(ref world, barrier, open, closed, 0, false));
+            world.Step();
+            Assert.Equal(closed, world.BodyRef(barrier).Shape);
+            Assert.Equal(0f, world.Bounds[barrier].min.y, 3);
+        }
+        finally
+        {
+            world.Dispose();
+        }
+    }
+
+    [Fact]
     public void TheFirstCrateFallsAndRestsOnTheGround()
     {
         float y = FirstScene.DropOneCrate(240);

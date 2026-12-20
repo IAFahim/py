@@ -45,6 +45,9 @@ public static class FirstScene
 
 public static class BodyBlocks
 {
+    public static bool SetBarrier(ref World world, int body, int open, int closed, ushort surface, bool raised) =>
+        world.TrySetCollider(body, raised ? open : closed, surface, Filter.Default);
+
     public static int AddBall(ref World world, V3 at, float radius, float mass)
     {
         int shape = world.Shapes.AddSphere(V3.Zero, radius);

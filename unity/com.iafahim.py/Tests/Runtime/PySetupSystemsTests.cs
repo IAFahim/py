@@ -11,6 +11,24 @@ namespace Py.Unity
 {
     public unsafe class PySetupSystemsTests
     {
+        [Test]
+        public void WorldGenerationDistinguishesReplacementsFromComponentCopies()
+        {
+            var first = PyWorld.Create(2);
+            var second = PyWorld.Create(2);
+            try
+            {
+                var copy = first;
+                Assert.AreEqual(first.Generation, copy.Generation);
+                Assert.AreNotEqual(first.Generation, second.Generation);
+            }
+            finally
+            {
+                second.Dispose();
+                first.Dispose();
+            }
+        }
+
         const float Dt = 1f / 60f;
 
         static void Tick(global::Unity.Entities.World ecs, SystemHandle[] systems, int count, ref double time)
@@ -666,6 +684,146 @@ namespace Py.Unity
                 py.Dispose();
                 Object.DestroyImmediate(playerAsset);
                 Object.DestroyImmediate(carAsset);
+            }
+        }
+
+        [Test]
+        public void LegacyBodySettingsKeepShapeIdsAndPhysicalDefaults()
+        {
+            var asset = ScriptableObject.CreateInstance<PyBodyAsset>();
+            try
+            {
+                JsonUtility.FromJsonOverwrite("{\"Mode\":1,\"Shape\":2,\"Mass\":3,\"Radius\":0.25,\"Height\":2,\"Friction\":0.8,\"Restitution\":0.3}", asset);
+                var body = asset.ToDefinition(Vector3.zero, Quaternion.identity, Vector3.one);
+                Assert.AreEqual(PyShapeKind.Capsule, body.Shape);
+                Assert.AreEqual(PyBodyMode.Dynamic, body.Mode);
+                Assert.AreEqual(new V3(0.25f, 0.75f, 0f), body.Size);
+                Assert.AreEqual(3f, body.Mass);
+                Assert.AreEqual(0.8f, body.Material.Friction);
+                Assert.AreEqual(0.3f, body.Material.Restitution);
+                Assert.AreEqual(CollisionResponse.Collide, body.Material.Response);
+                Assert.AreEqual(Material.Default.FrictionCombine, body.Material.FrictionCombine);
+                Assert.AreEqual(Material.Default.RestitutionCombine, body.Material.RestitutionCombine);
+                var defaults = Motion.FromMass(default, body.Mass);
+                Assert.AreEqual(defaults.GravityFactor, body.GravityFactor);
+                Assert.AreEqual(defaults.LinearDamping, body.LinearDamping);
+                Assert.AreEqual(defaults.AngularDamping, body.AngularDamping);
+            }
+            finally
+            {
+                Object.DestroyImmediate(asset);
+            }
+        }
+
+        [Test]
+        public void CylinderSpawnReusesOnlyMatchingGeometryAndAppliesMotion()
+        {
+            var py = PyWorld.Create(16);
+            var asset = ScriptableObject.CreateInstance<PyBodyAsset>();
+            try
+            {
+                using var ecs = new global::Unity.Entities.World("py pooled cylinder");
+                var entities = ecs.EntityManager;
+                entities.AddComponentData(entities.CreateEntity(), py);
+                asset.Shape = PyShapeKind.Cylinder;
+                asset.Radius = 0.5f;
+                asset.Height = 2f;
+                asset.InitialLinearVelocity = new Vector3(2f, 0f, 1f);
+                asset.InitialAngularVelocity = new Vector3(0f, 180f, 0f);
+                asset.LinearDamping = 0f;
+                asset.AngularDamping = 0.25f;
+                asset.GravityFactor = 0f;
+                asset.GroupIndex = 9;
+                asset.Response = CollisionResponse.CollideRaiseEvents;
+                var cylinder = Dynamic(entities, new float3(5f, 4f, 0f));
+                var definition = asset.ToDefinition(Vector3.zero, Quaternion.identity, new Vector3(1f, 3f, 2f));
+                entities.AddComponentData(cylinder, definition);
+                var systems = new[] { ecs.CreateSystem<PyBodySpawnSystem>() };
+                double time = 0;
+                Tick(ecs, systems, 1, ref time);
+                int id = entities.GetComponentData<PyBody>(cylinder).Id;
+                int shape = py.Value->BodyRef(id).Shape;
+                Assert.AreEqual(ShapeType.Cylinder, py.Value->Shapes[shape].Type);
+                Assert.AreEqual(new V3(1f, 3f, 20f), py.Value->Shapes[shape].C);
+                Assert.AreEqual(9, py.Value->BodyRef(id).Filter.GroupIndex);
+                Assert.IsTrue((py.Value->BodyRef(id).Flags & BodyFlags.ReportContacts) != 0);
+                var motion = py.Value->MotionRef(id);
+                Assert.AreEqual(new V3(2f, 0f, 1f), motion.Linear);
+                Assert.AreEqual(M.Pi, motion.Angular.y, 1e-5f);
+                Assert.AreEqual(0f, motion.LinearDamping);
+                Assert.AreEqual(0.25f, motion.AngularDamping);
+                Assert.AreEqual(0f, motion.GravityFactor);
+                int shapes = py.Value->Shapes.Shapes.Length;
+                for (int pass = 0; pass < 3; pass++)
+                {
+                    entities.SetEnabled(cylinder, false);
+                    Tick(ecs, systems, 1, ref time);
+                    Assert.IsFalse(py.Value->BodyRef(id).IsAlive);
+                    entities.SetEnabled(cylinder, true);
+                    Tick(ecs, systems, 1, ref time);
+                    Assert.AreEqual(id, entities.GetComponentData<PyBody>(cylinder).Id);
+                    Assert.AreEqual(shape, py.Value->BodyRef(id).Shape);
+                    Assert.AreEqual(shapes, py.Value->Shapes.Shapes.Length);
+                }
+                entities.SetEnabled(cylinder, false);
+                Tick(ecs, systems, 1, ref time);
+                definition.Size.x = 2f;
+                definition.Size.y = 4f;
+                entities.SetComponentData(cylinder, definition);
+                entities.SetEnabled(cylinder, true);
+                Tick(ecs, systems, 1, ref time);
+                int changed = py.Value->BodyRef(entities.GetComponentData<PyBody>(cylinder).Id).Shape;
+                Assert.AreNotEqual(shape, changed);
+                Assert.AreEqual(new V3(2f, 4f, 20f), py.Value->Shapes[changed].C);
+            }
+            finally
+            {
+                py.Dispose();
+                Object.DestroyImmediate(asset);
+            }
+        }
+
+        [Test]
+        public void StaticTriggerReportsARealOverlapWithAnAuthoredDynamicBody()
+        {
+            var py = PyWorld.Create(16);
+            var trigger = ScriptableObject.CreateInstance<PyBodyAsset>();
+            var actor = ScriptableObject.CreateInstance<PyBodyAsset>();
+            try
+            {
+                using var ecs = new global::Unity.Entities.World("py trigger settings");
+                var entities = ecs.EntityManager;
+                entities.AddComponentData(entities.CreateEntity(), py);
+                trigger.Shape = PyShapeKind.Cylinder;
+                trigger.Mode = PyBodyMode.Static;
+                trigger.Response = CollisionResponse.RaiseTriggerEvents;
+                trigger.CollidesWith = 0;
+                trigger.GroupIndex = 11;
+                actor.Shape = PyShapeKind.Sphere;
+                actor.GroupIndex = 11;
+                actor.GravityFactor = 0f;
+                var triggerEntity = entities.CreateEntity();
+                var actorEntity = Dynamic(entities, new float3(0.75f, 0f, 0f));
+                entities.AddComponentData(triggerEntity, trigger.ToDefinition(Vector3.zero, Quaternion.identity, Vector3.one));
+                entities.AddComponentData(actorEntity, actor.ToDefinition(Vector3.zero, Quaternion.identity, Vector3.one));
+                var systems = new[] { ecs.CreateSystem<PyBodySpawnSystem>(), ecs.CreateSystem<PyStepSystem>() };
+                double time = 0;
+                Tick(ecs, systems, 1, ref time);
+                var world = py.Value;
+                Assert.AreEqual(1, world->Events.Length);
+                int a = entities.GetComponentData<PyBody>(triggerEntity).Id;
+                int b = entities.GetComponentData<PyBody>(actorEntity).Id;
+                var hit = world->Events[0];
+                Assert.AreEqual(ContactKind.Enter, hit.Kind);
+                Assert.AreEqual(1, hit.IsTrigger);
+                Assert.IsTrue((hit.BodyA == a && hit.BodyB == b) || (hit.BodyA == b && hit.BodyB == a));
+                Assert.AreEqual(0.75f, world->BodyRef(b).Pose.pos.x);
+            }
+            finally
+            {
+                py.Dispose();
+                Object.DestroyImmediate(trigger);
+                Object.DestroyImmediate(actor);
             }
         }
 

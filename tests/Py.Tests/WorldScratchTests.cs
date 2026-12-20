@@ -124,6 +124,47 @@ public unsafe class WorldScratchTests
     }
 
     [Fact]
+    public void WarmColliderTracksAllocateNothingForEditsOrSimulation()
+    {
+        var w = Scene(16);
+        try
+        {
+            int sphere = w.Bodies[1].Shape;
+            int box = w.Shapes.AddBox(default, new V3(0.5f), Q.Identity);
+            int support = w.Bodies[0].Shape;
+            int shortSupport = w.Shapes.AddBox(V3.Up * -0.5f, new V3(1f, 0.5f, 1f), Q.Identity);
+            int kinematic = w.AddKinematic(box, new Pose(Q.Identity, V3.Right * 8f), Filter.Default);
+            for (int i = 0; i < 64; i++)
+            {
+                w.TrySetCollider(0, i % 2 == 0 ? support : shortSupport, 0, Filter.Default);
+                w.TrySetCollider(1, i % 2 == 0 ? box : sphere, 0, Filter.Default);
+                w.TrySetCollider(kinematic, i % 2 == 0 ? sphere : box, 0, Filter.Default);
+                w.Step();
+            }
+            allocations = 0;
+            Assert.True(PyMemory.SetAllocator(&Allocate, &Release));
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            bool changed = true;
+            for (int i = 0; i < 256; i++)
+            {
+                changed &= w.TrySetCollider(0, i % 2 == 0 ? support : shortSupport, 0, Filter.Default);
+                changed &= w.TrySetCollider(1, i % 2 == 0 ? box : sphere, 0, Filter.Default);
+                changed &= w.TrySetCollider(kinematic, i % 2 == 0 ? sphere : box, 0, Filter.Default);
+                w.Step();
+            }
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.True(changed);
+            Assert.Equal(0L, bytes);
+            Assert.Equal(0L, allocations);
+        }
+        finally
+        {
+            PyMemory.ResetAllocator();
+            w.Dispose();
+        }
+    }
+
+    [Fact]
     public void StaticBodiesDoNotNeedSolverStates()
     {
         var w = Scene(4096, 4095);
