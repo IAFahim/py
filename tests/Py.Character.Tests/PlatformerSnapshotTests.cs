@@ -1,0 +1,398 @@
+using Xunit;
+
+namespace Py.Character.Tests;
+
+public unsafe class PlatformerSnapshotTests
+{
+    [Fact]
+    public void ReplayingRidersAfterTradingAnActorForAPlatformIsBitExact()
+    {
+        using var s = new PlatformerScene();
+        int deck = s.R.Box(new V3(0f, -0.5f, -3f), Q.Identity, new V3(12f, 1f, 4f), Motion3.Kinematic, true);
+        int other = s.R.Box(new V3(0f, -0.5f, 9f), Q.Identity, new V3(12f, 1f, 4f), Motion3.Kinematic, true);
+        int ship = s.R.Box(new V3(0f, 12f, 3f), Q.Identity, new V3(4f, 1f, 2f), Motion3.Kinematic);
+        int rider = s.Add(new V3(0f, 0.01f, -3f));
+        int leaving = s.Add(new V3(0f, 0.01f, 9f));
+        int swinging = s.Add(new V3(-4f, 6f, 3f));
+        int departingBody = s.R.Body(leaving);
+        s.R.Mot(deck).Linear = V3.Right * 3f;
+        s.R.Mot(other).Linear = -V3.Right;
+        s.R.Mot(ship).Linear = V3.Right;
+        s.R.System.Colliders[leaving].Filter = new Filter(2, 1);
+        s.R.System.Rest.Enabled = true;
+        s.In(rider).Move = V3.Right * 0.1f;
+        s.Anchors.Add(V3.Up * 80f);
+        var anchors = new Buf<RopeAnchor>();
+        var world = new AlignedBuf<byte>();
+        var snapshot = new PlatformerSnapshot();
+        try
+        {
+            anchors.Add(new RopeAnchor { Body = ship, Point = -V3.Up * 0.5f });
+            void Step()
+            {
+                s.R.World.Step();
+                s.R.System.UpdatePlatforms(s.R.World);
+                var env = PlatformerEnv.From(s.Volumes, s.Pads, s.Anchors, anchors);
+                s.P.Tick(ref s.R.World, ref s.R.System, ref s.R.Context, env, s.R.World.FixedDelta);
+            }
+
+            for (int tick = 0; tick < 12; tick++)
+            {
+                s.In(swinging).Buttons = tick == 3 ? PlatformerButtons.Interact : default;
+                Step();
+            }
+            Assert.Equal(deck, s.S(rider).Parent);
+            Assert.Equal(other, s.S(leaving).Parent);
+            Assert.Equal(PlatformerMode.Rope, s.St(swinging).Mode);
+            Assert.True(s.R.System.StatefulCount(rider) > 0);
+            int[] actors = s.R.System.Bodies.AsSpan().ToArray();
+            var deckPoses = s.R.System.Tracked(deck);
+            var input = s.In(rider);
+            var contact = s.R.System.StatefulAt(rider, 0);
+            world.Resize(s.R.World.SnapshotSize);
+            s.R.World.Capture(world.Ptr);
+            Assert.True(snapshot.TrySave(s.R.World, ref s.R.System, s.P, s.Anchors, anchors));
+
+            (ulong, ulong, CharacterState, CharacterState, CharacterState)[] Run()
+            {
+                var trace = new (ulong, ulong, CharacterState, CharacterState, CharacterState)[40];
+                for (int tick = 0; tick < trace.Length; tick++)
+                {
+                    if (tick == 8)
+                    {
+                        int shape = s.R.BodyOf(deck).Shape;
+                        s.P.ReleaseBodyReferences(ref s.R.System, deck, ref anchors);
+                        s.P.ReleaseBodyReferences(ref s.R.System, departingBody, ref anchors);
+                        s.P.Remove(leaving);
+                        s.R.System.Remove(leaving);
+                        s.R.World.Remove(departingBody);
+                        s.R.World.Remove(deck);
+                        int joining = s.Add(new V3(2f, 1f, -3f));
+                        Assert.Equal(deck, s.R.Body(joining));
+                        int replacement = s.R.World.AddKinematic(shape, new Pose(Q.Identity, new V3(2f, -0.5f, -3f)), Filter.Default);
+                        Assert.Equal(departingBody, replacement);
+                        s.R.System.AddPlatform(s.R.World, replacement);
+                        s.R.Mot(replacement).Linear = V3.Forward;
+                        s.In(joining).Move = -V3.Right * 0.3f;
+                    }
+                    Step();
+                    trace[tick] = (s.R.World.Digest(), s.P.Digest(), s.S(0), s.S(1), s.S(2));
+                }
+                return trace;
+            }
+
+            var expected = Run();
+            Assert.Equal(0, s.R.System.PlatformOf(other));
+            Assert.Equal(2, s.R.System.CharacterOf(deck));
+            s.In(rider) = default;
+            s.R.System.Rest.Enabled = false;
+            s.R.System.Colliders[leaving] = default;
+            s.P.Params.DashSpeed = 0f;
+            s.P.Base.GravityVector = default;
+            s.Anchors.Clear();
+            anchors.Clear();
+            s.R.World.Restore(world.Ptr);
+            s.R.System.Neighbors.Stamp = s.R.World.BroadphaseStamp;
+            s.R.System.Neighbors.Source = s.R.World.Bounds.Ptr;
+            Assert.True(s.R.System.Neighbors.IsCurrent(s.R.World));
+            Assert.True(snapshot.TryRestore(s.R.World, ref s.R.System, ref s.P, ref s.Anchors, ref anchors));
+            Assert.False(s.R.System.Neighbors.IsCurrent(s.R.World));
+            Assert.Equal(actors, s.R.System.Bodies.AsSpan().ToArray());
+            Assert.Equal(new[] { deck, other }, s.R.System.PlatformBodies.AsSpan().ToArray());
+            for (int i = 0; i < actors.Length; i++) Assert.Equal(i, s.R.System.CharacterOf(actors[i]));
+            Assert.Equal(0, s.R.System.PlatformOf(deck));
+            Assert.Equal(1, s.R.System.PlatformOf(other));
+            Assert.Equal(-1, s.R.System.CharacterOf(deck));
+            Assert.Equal(-1, s.R.System.PlatformOf(departingBody));
+            Assert.Equal(deckPoses, s.R.System.Tracked(deck));
+            Assert.Equal(new Filter(2, 1), s.R.System.Colliders[leaving].Filter);
+            Assert.Equal(input, s.In(rider));
+            Assert.Equal(contact, s.R.System.StatefulAt(rider, 0));
+            Assert.True(s.R.System.Rest.Enabled);
+            Assert.Equal(PlatformerParams.Default, s.P.Params);
+            Assert.Equal(DefaultRules.Create(), s.P.Base);
+            Assert.Equal(V3.Up * 80f, s.Anchors[0]);
+            Assert.Equal(ship, anchors[0].Body);
+            Assert.Equal(-V3.Up * 0.5f, anchors[0].Point);
+            var actual = Run();
+            Assert.Equal(expected[0].Item1, actual[0].Item1);
+            Assert.Equal(expected, actual);
+        }
+        finally
+        {
+            snapshot.Dispose();
+            anchors.Dispose();
+            world.Dispose();
+        }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(8)]
+    public void RewindCanGrowAndShrinkAllRowsAndForgetDiscardedIds(int capacity)
+    {
+        using var s = new PlatformerScene();
+        s.R.System.Dispose();
+        s.R.System = CharacterSystem.Create(1, capacity);
+        var attached = new Buf<RopeAnchor>();
+        var empty = new PlatformerSnapshot();
+        var full = new PlatformerSnapshot();
+        var before = new AlignedBuf<byte>();
+        var after = new AlignedBuf<byte>();
+        try
+        {
+            before.Resize(s.R.World.SnapshotSize);
+            s.R.World.Capture(before.Ptr);
+            Assert.True(empty.TrySave(s.R.World, ref s.R.System, s.P, s.Anchors, attached));
+            const int n = 40;
+            for (int i = 0; i < n; i++)
+            {
+                int actor = s.Add(V3.Right * (3f * i));
+                int deck = s.R.World.AddKinematic(s.CrouchShape, new Pose(Q.Identity, V3.Up * (i + 2)), Filter.Default);
+                s.R.System.AddPlatform(s.R.World, deck);
+                attached.Add(new RopeAnchor { Body = deck, Point = V3.Forward * i });
+                s.Anchors.Add(V3.Up * i);
+                s.S(actor).RelativeVelocity = V3.Right * i;
+                s.In(actor).Look = V3.Forward;
+                s.R.System.StatefulCounts[actor] = capacity;
+                for (int j = 0; j < capacity; j++)
+                    s.R.System.StatefulAt(actor, j).Hit.Hit = new BasicHit { Body = deck, SubKey = j };
+            }
+            after.Resize(s.R.World.SnapshotSize);
+            s.R.World.Capture(after.Ptr);
+            Assert.True(full.TrySave(s.R.World, ref s.R.System, s.P, s.Anchors, attached));
+            for (int pass = 0; pass < 3; pass++)
+            {
+                s.R.World.Restore(before.Ptr);
+                Assert.True(empty.TryRestore(s.R.World, ref s.R.System, ref s.P, ref s.Anchors, ref attached));
+                Assert.Equal(0, s.R.System.Count);
+                Assert.Equal(0, s.R.System.PlatformBodies.Length);
+                Assert.Equal(0, s.P.Count);
+                Assert.Equal(0, s.Anchors.Length);
+                Assert.Equal(0, attached.Length);
+                for (int id = 0; id < 2 * n; id++)
+                {
+                    Assert.Equal(-1, s.R.System.CharacterOf(id));
+                    Assert.Equal(-1, s.R.System.PlatformOf(id));
+                }
+                if (pass == 0)
+                {
+                    s.R.System.Dispose();
+                    s.R.System = CharacterSystem.Create(1, capacity);
+                    s.P.Dispose();
+                    s.P = PlatformerSystem.Create(1);
+                    s.Anchors.Dispose();
+                    attached.Dispose();
+                }
+                s.R.World.Restore(after.Ptr);
+                Assert.True(full.TryRestore(s.R.World, ref s.R.System, ref s.P, ref s.Anchors, ref attached));
+                ref var system = ref s.R.System;
+                Assert.Equal(n, system.Count);
+                Assert.Equal(n, system.Colliders.Length);
+                Assert.Equal(n, system.DeferredRanges.Length);
+                Assert.Equal(n, system.Stored.Length);
+                Assert.Equal(n, system.StaticRegions.Length);
+                Assert.Equal(n * CharacterSystem.StaticRegionCapacity, system.StaticRegionIds.Length);
+                Assert.Equal(n * capacity, system.Stateful.Length);
+                Assert.Equal(n, s.P.Inputs.Length);
+                Assert.Equal(n, s.P.Count);
+                Assert.Equal(n, s.Anchors.Length);
+                Assert.Equal(n, attached.Length);
+                for (int i = 0; i < n; i++)
+                {
+                    int deck = 2 * i + 1;
+                    Assert.Equal(i, system.CharacterOf(2 * i));
+                    Assert.Equal(i, system.PlatformOf(deck));
+                    Assert.Equal(deck, attached[i].Body);
+                    Assert.Equal(V3.Up * i, s.Anchors[i]);
+                    Assert.Equal(V3.Forward, s.In(i).Look);
+                    Assert.Equal(V3.Right * i, system.Stored[i].RelativeVelocity);
+                    Assert.Equal(0, system.DeferredRanges[i].Count);
+                    Assert.Equal(0, system.StaticRegions[i].Count);
+                    Assert.Equal(capacity, system.StatefulCount(i));
+                    for (int j = 0; j < capacity; j++)
+                    {
+                        Assert.Equal(deck, system.StatefulAt(i, j).Hit.Hit.Body);
+                        Assert.Equal(j, system.StatefulAt(i, j).Hit.Hit.SubKey);
+                    }
+                }
+                system.BeginTick(s.R.World);
+                Assert.True(system.Neighbors.IsCurrent(s.R.World));
+                system.DeferredRanges[0].Count = 4;
+                system.StaticRegions[0].Count = 3;
+            }
+        }
+        finally
+        {
+            empty.Dispose();
+            full.Dispose();
+            attached.Dispose();
+            before.Dispose();
+            after.Dispose();
+        }
+    }
+
+    [Fact]
+    public void InvalidSaveKeepsTheLastGoodFrame()
+    {
+        using var s = new PlatformerScene();
+        int deck = s.R.Box(default, Q.Identity, new V3(2f), Motion3.Kinematic, true);
+        int actor = s.Add(V3.Up * 2f);
+        int body = s.R.Body(actor);
+        var attached = new Buf<RopeAnchor>();
+        var snapshot = new PlatformerSnapshot();
+        try
+        {
+            attached.Add(new RopeAnchor { Body = -1, Point = V3.Up * 4f });
+            bool Save() => snapshot.TrySave(s.R.World, ref s.R.System, s.P, s.Anchors, attached);
+            Assert.True(Save());
+            s.In(actor).Move = V3.Forward;
+            ref var system = ref s.R.System;
+            system.Bodies[actor] = deck;
+            Assert.False(Save());
+            system.Bodies[actor] = body;
+            system.PlatformBodies[0] = body;
+            Assert.False(Save());
+            system.PlatformBodies[0] = deck;
+            system.StatefulCounts[actor] = -1;
+            Assert.False(Save());
+            system.StatefulCounts[actor] = system.StatefulCapacity + 1;
+            Assert.False(Save());
+            system.StatefulCounts[actor] = 1;
+            system.StatefulAt(actor, 0).Hit.Hit.Body = int.MaxValue;
+            Assert.False(Save());
+            system.StatefulCounts[actor] = 0;
+            system.Stateful.Length--;
+            Assert.False(Save());
+            system.Stateful.Length++;
+            system.DeferredRanges[actor].Count = 1;
+            Assert.False(Save());
+            system.DeferredRanges[actor] = default;
+            s.P.Inputs.Length--;
+            Assert.False(Save());
+            s.P.Inputs.Length++;
+            system.Colliders[actor].Shape = s.R.World.Shapes.Shapes.Length;
+            Assert.False(Save());
+            system.Colliders[actor].Shape = s.R.Capsule;
+            s.St(actor).Flags = PlatformerFlags.Anchored;
+            s.St(actor).AnchorBody = int.MaxValue;
+            Assert.False(Save());
+            s.St(actor).Flags = 0;
+            attached[0].Body = s.R.World.Bodies.Length;
+            Assert.False(Save());
+            Assert.True(snapshot.TryRestore(s.R.World, ref system, ref s.P, ref s.Anchors, ref attached));
+            Assert.Equal(-1, attached[0].Body);
+            Assert.Equal(default, s.In(actor));
+            Assert.Equal(0, system.StatefulCount(actor));
+        }
+        finally
+        {
+            snapshot.Dispose();
+            attached.Dispose();
+        }
+    }
+
+    [Fact]
+    public void RestoreRejectsWrongWorldOrCapacityWithoutPartialMutation()
+    {
+        using var s = new PlatformerScene();
+        int actor = s.Add(V3.Up);
+        int body = s.R.Body(actor);
+        var snapshot = new PlatformerSnapshot();
+        var attached = new Buf<RopeAnchor>();
+        var other = CharacterSystem.Create(1, 2);
+        var world = new AlignedBuf<byte>();
+        try
+        {
+            bool Restore() => snapshot.TryRestore(s.R.World, ref s.R.System, ref s.P, ref s.Anchors, ref attached);
+            Assert.False(Restore());
+            world.Resize(s.R.World.SnapshotSize);
+            s.R.World.Capture(world.Ptr);
+            Assert.True(snapshot.TrySave(s.R.World, ref s.R.System, s.P, s.Anchors, attached));
+            s.Anchors.Add(V3.Up);
+            attached.Add(new RopeAnchor { Body = body });
+            s.In(actor).Move = V3.Forward;
+            s.S(actor).Parent = body;
+            Assert.False(snapshot.TryRestore(s.R.World, ref other, ref s.P, ref s.Anchors, ref attached));
+            Assert.Equal(0, other.Count);
+            s.R.BodyOf(body).Pose.pos.x += 1f;
+            Assert.False(Restore());
+            s.R.World.Restore(world.Ptr);
+            s.R.BodyOf(body).Filter = Filter.Zero;
+            Assert.False(Restore());
+            s.R.World.Restore(world.Ptr);
+            s.R.BodyOf(body).User++;
+            Assert.False(Restore());
+            s.R.World.Restore(world.Ptr);
+            s.R.World.Remove(body);
+            Assert.False(Restore());
+            int reused = s.R.World.AddKinematic(s.R.Capsule, Pose.Identity, Filter.Default);
+            Assert.Equal(body, reused);
+            Assert.False(Restore());
+            s.R.World.Restore(world.Ptr);
+            s.R.World.Tick++;
+            Assert.False(Restore());
+            Assert.Equal(body, s.S(actor).Parent);
+            Assert.Equal(V3.Forward, s.In(actor).Move);
+            Assert.Equal(1, attached.Length);
+            Assert.Equal(1, s.Anchors.Length);
+            s.R.World.Restore(world.Ptr);
+            s.R.World.Shapes.AddSphere(default, 0.25f);
+            Assert.True(Restore());
+            Assert.Equal(-1, s.S(actor).Parent);
+            Assert.Equal(default, s.In(actor));
+            Assert.Equal(0, attached.Length);
+            Assert.Equal(0, s.Anchors.Length);
+            snapshot.Dispose();
+            Assert.False(Restore());
+        }
+        finally
+        {
+            snapshot.Dispose();
+            attached.Dispose();
+            other.Dispose();
+            world.Dispose();
+        }
+    }
+
+    [Fact]
+    public void RepeatedSavesAndRestoresAllocateNothingAfterWarmup()
+    {
+        using var s = new PlatformerScene();
+        s.Floor();
+        s.Add(V3.Up * 0.01f);
+        s.Run(12);
+        var snapshot = new PlatformerSnapshot();
+        var attached = new Buf<RopeAnchor>();
+        try
+        {
+            attached.Add(new RopeAnchor { Body = 0, Point = V3.Up * 6f });
+            s.Anchors.Add(V3.Up * 9f);
+            for (int pass = 0; pass < 2; pass++)
+            {
+                bool ok = true;
+                long start = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < 128; i++)
+                {
+                    s.In(0).Move = V3.Forward * i;
+                    ok &= snapshot.TrySave(s.R.World, ref s.R.System, s.P, s.Anchors, attached);
+                    s.R.System.Remove(0);
+                    s.P.Remove(0);
+                    attached.Clear();
+                    s.Anchors.Clear();
+                    ok &= snapshot.TryRestore(s.R.World, ref s.R.System, ref s.P, ref s.Anchors, ref attached);
+                    if (!ok) break;
+                }
+                long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+                Assert.True(ok);
+                if (pass > 0) Assert.Equal(0, bytes);
+                Assert.Equal(V3.Forward * 127f, s.In(0).Move);
+            }
+        }
+        finally
+        {
+            snapshot.Dispose();
+            attached.Dispose();
+        }
+    }
+}

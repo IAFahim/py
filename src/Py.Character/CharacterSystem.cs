@@ -583,6 +583,27 @@ namespace Py.Character
             StaticEpoch++;
         }
 
+        internal void RestoreRoster(in World world, in Buf<int> bodies, in Buf<CharacterCollider> colliders, in Buf<int> platforms)
+        {
+            Bodies.CopyFrom(bodies);
+            Colliders.CopyFrom(colliders);
+            PlatformBodies.CopyFrom(platforms);
+            int count = world.Bodies.Length;
+            characterOfBody.Resize(count);
+            platformOfBody.Resize(count);
+            for (int id = 0; id < count; id++)
+                characterOfBody.Ptr[id] = platformOfBody.Ptr[id] = CharacterConstants.None;
+            for (int i = 0; i < Bodies.Length; i++) characterOfBody.Ptr[Bodies.Ptr[i]] = i;
+            for (int i = 0; i < PlatformBodies.Length; i++) platformOfBody.Ptr[PlatformBodies.Ptr[i]] = i;
+            Stored.Resize(Count);
+            DeferredRanges.Resize(Count);
+            BeginTick();
+            Neighbors.Stamp = 0;
+            Neighbors.Source = null;
+            StaticKey = world.StaticTreeStamp;
+            StaticSource = world.Bounds.Ptr;
+        }
+
         public void Dispose()
         {
             States.Dispose();
