@@ -14,10 +14,10 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Module | Types | Methods | Kernels | Wrappers | Benchmarked | Missing | Alloc yes | Alloc no | Alloc measured | Alloc unknown | SIMD |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Py | 76 | 600 | 342 | 68 | 600 | 0 | 445 | 0 | 154 | 1 | 184 |
+| Py | 76 | 601 | 342 | 68 | 601 | 0 | 447 | 0 | 153 | 1 | 184 |
 | Py.Character | 34 | 243 | 109 | 37 | 243 | 0 | 107 | 0 | 136 | 0 | 49 |
 | Py.Vehicles | 22 | 112 | 68 | 18 | 112 | 0 | 83 | 0 | 20 | 9 | 18 |
-| all | 132 | 955 | 519 | 123 | 955 | 0 | 635 | 0 | 310 | 10 | 251 |
+| all | 132 | 956 | 519 | 123 | 956 | 0 | 637 | 0 | 309 | 10 | 251 |
 
 ## Py
 
@@ -43,7 +43,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `AlignedBuf.Reserve(int)` | instance | Py.Micro: MemoryBench.AlignedReserveHeld; Py.Micro: MemoryBench.AlignedGrowAndDispose | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `AlignedBuf.Resize(int)` | instance | Py.Micro: MemoryBench.AlignedResize | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `AlignedBuf.Clear()` | instance | Py.Micro: MemoryBench.AlignedResize; Py.Micro: WideBench.Collapse; +8 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
-| `AlignedBuf.Dispose()` | wrapper -> PyMemory.Free | Py.Micro: MemoryBench.AlignedGrowAndDispose | measured | no |
+| `AlignedBuf.Dispose()` | wrapper -> PyMemory.Free | Py.Micro: MemoryBench.AlignedGrowAndDispose | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.Step | no |
 
 ### AllCollector<T> (`src/Py/Queries/Queries.cs`)
 
@@ -855,17 +855,18 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `TickRing.Create(int, int)` | kernel | Py.Micro: NetPartsBench.RingCreateClearDispose | measured | no |
+| `TickRing.Create(int, int)` | kernel | Py.Micro: NetPartsBench.RingGrowStride; Py.Micro: NetPartsBench.RingCreateClearDispose | measured | no |
+| `TickRing.GrowStride(int)` | instance | Py.Micro: NetPartsBench.RingGrowStride | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.Step | no |
 | `TickRing.Clear()` | instance | Py.Micro: NetPartsBench.RingCreateClearDispose | measured | no |
 | `TickRing.Row(long)` | instance | Py.Micro: NetPartsBench.RingPutGet | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.RemotePose | no |
 | `TickRing.Has(long)` | instance | Py.Micro: NetPartsBench.RingPutGet | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.RemotePose | no |
 | `TickRing.Get(long, out int)` | instance | Py.Micro: NetPartsBench.RingPutGet | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.RemotePose | no |
 | `TickRing.Begin(long)` | instance | Py.Micro: NetPartsBench.RingBeginCommitForgetNewest | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.Receive | no |
 | `TickRing.Commit(long, int)` | instance | Py.Micro: NetPartsBench.RingBeginCommitForgetNewest | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.Receive | no |
-| `TickRing.Put(long, byte*, int)` | instance | Py.Micro: NetPartsBench.RingPutGet | measured | no |
+| `TickRing.Put(long, byte*, int)` | instance | Py.Micro: NetPartsBench.RingPutGet; Py.Micro: NetPartsBench.RingGrowStride | measured | no |
 | `TickRing.Forget(long)` | instance | Py.Micro: NetPartsBench.RingBeginCommitForgetNewest | measured | no |
 | `TickRing.Newest(long, int)` | instance | Py.Micro: NetPartsBench.RingBeginCommitForgetNewest | measured | no |
-| `TickRing.Dispose()` | instance | Py.Micro: NetPartsBench.RingCreateClearDispose | measured | no |
+| `TickRing.Dispose()` | instance | Py.Micro: NetPartsBench.RingGrowStride; Py.Micro: NetPartsBench.RingCreateClearDispose | measured | no |
 
 ### TreePairs (`src/Py/Broadphase/TreePairs.cs`)
 

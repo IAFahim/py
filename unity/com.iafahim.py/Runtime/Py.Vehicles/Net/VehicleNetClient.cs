@@ -37,6 +37,7 @@ namespace Py.Vehicles
         public long Joins;
         public long CaptureFailures;
         public int LastTicks;
+        int predictionLimit;
 
         public static VehicleNetClient Create(VehicleSim sim, in VehicleNetSettings settings, int car)
         {
@@ -62,7 +63,19 @@ namespace Py.Vehicles
             if (c.Settings.Lifecycle) c.Settings.Quantised = true;
             c.Car = car;
             int h = c.Settings.History;
-            if (c.Settings.Lifecycle) c.Predicted = TickRing.Create(h, M.Max(settings.MaxStateBytes, sim.StateSize));
+            if (c.Settings.Lifecycle)
+            {
+                int initial = sim.StateSize;
+                int stride = M.Max(settings.MaxStateBytes, initial);
+                if (settings.GrowPredictionHistory)
+                {
+                    long aligned = (stride + 63L) & ~63L;
+                    if (initial < 1 || aligned * h > int.MaxValue) throw new ArgumentOutOfRangeException(nameof(settings));
+                    c.predictionLimit = (int)aligned;
+                    stride = Math.Min(initial + initial * 2 / 3, c.predictionLimit);
+                }
+                c.Predicted = TickRing.Create(h, stride);
+            }
             else c.Received = TickRing.Create(h, settings.MaxStateBytes);
             c.Poses = TickRing.Create(h, sim.CarCount * sizeof(Pose));
             c.InputRing = new Buf<VehicleInput>(h);
@@ -169,11 +182,23 @@ namespace Py.Vehicles
             StorePredicted(t);
         }
 
+        int GrowPrediction(long tick)
+        {
+            int required = Sim.StateSize;
+            if (required <= Predicted.Stride || required > predictionLimit) return -1;
+            int next = Math.Max(Predicted.Stride + Predicted.Stride / 2, required + required / 4);
+            if (!Predicted.GrowStride(Math.Min(next, predictionLimit))) return -1;
+            return Sim.Capture(Predicted.Begin(tick), Predicted.Stride);
+        }
+
         void StorePredicted(long tick)
         {
-            int n = Sim.Capture(Predicted.Begin(tick), Predicted.Stride);
-            if (n >= 0) Predicted.Commit(tick, n);
-            else CaptureFailures++;
+            int row = Predicted.Row(tick);
+            int n = Sim.Capture(Predicted.Data.Ptr + (long)row * Predicted.Stride, Predicted.Stride);
+            if (n < 0 && predictionLimit > Predicted.Stride) n = GrowPrediction(tick);
+            if (Predicted.Commit(tick, n)) return;
+            Predicted.Begin(tick);
+            if (n < 0) CaptureFailures++;
         }
 
         ReadOnlySpan<int> Ids => new ReadOnlySpan<int>(Sim.BodyIds.Ptr, Sim.CarCount);
