@@ -35,6 +35,25 @@ namespace Py.Unity
         }
     }
 
+    public sealed class PyJointBaker : Baker<PyJointAuthoring>
+    {
+        public override void Bake(PyJointAuthoring authoring)
+        {
+            var a = DependsOn(authoring.BodyA);
+            var b = DependsOn(authoring.BodyB);
+            if (a == null || b == null || a == b)
+            {
+                Debug.LogError("py Joint on '" + authoring.name + "' needs two different py Body references.", authoring);
+                return;
+            }
+            var first = GetEntity(a, TransformUsageFlags.None);
+            var second = GetEntity(b, TransformUsageFlags.None);
+            var scaleA = GetComponent<Transform>(a).lossyScale;
+            var scaleB = GetComponent<Transform>(b).lossyScale;
+            AddComponent(GetEntity(TransformUsageFlags.None), authoring.ToDefinition(first, second, scaleA, scaleB));
+        }
+    }
+
     public sealed class PyCharacterBaker : Baker<PyCharacterAuthoring>
     {
         public override void Bake(PyCharacterAuthoring authoring)

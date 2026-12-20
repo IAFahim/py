@@ -186,6 +186,18 @@ A custom host can still use `PyCharacterTickJob` and `PyVehicleTickJob`. Gather 
 
 Run `PySetupSystemsTests.WorkerRangesReplayEveryTickIncludingSharedContacts` to compare 120 ticks with one and four workers. It checks the world digest, character velocity components and wheel speeds for 193 characters, 49 cars and 32 shared crates. `MixedControllerChunksKeepInputsAndWheelState` reports submission time, time through completion and managed bytes on the calling thread after warmup.
 
+### Connect two bodies with a joint
+
+In a SubScene, add **py > py Joint** to an empty GameObject. Drag two different **py Body** components into **Body A** and **Body B**. Use a static body for a fixed support and a dynamic one for a moving part. Both objects need body assets. Anchors use each body's local coordinates and the absolute scale used for its shape. Selecting the joint shows the two pivots and their connection. For a hinge or slider, the short lines mark the local axes. Align the axes in world space. The reference vectors set the zero angle.
+
+- For a swinging gate, choose **Hinge** and place both anchors on the same hinge pin. Set both axes to local Y for upright objects. Enable **Limit** and set angles in degrees. Choose **Target** and set a target of zero to return the gate to its resting angle. Tune stiffness, damping and maximum torque.
+- For a sliding platform, choose **Prismatic** and set the axes along the track. Minimum, maximum and target are in metres. **Speed** uses metres per second for a slider and degrees per second for a hinge. **Max Effort** limits the drive in newtons or newton metres. A zero cap disables the speed motor and leaves a target drive uncapped.
+- **Fixed** locks both frames together. **Ball Socket** joins the pivots while allowing rotation. **Distance** sets a range of lengths. **Rope** sets a maximum length. A positive **Break Impulse** lets the solver break the joint. The broken flag persists on `PyJoint.Constraint`.
+
+`PyStepSystem` adds active joints after caller-owned native joints, sorts the authored ones by **Order** then owner entity ID, and removes them after the solve. Give each joint in a chain a different order for reproducible ordering across worlds. Disabling the joint, disabling either endpoint or stopping the system clears stored impulses. An unloaded endpoint cannot bind a replacement through a reused body ID.
+
+For rollback, capture and restore the ECS `PyJoint` components and endpoint bindings alongside the native world at the same completed tick. A plain `World` snapshot excludes these authored constraints, their impulses and their break state.
+
 ## Burst
 
 The whole step runs under Burst, on Unity's job threads and Unity's allocator, and gives the same bits as plain .NET.

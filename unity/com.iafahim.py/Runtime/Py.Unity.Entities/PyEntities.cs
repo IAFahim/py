@@ -94,9 +94,10 @@ namespace Py.Unity
     }
 
     [UpdateInGroup(typeof(FixedStepSimulationSystemGroup))]
-    public unsafe partial struct PyStepSystem : ISystem
+    public unsafe partial struct PyStepSystem : ISystem, ISystemStartStop
     {
         PyWorldBindings bindings;
+        PyJointStep joints;
         EntityQuery drivenQuery;
         EntityQuery bodyQuery;
         ComponentTypeHandle<PyBody> ids;
@@ -106,6 +107,7 @@ namespace Py.Unity
         public void OnCreate(ref SystemState state)
         {
             bindings.Create(ref state);
+            joints.Create(ref state);
             drivenQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyBody>(), ComponentType.ReadOnly<LocalTransform>(), ComponentType.ReadOnly<PyDriven>());
             bodyQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyBody>(), ComponentType.ReadWrite<LocalTransform>(), ComponentType.Exclude<PyDriven>());
             ids = state.GetComponentTypeHandle<PyBody>(true);
@@ -114,11 +116,23 @@ namespace Py.Unity
             state.RequireForUpdate(bindings.Worlds);
         }
 
+        public void OnStartRunning(ref SystemState state)
+        {
+        }
+
+        public void OnStopRunning(ref SystemState state) => joints.Stop(ref state);
+
+        public void OnDestroy(ref SystemState state) => joints.Dispose(ref state);
+
         public void OnUpdate(ref SystemState state)
         {
             var py = bindings.Resolve(state.EntityManager);
             var world = py.Value;
-            if (world == null) return;
+            if (world == null)
+            {
+                joints.Stop(ref state);
+                return;
+            }
             ids.Update(ref state);
             writeTransforms.Update(ref state);
             var dep = state.Dependency;
@@ -129,7 +143,9 @@ namespace Py.Unity
                 readTransforms.Update(ref state);
                 dep = new PyCopyInJob { World = world, Ids = ids, Transforms = readTransforms }.ScheduleParallel(drivenQuery, dep);
             }
+            dep = joints.Attach(ref state, py, dep);
             dep = PyJobs.ScheduleStep(world, py.Workers, dep);
+            dep = joints.Detach(ref state, py, dep);
             state.Dependency = new PyCopyOutJob { World = world, Ids = ids, Transforms = writeTransforms }.ScheduleParallel(bodyQuery, dep);
         }
     }

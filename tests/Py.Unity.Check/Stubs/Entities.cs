@@ -184,6 +184,7 @@ namespace Unity.Entities
 
     public struct ComponentLookup<T> where T : unmanaged, IComponentData
     {
+        public readonly bool HasComponent(Entity entity) => false;
         public void Update(ref SystemState state)
         {
         }
@@ -192,6 +193,11 @@ namespace Unity.Entities
         {
             component = default;
             return false;
+        }
+        public T this[Entity entity]
+        {
+            get => default;
+            set { }
         }
     }
 

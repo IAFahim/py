@@ -928,6 +928,152 @@ namespace Py.Unity
             }
         }
 
+        static Entity JointBody(EntityManager entities, bool moving)
+        {
+            var entity = moving ? Dynamic(entities, default) : entities.CreateEntity();
+            entities.AddComponentData(entity, new PyBodyDefinition
+            {
+                Mode = moving ? PyBodyMode.Dynamic : PyBodyMode.Static,
+                Shape = PyShapeKind.Sphere,
+                Size = new V3(0.5f, 0f, 0f),
+                Pose = Pose.Identity,
+                Filter = Filter.Zero,
+                Material = Material.Default,
+                Mass = 1f
+            });
+            return entity;
+        }
+
+        static void AssertUnbound(EntityManager entities, Entity owner)
+        {
+            var constraint = entities.GetComponentData<PyJoint>(owner).Constraint;
+            Assert.AreEqual(Joint.World, constraint.BodyA);
+            Assert.AreEqual(Joint.World, constraint.BodyB);
+            Assert.AreEqual(0f, constraint.MotorImpulse);
+            Assert.AreEqual(0f, constraint.StepImpulse);
+            Assert.AreEqual(V3.Zero, constraint.LinearImpulse);
+        }
+
+        [TestCase(1)]
+        [TestCase(4)]
+        public void MotorsRespectActorAndJointLifetimesWithoutOwningNativeSlots(int workers)
+        {
+            var py = PyWorld.Create(16, workers);
+            var host = new GameObject("py hinge");
+            try
+            {
+                using var ecs = new global::Unity.Entities.World("py joint lifecycle");
+                var entities = ecs.EntityManager;
+                entities.AddComponentData(entities.CreateEntity(), py);
+                var a = JointBody(entities, false);
+                var b = JointBody(entities, true);
+                var owner = entities.CreateEntity();
+                var settings = host.AddComponent<PyJointAuthoring>();
+                settings.Kind = PyJointKind.Hinge;
+                settings.Drive = PyJointDrive.Speed;
+                settings.Speed = 180f;
+                entities.AddComponentData(owner, settings.ToDefinition(a, b, Vector3.one, Vector3.one));
+                int shape = py.Value->Shapes.AddSphere(default, 0.25f);
+                int native = py.Value->AddDynamic(shape, Pose.Identity, 1f, Filter.Zero);
+                int slot = py.Value->AddJoint(Joint.Fixed(Joint.World, Pose.Identity, native, Pose.Identity));
+                var systems = new[] { ecs.CreateSystem<PyBodySpawnSystem>(), ecs.CreateSystem<PyStepSystem>() };
+                double time = 0;
+                Tick(ecs, systems, 3, ref time);
+                int id = entities.GetComponentData<PyBody>(b).Id;
+                Assert.AreEqual(M.Pi, py.Value->MotionRef(id).Angular.y, 0.02f);
+                Assert.AreEqual(id, entities.GetComponentData<PyJoint>(owner).Constraint.BodyB);
+                Assert.AreEqual(1, py.Value->Joints.Length);
+
+                entities.SetEnabled(b, false);
+                Tick(ecs, systems, 1, ref time);
+                AssertUnbound(entities, owner);
+                Assert.IsFalse(py.Value->BodyRef(id).IsAlive);
+                entities.SetEnabled(b, true);
+                Tick(ecs, systems, 1, ref time);
+                Assert.AreEqual(id, entities.GetComponentData<PyBody>(b).Id);
+                Assert.AreEqual(M.Pi, py.Value->MotionRef(id).Angular.y, 0.02f);
+
+                entities.SetEnabled(owner, false);
+                Tick(ecs, systems, 1, ref time);
+                AssertUnbound(entities, owner);
+                entities.SetEnabled(owner, true);
+                Tick(ecs, systems, 1, ref time);
+                Assert.AreEqual(id, entities.GetComponentData<PyJoint>(owner).Constraint.BodyB);
+                ecs.Unmanaged.ResolveSystemStateRef(systems[1]).Enabled = false;
+                Tick(ecs, systems, 1, ref time);
+                AssertUnbound(entities, owner);
+                ecs.Unmanaged.ResolveSystemStateRef(systems[1]).Enabled = true;
+                Tick(ecs, systems, 1, ref time);
+                Assert.AreEqual(id, entities.GetComponentData<PyJoint>(owner).Constraint.BodyB);
+
+                entities.DestroyEntity(b);
+                var replacement = JointBody(entities, true);
+                Tick(ecs, systems, 1, ref time);
+                Assert.AreEqual(id, entities.GetComponentData<PyBody>(replacement).Id);
+                Assert.AreEqual(0f, py.Value->MotionRef(id).Angular.y);
+                AssertUnbound(entities, owner);
+                var link = entities.GetComponentData<PyJoint>(owner);
+                link.BodyB = replacement;
+                entities.SetComponentData(owner, link);
+                Tick(ecs, systems, 2, ref time);
+                Assert.AreEqual(M.Pi, py.Value->MotionRef(id).Angular.y, 0.02f);
+                entities.DestroyEntity(owner);
+                py.Value->MotionRef(id).Angular = default;
+                Tick(ecs, systems, 1, ref time);
+                Assert.AreEqual(0f, py.Value->MotionRef(id).Angular.y);
+                Assert.AreEqual(1, py.Value->Joints.Length);
+                Assert.AreEqual(native, py.Value->Joints[slot].BodyB);
+                Assert.AreEqual(JointType.Fixed, py.Value->Joints[slot].Type);
+                Assert.AreEqual(0f, py.Value->BodyRef(native).Pose.pos.y, 0.01f);
+            }
+            finally
+            {
+                py.Dispose();
+                Object.DestroyImmediate(host);
+            }
+        }
+
+        [Test]
+        public void BrokenAuthoredLinksStayBrokenAndOtherLinksRemainActive()
+        {
+            var py = PyWorld.Create(16, 1);
+            try
+            {
+                using var ecs = new global::Unity.Entities.World("py joint breaks");
+                var entities = ecs.EntityManager;
+                entities.AddComponentData(entities.CreateEntity(), py);
+                var a = JointBody(entities, false);
+                var b = JointBody(entities, true);
+                var c = JointBody(entities, true);
+                var weak = entities.CreateEntity();
+                var strong = entities.CreateEntity();
+                var joint = Joint.Fixed(Joint.World, Pose.Identity, Joint.World, Pose.Identity);
+                entities.AddComponentData(strong, new PyJoint { BodyA = a, BodyB = c, Constraint = joint });
+                joint.BreakImpulse = 0.001f;
+                entities.AddComponentData(weak, new PyJoint { BodyA = a, BodyB = b, Constraint = joint, Order = -1 });
+                var systems = new[] { ecs.CreateSystem<PyBodySpawnSystem>(), ecs.CreateSystem<PyStepSystem>() };
+                double time = 0;
+                Tick(ecs, systems, 30, ref time);
+                var broken = entities.GetComponentData<PyJoint>(weak).Constraint;
+                Assert.AreEqual(1, broken.Broken);
+                Assert.AreEqual(0, broken.Enabled);
+                Assert.AreEqual(0, entities.GetComponentData<PyJoint>(strong).Constraint.Broken);
+                Assert.Less(entities.GetComponentData<LocalTransform>(b).Position.y, -0.5f);
+                Assert.AreEqual(0f, entities.GetComponentData<LocalTransform>(c).Position.y, 0.01f);
+                Assert.AreEqual(0, py.Value->Joints.Length);
+                int capacity = py.Value->Joints.Capacity;
+                long before = System.GC.GetAllocatedBytesForCurrentThread();
+                Tick(ecs, systems, 60, ref time);
+                long bytes = System.GC.GetAllocatedBytesForCurrentThread() - before;
+                Assert.AreEqual(0L, bytes);
+                Assert.AreEqual(capacity, py.Value->Joints.Capacity);
+            }
+            finally
+            {
+                py.Dispose();
+            }
+        }
+
         [Test]
         public void LegacyBodySettingsKeepShapeIdsAndPhysicalDefaults()
         {
