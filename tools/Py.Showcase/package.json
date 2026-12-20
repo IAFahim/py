@@ -8,6 +8,7 @@
     "verify": "dotnet run -c Release -- verify",
     "report": "dotnet run -c Release -- report",
     "test": "node check.mjs",
+    "test:replay": "node check-replay.mjs",
     "test:all": "node check.mjs --all"
   },
   "dependencies": {

@@ -8,6 +8,8 @@ Engine-free, deterministic physics for games, in plain C#. It runs and tests in 
 
 ## Play and inspect Py
 
+Run `dotnet run -c Release --project tools/Py.Replay` for a [four-driver multiplayer replay](docs/SHOWCASE.md#multiplayer-replay). Compare prediction, server positions and the observer’s delayed view on three recorded network profiles. The runner checks real loopback UDP delivery against an in-process control.
+
 Build the [offline lab and arcade](docs/SHOWCASE.md) with `cd tools/Py.Showcase && npm ci && npm run build`. Open `dist/Py-Showcase.html` in a browser. Compare 47 recordings across 21 experiments or play 16 physics games with 200 levels each. The arcade runs the C# simulation locally through WebAssembly. The Unity tab walks through the Playground sample.
 
 ## What it holds

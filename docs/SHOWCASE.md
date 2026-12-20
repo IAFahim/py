@@ -2,6 +2,34 @@
 
 The lab plays back fixed-step C# recordings. The arcade runs Py in WebAssembly for every shot. The same HTML file contains both, including the runtime, geometry, recordings and renderer. It works from disk with networking disabled. The Unity tab explains how to reproduce a related scene in the Editor.
 
+## Multiplayer replay
+
+From the repository root, use .NET 10 to record four cars and compare each server and client frame with an in-process control. The program binds only to ephemeral IPv4 loopback sockets and writes a self-contained HTML file. No Unity installation or browser build is required.
+
+```sh
+dotnet run -c Release --project tools/Py.Replay
+```
+
+Open the printed path, normally `tools/Py.Replay/bin/Release/net10.0/Py-Replay.html`. Pass an explicit HTML output path after `--` to write elsewhere. The browser reads the recorded poses and controls offline. Use **Follow driver** to inspect one car. The solid car is the server, the ring is the owning client and the diamond is the view buffered by client 01. The three positions represent different ticks. Use the correction readout to inspect reconciliation.
+
+| Server tick | Try this | Expected result |
+|---|---|---|
+| 211 | Jump to **03 leaves** and advance a tick at a time | The server removes car 03. The observer briefly shows the older pose, then hides it. |
+| 247 | Select **03 returns** | A new generation starts at another location with a separate trail. |
+| 436 | Select **02 replaced** | The slot changes hands in one tick. No line bridges the old and new positions. |
+
+The network simulator adds a fixed seed, delay, jitter and loss before socket delivery. The clean profile uses a one-tick delay and no loss. The other profiles use 3–5 ticks with 5% loss and 5–8 ticks with 12% loss. These are simulated conditions. Both ends run in one process on the same machine. A departure changes the car lifetime while its connection stays open.
+
+Each profile records 720 server ticks and four predicted clients. The runner compares the five simulation digests, local rendering, the observer's view and resimulation counts to the corresponding control on every frame. It checks delivered bytes, join completion, capacity failures, vehicle lifetimes and native block cleanup. The profiles deliberately produce different trajectories. The test compares equivalent packet schedules. Its managed trace capture and socket calls are excluded from [engine performance measurements](PERF.md).
+
+To test the page after recording, run these commands from the repository root. Set `PY_CHROME` to a Chromium executable if Chrome is unavailable.
+
+```sh
+cd tools/Py.Showcase
+npm ci
+npm run test:replay
+```
+
 ## Build and play
 
 Use a .NET SDK that can target .NET 10, Node.js 22 or later and npm. The first build downloads the .NET browser runtime and npm packages. The build uses the .NET interpreter and needs no native WebAssembly workload.
