@@ -64,25 +64,28 @@ namespace Unity.Collections
 {
     public static class NativeSortExtension
     {
-        public static void Sort<T>(this NativeList<T> list) where T : unmanaged, IComparable<T>
+        public static unsafe void Sort<T>(T* values, int length) where T : unmanaged, IComparable<T>
         {
-            for (int i = 1; i < list.Length; i++)
+            for (int i = 1; i < length; i++)
             {
-                var item = list[i];
+                var value = values[i];
                 int at = i;
-                while (at > 0 && item.CompareTo(list[at - 1]) < 0)
+                while (at > 0 && value.CompareTo(values[at - 1]) < 0)
                 {
-                    list[at] = list[at - 1];
+                    values[at] = values[at - 1];
                     at--;
                 }
-                list[at] = item;
+                values[at] = value;
             }
         }
+
+        public static unsafe void Sort<T>(this NativeList<T> list) where T : unmanaged, IComparable<T> =>
+            Sort(list.buffer, list.Length);
     }
 
     public unsafe struct NativeList<T> : IDisposable where T : unmanaged
     {
-        T* buffer;
+        internal T* buffer;
         int length;
         int capacity;
 
