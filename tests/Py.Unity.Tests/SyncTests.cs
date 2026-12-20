@@ -39,7 +39,10 @@ public class SyncTests
             Assert.True(guids.Add(m.Groups[1].Value), rel);
         }
         foreach (var meta in Directory.EnumerateFiles(pkg, "*.meta", SearchOption.AllDirectories))
+        {
+            Assert.False(meta.EndsWith(".gen.props.meta") || meta.EndsWith(".gen.csproj.meta"), $"project file metadata {Repo.Rel(pkg, meta)}");
             Assert.True(File.Exists(meta[..^5]) || Directory.Exists(meta[..^5]), $"orphan {Repo.Rel(pkg, meta)}");
+        }
     }
 
     [Fact]
