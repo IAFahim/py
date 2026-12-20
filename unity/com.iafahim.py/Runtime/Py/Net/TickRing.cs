@@ -18,14 +18,23 @@ namespace Py
             long size = ((stride < 1 ? 1L : stride) + 63L) & ~63L;
             if (size * ring.Capacity > int.MaxValue) throw new ArgumentOutOfRangeException(nameof(stride));
             ring.Stride = (int)size;
-            ring.Data = AlignedBuf<byte>.Exact(ring.Capacity * ring.Stride);
-            ring.Data.Resize(ring.Capacity * ring.Stride);
-            ring.Ticks = new Buf<long>(ring.Capacity);
-            ring.Ticks.Resize(ring.Capacity);
-            ring.Lengths = new Buf<int>(ring.Capacity);
-            ring.Lengths.Resize(ring.Capacity);
-            ring.Clear();
-            return ring;
+            bool ready = false;
+            try
+            {
+                ring.Data = AlignedBuf<byte>.Exact(ring.Capacity * ring.Stride);
+                ring.Data.Resize(ring.Capacity * ring.Stride);
+                ring.Ticks = new Buf<long>(ring.Capacity);
+                ring.Ticks.Resize(ring.Capacity);
+                ring.Lengths = new Buf<int>(ring.Capacity);
+                ring.Lengths.Resize(ring.Capacity);
+                ring.Clear();
+                ready = true;
+                return ring;
+            }
+            finally
+            {
+                if (!ready) ring.Dispose();
+            }
         }
 
         public readonly bool IsCreated => Ticks.IsCreated;

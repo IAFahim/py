@@ -41,13 +41,29 @@ namespace Py.Vehicles
         public static VehicleNetClient Create(VehicleSim sim, in VehicleNetSettings settings, int car)
         {
             var c = default(VehicleNetClient);
-            c.Sim = sim;
+            bool ready = false;
+            try
+            {
+                Initialize(ref c, in sim, in settings, car);
+                c.Sim = sim;
+                ready = true;
+                return c;
+            }
+            finally
+            {
+                if (!ready) c.DisposeBuffers();
+            }
+        }
+
+        static void Initialize(ref VehicleNetClient c, in VehicleSim sim, in VehicleNetSettings settings, int car)
+        {
             c.Settings = settings;
             c.Settings.History = settings.History < 2 ? 2 : settings.History;
             if (c.Settings.Lifecycle) c.Settings.Quantised = true;
             c.Car = car;
             int h = c.Settings.History;
-            if (!c.Settings.Lifecycle) c.Received = TickRing.Create(h, settings.MaxStateBytes);
+            if (c.Settings.Lifecycle) c.Predicted = TickRing.Create(h, M.Max(settings.MaxStateBytes, sim.StateSize));
+            else c.Received = TickRing.Create(h, settings.MaxStateBytes);
             c.Poses = TickRing.Create(h, sim.CarCount * sizeof(Pose));
             c.InputRing = new Buf<VehicleInput>(h);
             c.InputRing.Resize(h);
@@ -59,17 +75,6 @@ namespace Py.Vehicles
             c.RenderTick = long.MinValue;
             c.CorrectedTick = long.MinValue;
             c.Rendered = sim.CarPose(car);
-            if (c.Settings.Quantised)
-            {
-                c.Predicted = TickRing.Create(h, c.Settings.Lifecycle && settings.MaxStateBytes > sim.StateSize ? settings.MaxStateBytes : sim.StateSize);
-                if (!c.Settings.Lifecycle)
-                {
-                    c.States = StateReceiver.Create(sim.CarCount, h);
-                    c.Scratch = new Buf<QBody>(sim.CarCount > 0 ? sim.CarCount : 1);
-                    c.Scratch.Resize(sim.CarCount);
-                }
-            }
-
             if (c.Settings.Lifecycle)
             {
                 int k = c.Settings.ExtraCount;
@@ -82,8 +87,13 @@ namespace Py.Vehicles
                 c.Extras = new Buf<int>(cars * k > 0 ? cars * k : 1);
                 c.Extras.Resize(cars * k);
             }
-
-            return c;
+            else if (c.Settings.Quantised)
+            {
+                c.Predicted = TickRing.Create(h, sim.StateSize);
+                c.States = StateReceiver.Create(sim.CarCount, h);
+                c.Scratch = new Buf<QBody>(sim.CarCount > 0 ? sim.CarCount : 1);
+                c.Scratch.Resize(sim.CarCount);
+            }
         }
 
         public readonly long Tick => Sim.World.Tick;
@@ -201,6 +211,8 @@ namespace Py.Vehicles
             {
                 bool known = table[v].Valid != 0;
                 int generation = known ? entities[v].Generation : 0;
+                if (v == Car && ProxyGen.Ptr[v] != generation)
+                    new Span<long>(InputTicks.Ptr, InputTicks.Length).Fill(long.MinValue);
                 bool alive = Sim.IsActive(v);
                 if (alive && (!known || ProxyGen.Ptr[v] != generation))
                 {
@@ -317,6 +329,7 @@ namespace Py.Vehicles
         void Rollback(long target)
         {
             bool wasSynced = Synced;
+            int previousGeneration = Settings.Lifecycle ? ProxyGen.Ptr[Car] : 0;
             long predicted = Tick;
             Pose before = Sim.CarPose(Car);
             Pose shown = Rendered;
@@ -362,7 +375,7 @@ namespace Py.Vehicles
             else if (Settings.Quantised) StorePredicted(Newest);
             Applied = Newest;
             StorePoses(Newest);
-            if (!wasSynced || predicted <= Newest)
+            if (!wasSynced || predicted <= Newest || (Settings.Lifecycle && previousGeneration != ProxyGen.Ptr[Car]))
             {
                 Offset = default;
                 Rendered = Sim.CarPose(Car);
@@ -541,6 +554,11 @@ namespace Py.Vehicles
         public void Dispose()
         {
             Sim.Dispose();
+            DisposeBuffers();
+        }
+
+        void DisposeBuffers()
+        {
             Received.Dispose();
             Poses.Dispose();
             InputRing.Dispose();
