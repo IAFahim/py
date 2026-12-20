@@ -6,6 +6,8 @@ A ground, a ramp, a stack of crates, bouncing balls, a character and a car, all 
 2. Menu **py Playground > Build Scene**. It makes `Playground.unity`, `Playground Objects.unity` (the SubScene) and, on the first build only, the assets in `Settings/`.
 3. Press **Play**. WASD moves the character and Space jumps. The arrow keys drive the car and Right Shift is the handbrake.
 
+If a later Play session shows only sky, stop Play mode. On the Unity 7 Linux Vulkan Editor, **Edit > Project Settings > Editor > Enter Play Mode Settings > When entering Play Mode > Reload Code and Scene** restored visibility. Wait for the SubScene to load and check the Game view again before editing physics settings.
+
 **py Playground > Rebuild Scene…** asks before replacing the two scenes and keeps everything in `Settings/`.
 
 ## What to change where
