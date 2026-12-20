@@ -174,10 +174,24 @@ namespace Unity.Entities
         public EntityQuery GetEntityQuery(params EntityQueryDesc[] queries) => default;
         public ComponentTypeHandle<T> GetComponentTypeHandle<T>(bool isReadOnly = false) where T : unmanaged, IComponentData => default;
         public BufferTypeHandle<T> GetBufferTypeHandle<T>(bool isReadOnly = false) where T : unmanaged, IBufferElementData => default;
+        public ComponentLookup<T> GetComponentLookup<T>(bool isReadOnly = false) where T : unmanaged, IComponentData => default;
         public EntityTypeHandle GetEntityTypeHandle() => default;
         public void CompleteDependency() => Dependency.Complete();
         public void RequireForUpdate(EntityQuery query)
         {
+        }
+    }
+
+    public struct ComponentLookup<T> where T : unmanaged, IComponentData
+    {
+        public void Update(ref SystemState state)
+        {
+        }
+
+        public readonly bool TryGetComponent(Entity entity, out T component)
+        {
+            component = default;
+            return false;
         }
     }
 

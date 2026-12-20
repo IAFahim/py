@@ -1,0 +1,117 @@
+#if PY_ENTITIES && UNITY_5_3_OR_NEWER
+using NUnit.Framework;
+using Py.Character;
+using Unity.Entities;
+using Unity.Mathematics;
+using Unity.Transforms;
+using UnityEngine;
+
+namespace Py.Unity
+{
+    public unsafe class PyPlatformerSystemsTests
+    {
+        [Test]
+        public void MixedControllersReplayAcrossWorkerCountsAndProfileChanges()
+        {
+            CollectionAssert.AreEqual(Trace(1), Trace(4));
+        }
+
+        static ulong[] Trace(int workers)
+        {
+            var py = PyWorld.Create(160, workers);
+            var actor = ScriptableObject.CreateInstance<PyCharacterAsset>();
+            var profile = ScriptableObject.CreateInstance<PyPlatformerAsset>();
+            try
+            {
+                using var ecs = new global::Unity.Entities.World("py mixed controllers");
+                var entities = ecs.EntityManager;
+                entities.AddComponentData(entities.CreateEntity(), py);
+                int floor = py.Value->Shapes.AddBox(-V3.Up * 0.5f, new V3(5f, 0.5f, 220f), Q.Identity);
+                py.Value->AddStatic(floor, Pose.Identity, Filter.Default);
+                var definition = actor.ToDefinition();
+                var control = actor.ToControl();
+                var abilities = profile.ToDefinition(definition, control);
+                var focus = Entity.Null;
+                for (int i = 0; i < 132; i++)
+                {
+                    var e = entities.CreateEntity();
+                    var pos = new float3(i % 2 == 0 ? -0.8f : 0.8f, 0.01f, i / 2 * 3f);
+                    entities.AddComponentData(e, LocalTransform.FromPositionRotation(pos, quaternion.identity));
+                    entities.AddComponentData(e, definition);
+                    entities.AddComponentData(e, control);
+                    entities.AddComponentData(e, new PyCharacterInput { Move = i < 2 ? default : new float3(i % 2 == 0 ? 1f : -1f, 0f, 0f) });
+                    entities.AddComponentData(e, new PyCharacterState());
+                    if (i % 2 != 0) continue;
+                    entities.AddComponentData(e, abilities);
+                    entities.AddComponentData(e, new PyPlatformerInput());
+                    entities.AddComponentData(e, new PyPlatformerState());
+                    if (i == 0) focus = e;
+                }
+                var anchor = entities.CreateEntity();
+                entities.AddComponentData(anchor, new PyRopeAnchor { Point = V3.Up * 5f });
+                var zone = entities.CreateEntity();
+                var controller = ecs.CreateSystem<PyCharacterSystem>();
+                var step = ecs.CreateSystem<PyStepSystem>();
+                int standing = -1;
+                int shapes = 0;
+                var trace = new ulong[44];
+                for (int tick = 0; tick < trace.Length; tick++)
+                {
+                    if (tick == 10) entities.SetComponentData(focus, new PyPlatformerInput { Held = PlatformerButtons.Crouch });
+                    if (tick == 12) entities.RemoveComponent<PyPlatformerInput>(focus);
+                    if (tick == 14) entities.AddComponentData(focus, new PyPlatformerInput { Held = PlatformerButtons.Crouch });
+                    if (tick == 15) entities.AddComponent<Disabled>(focus);
+                    if (tick == 17) entities.RemoveComponent<Disabled>(focus);
+                    if (tick == 20) entities.SetComponentData(focus, new PyPlatformerInput { Pressed = PlatformerButtons.Jump });
+                    if (tick == 24) entities.SetComponentData(focus, new PyPlatformerInput { Pressed = PlatformerButtons.Interact });
+                    if (tick == 28) entities.AddComponentData(zone, new PyPlatformerZone
+                    {
+                        Kind = PyPlatformerZoneKind.Water,
+                        Region = new Aabb(new V3(-4f, -2f, -2f), new V3(0f, 10f, 2f)),
+                        Filter = Filter.Default
+                    });
+                    if (tick == 32) entities.RemoveComponent<PyPlatformerZone>(zone);
+                    ecs.SetTime(new global::Unity.Core.TimeData((tick + 1) / 60d, 1f / 60f));
+                    controller.Update(ecs.Unmanaged);
+                    step.Update(ecs.Unmanaged);
+                    entities.CompleteAllTrackedJobs();
+                    trace[tick] = py.Value->Digest();
+                    if (tick == 15 || tick == 16)
+                    {
+                        Assert.IsFalse(entities.HasComponent<PyBody>(focus));
+                        continue;
+                    }
+                    int body = entities.GetComponentData<PyBody>(focus).Id;
+                    int shape = py.Value->Bodies[body].Shape;
+                    var output = entities.GetComponentData<PyPlatformerState>(focus);
+                    Assert.AreEqual(tick != 12 && tick != 13, output.IsActive);
+                    var state = output.Value;
+                    if (tick == 9)
+                    {
+                        standing = shape;
+                        shapes = py.Value->Shapes.Shapes.Length;
+                    }
+                    if (tick == 10 || tick == 14) Assert.AreNotEqual(standing, shape);
+                    if (tick == 12) Assert.AreEqual(standing, shape);
+                    if (tick == 18) Assert.AreEqual(shapes, py.Value->Shapes.Shapes.Length);
+                    if (tick == 20)
+                    {
+                        Assert.AreEqual(PlatformerButtons.None, entities.GetComponentData<PyPlatformerInput>(focus).Pressed);
+                        Assert.Greater(entities.GetComponentData<PyCharacterState>(focus).Velocity.y, 0f);
+                    }
+                    if (tick == 24) Assert.AreEqual(PlatformerMode.Rope, state.Mode);
+                    if (tick == 28) Assert.AreEqual(PlatformerMode.Swim, state.Mode);
+                    if (tick == 32) Assert.AreNotEqual(PlatformerMode.Swim, state.Mode);
+                }
+                return trace;
+            }
+            finally
+            {
+                py.Dispose();
+                Object.DestroyImmediate(actor);
+                Object.DestroyImmediate(profile);
+            }
+        }
+    }
+}
+#endif

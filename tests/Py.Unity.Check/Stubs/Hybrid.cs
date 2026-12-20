@@ -20,10 +20,12 @@ namespace Unity.Entities
         public abstract void Bake(TAuthoring authoring);
 
         public Entity GetEntity(TransformUsageFlags flags) => default;
+        public Entity GetEntity(Component component, TransformUsageFlags flags) => default;
 
         public T DependsOn<T>(T dependency) where T : UnityEngine.Object => dependency;
 
         public T GetComponent<T>() where T : Component => null;
+        public T GetComponent<T>(Component component) where T : Component => null;
 
         public void AddComponent<T>(Entity entity, in T component) where T : unmanaged, IComponentData
         {

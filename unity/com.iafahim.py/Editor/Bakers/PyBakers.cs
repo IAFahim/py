@@ -46,10 +46,17 @@ namespace Py.Unity
                 return;
             }
             var entity = GetEntity(TransformUsageFlags.Dynamic | TransformUsageFlags.WorldSpace);
-            AddComponent(entity, character.ToDefinition());
-            AddComponent(entity, character.ToControl());
+            var definition = character.ToDefinition();
+            var control = character.ToControl();
+            AddComponent(entity, definition);
+            AddComponent(entity, control);
             AddComponent(entity, new PyCharacterInput());
             AddComponent(entity, new PyCharacterState());
+            var platformer = DependsOn(authoring.Platformer);
+            if (platformer == null) return;
+            AddComponent(entity, platformer.ToDefinition(definition, control));
+            AddComponent(entity, new PyPlatformerInput());
+            AddComponent(entity, new PyPlatformerState());
         }
     }
 

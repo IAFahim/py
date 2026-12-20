@@ -1,5 +1,6 @@
 #if PY_ENTITIES && UNITY_5_3_OR_NEWER
 using NUnit.Framework;
+using Py.Character;
 using Unity.Entities;
 using Unity.Jobs;
 using Unity.Mathematics;
@@ -70,6 +71,246 @@ namespace Py.Unity
             var table = entities.AddBuffer<PyVehicleTable>(car);
             for (int i = 0; i < vehicleAsset.TableLength; i++) table.Add(new PyVehicleTable { Value = vehicleAsset.TableValue(i) });
             return car;
+        }
+
+        static Entity Deck(EntityManager entities, float x)
+        {
+            var deck = Dynamic(entities, new float3(x, 0f, 0f));
+            entities.AddComponentData(deck, new PyBodyDefinition
+            {
+                Mode = PyBodyMode.Kinematic,
+                Center = new V3(0f, -0.25f, 0f),
+                Size = new V3(4f, 0.25f, 4f),
+                Material = Material.Default,
+                Filter = Filter.Default
+            });
+            return deck;
+        }
+
+        static Entity Rider(EntityManager entities, PyCharacterAsset asset)
+        {
+            var rider = Runner(entities, asset, 2f);
+            entities.SetComponentData(rider, new PyCharacterInput());
+            return rider;
+        }
+
+        [TestCase(1)]
+        [TestCase(4)]
+        public void DrivenDeckIsReadOnceBeforeCharactersAndCarriesRiderUntilJump(int workers)
+        {
+            var py = PyWorld.Create(96, workers);
+            var asset = ScriptableObject.CreateInstance<PyCharacterAsset>();
+            try
+            {
+                using var ecs = new global::Unity.Entities.World("py driven deck");
+                var entities = ecs.EntityManager;
+                entities.AddComponentData(entities.CreateEntity(), py);
+                var deck = Deck(entities, 0f);
+                var rider = Rider(entities, asset);
+                if (workers > 1)
+                    for (int i = 0; i < 64; i++) Runner(entities, asset, 50f + 2f * i);
+                var spawn = ecs.CreateSystem<PyBodySpawnSystem>();
+                var characters = ecs.CreateSystem<PyCharacterSystem>();
+                var step = ecs.CreateSystem<PyStepSystem>();
+                var systems = new[] { spawn, characters, step };
+                double time = 0;
+                Tick(ecs, systems, 20, ref time);
+                Assert.IsTrue(entities.GetComponentData<PyCharacterState>(rider).IsGrounded);
+                int id = entities.GetComponentData<PyBody>(deck).Id;
+                entities.SetComponentData(deck, LocalTransform.FromPosition(new float3(0.1f, 0f, 0f)));
+                ecs.SetTime(new global::Unity.Core.TimeData(time += Dt, Dt));
+                spawn.Update(ecs.Unmanaged);
+                entities.SetComponentData(deck, LocalTransform.FromPosition(new float3(50f, 0f, 0f)));
+                characters.Update(ecs.Unmanaged);
+                step.Update(ecs.Unmanaged);
+                entities.CompleteDependencyBeforeRW<PyWorld>();
+                Assert.AreEqual(0.1f, py.Value->BodyRef(id).Pose.pos.x, 0.0001f);
+                Assert.AreEqual(2.1f, entities.GetComponentData<LocalTransform>(rider).Position.x, 0.002f);
+                for (int i = 1; i <= 60; i++)
+                {
+                    var target = new Pose(M.AxisAngle(V3.Up, i * (1.5707963f / 60f)), new V3(0.1f + i * 0.1f, 0f, 0f));
+                    entities.SetComponentData(deck, LocalTransform.FromPositionRotation(target.pos.ToUnity(), target.rot.ToUnity()));
+                    Tick(ecs, systems, 1, ref time);
+                    var expected = target.Apply(new V3(2f, 0f, 0f));
+                    var at = entities.GetComponentData<LocalTransform>(rider).Position;
+                    Assert.AreEqual(expected.x, at.x, 0.002f);
+                    Assert.AreEqual(expected.z, at.z, 0.002f);
+                    Assert.IsTrue(entities.GetComponentData<PyCharacterState>(rider).IsGrounded);
+                }
+                var rotation = entities.GetComponentData<LocalTransform>(deck).Rotation;
+                entities.SetComponentData(deck, LocalTransform.FromPositionRotation(new float3(6.2f, 0f, 0f), rotation));
+                entities.SetComponentData(rider, new PyCharacterInput { Jump = true });
+                Tick(ecs, systems, 1, ref time);
+                var state = entities.GetComponentData<PyCharacterState>(rider);
+                Assert.IsFalse(state.IsGrounded);
+                Assert.AreEqual(6f, state.Velocity.x, 0.1f);
+                entities.SetComponentData(deck, LocalTransform.FromPosition(new float3(-10f, 0f, 0f)));
+                Tick(ecs, systems, 1, ref time);
+                var airborne = entities.GetComponentData<LocalTransform>(rider).Position;
+                Assert.Greater(airborne.x, 6.2f);
+                Assert.Greater(airborne.y, 0.1f);
+            }
+            finally
+            {
+                py.Dispose();
+                Object.DestroyImmediate(asset);
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ProfiledRiderCanJumpCatchAndReleaseARopeOnARecycledDeck(bool batch)
+        {
+            var py = PyWorld.Create(32);
+            var asset = ScriptableObject.CreateInstance<PyCharacterAsset>();
+            var profile = ScriptableObject.CreateInstance<PyPlatformerAsset>();
+            try
+            {
+                using var ecs = new global::Unity.Entities.World("py attached rope");
+                var entities = ecs.EntityManager;
+                entities.AddComponentData(entities.CreateEntity(), py);
+                var deck = Deck(entities, 0f);
+                var extra = batch ? Deck(entities, 90f) : Entity.Null;
+                var rider = Rider(entities, asset);
+                var anchor = entities.CreateEntity();
+                var local = new V3(1f, 7f, 0f);
+                entities.AddComponentData(anchor, new PyRopeAnchor { Body = deck, Point = local, RequiresBody = true });
+                entities.AddComponentData(rider, profile.ToDefinition(asset.ToDefinition(), asset.ToControl()));
+                entities.AddComponentData(rider, new PyPlatformerInput());
+                entities.AddComponentData(rider, new PyPlatformerState());
+                var systems = new[] { ecs.CreateSystem<PyBodySpawnSystem>(), ecs.CreateSystem<PyCharacterSystem>(), ecs.CreateSystem<PyStepSystem>() };
+                double time = 0;
+                Tick(ecs, systems, 20, ref time);
+                int id = entities.GetComponentData<PyBody>(deck).Id;
+                Assert.IsTrue(entities.GetComponentData<PyCharacterState>(rider).IsGrounded);
+                entities.SetComponentData(rider, new PyCharacterInput { Jump = true });
+                Tick(ecs, systems, 1, ref time);
+                Assert.IsFalse(entities.GetComponentData<PyCharacterInput>(rider).Jump);
+                entities.SetComponentData(rider, new PyPlatformerInput { Pressed = PlatformerButtons.Interact });
+                Tick(ecs, systems, 1, ref time);
+                Assert.AreEqual(PlatformerButtons.None, entities.GetComponentData<PyPlatformerInput>(rider).Pressed);
+                var target = new Pose(M.AxisAngle(V3.Up, 0.2f), V3.Right * 0.1f);
+                entities.SetComponentData(deck, LocalTransform.FromPositionRotation(target.pos.ToUnity(), target.rot.ToUnity()));
+                Tick(ecs, systems, 1, ref time);
+                var state = entities.GetComponentData<PyPlatformerState>(rider).Value;
+                Assert.AreEqual(PlatformerMode.Rope, state.Mode);
+                Assert.AreEqual(id, state.AnchorBody);
+                Assert.Less(M.Length(state.Anchor - target.Apply(local)), 0.0001f);
+
+                entities.SetEnabled(deck, false);
+                if (batch) entities.DestroyEntity(extra);
+                var replacement = Deck(entities, 50f);
+                var other = batch ? Deck(entities, 80f) : Entity.Null;
+                Tick(ecs, systems, 1, ref time);
+                Assert.IsTrue(entities.GetComponentData<PyBody>(replacement).Id == id || (batch && entities.GetComponentData<PyBody>(other).Id == id));
+                state = entities.GetComponentData<PyPlatformerState>(rider).Value;
+                Assert.AreEqual(PlatformerMode.Air, state.Mode);
+                Assert.IsFalse(state.Anchored);
+                Assert.AreEqual(2f, entities.GetComponentData<LocalTransform>(rider).Position.x, 1f);
+
+                var zone = entities.CreateEntity();
+                entities.AddComponentData(zone, new PyPlatformerZone
+                {
+                    Kind = PyPlatformerZoneKind.Water, Region = new Aabb(new V3(-10f), new V3(10f)), Filter = Filter.Default
+                });
+                Tick(ecs, systems, 1, ref time);
+                Assert.AreEqual(PlatformerMode.Swim, entities.GetComponentData<PyPlatformerState>(rider).Value.Mode);
+                entities.DestroyEntity(zone);
+                entities.SetEnabled(rider, false);
+                Tick(ecs, systems, 1, ref time);
+                Assert.IsFalse(entities.HasComponent<PyBody>(rider));
+                entities.SetEnabled(rider, true);
+                Tick(ecs, systems, 1, ref time);
+                state = entities.GetComponentData<PyPlatformerState>(rider).Value;
+                Assert.AreEqual(PlatformerMode.Air, state.Mode);
+                Assert.IsFalse(state.Anchored);
+            }
+            finally
+            {
+                py.Dispose();
+                Object.DestroyImmediate(asset);
+                Object.DestroyImmediate(profile);
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void RecycledDeckCannotCarryFormerRiderToReplacement(bool disabled)
+        {
+            var py = PyWorld.Create(16);
+            var asset = ScriptableObject.CreateInstance<PyCharacterAsset>();
+            try
+            {
+                using var ecs = new global::Unity.Entities.World("py recycled deck");
+                var entities = ecs.EntityManager;
+                entities.AddComponentData(entities.CreateEntity(), py);
+                var deck = Deck(entities, 0f);
+                var rider = Rider(entities, asset);
+                var systems = new[] { ecs.CreateSystem<PyBodySpawnSystem>(), ecs.CreateSystem<PyCharacterSystem>(), ecs.CreateSystem<PyStepSystem>() };
+                double time = 0;
+                Tick(ecs, systems, 20, ref time);
+                Assert.IsTrue(entities.GetComponentData<PyCharacterState>(rider).IsGrounded);
+                int id = entities.GetComponentData<PyBody>(deck).Id;
+                if (disabled) entities.SetEnabled(deck, false);
+                else entities.DestroyEntity(deck);
+                var other = Deck(entities, 50f);
+                Tick(ecs, systems, 1, ref time);
+                Assert.AreEqual(id, entities.GetComponentData<PyBody>(other).Id);
+                Assert.IsFalse(entities.GetComponentData<PyCharacterState>(rider).IsGrounded);
+                Assert.AreEqual(2f, entities.GetComponentData<LocalTransform>(rider).Position.x, 0.001f);
+                if (!disabled) return;
+                entities.SetEnabled(deck, true);
+                Tick(ecs, systems, 5, ref time);
+                Assert.IsTrue(entities.GetComponentData<PyCharacterState>(rider).IsGrounded);
+                entities.SetComponentData(deck, LocalTransform.FromPosition(new float3(0.25f, 0f, 0f)));
+                Tick(ecs, systems, 1, ref time);
+                Assert.AreEqual(2.25f, entities.GetComponentData<LocalTransform>(rider).Position.x, 0.002f);
+            }
+            finally
+            {
+                py.Dispose();
+                Object.DestroyImmediate(asset);
+            }
+        }
+
+        [Test]
+        public void RecreatingOwnedWorldDropsDeckHistoryAndFreesTrackingBuffers()
+        {
+            long live = PyMemory.Live;
+            var asset = ScriptableObject.CreateInstance<PyCharacterAsset>();
+            try
+            {
+                using var ecs = new global::Unity.Entities.World("py deck ownership");
+                var entities = ecs.EntityManager;
+                var owner = entities.CreateEntity();
+                var settings = new PyWorldSettings { Capacity = 16, Gravity = new V3(0f, -9.81f, 0f), SolverIterations = 4, Substeps = 1 };
+                entities.AddComponentData(owner, settings);
+                var deck = Deck(entities, 0f);
+                var rider = Rider(entities, asset);
+                var systems = new[]
+                {
+                    ecs.CreateSystem<PyWorldBootstrapSystem>(), ecs.CreateSystem<PyBodySpawnSystem>(),
+                    ecs.CreateSystem<PyCharacterSystem>(), ecs.CreateSystem<PyStepSystem>()
+                };
+                double time = 0;
+                Tick(ecs, systems, 20, ref time);
+                Assert.IsTrue(entities.GetComponentData<PyCharacterState>(rider).IsGrounded);
+                entities.DestroyEntity(owner);
+                Tick(ecs, systems, 1, ref time);
+                Assert.IsFalse(entities.HasComponent<PyDriven>(deck));
+                Assert.IsFalse(entities.HasComponent<PyBody>(rider));
+                entities.SetComponentData(deck, LocalTransform.FromPosition(new float3(80f, 0f, 0f)));
+                entities.AddComponentData(entities.CreateEntity(), settings);
+                Tick(ecs, systems, 1, ref time);
+                Assert.IsTrue(entities.HasComponent<PyDriven>(deck));
+                Assert.IsFalse(entities.GetComponentData<PyCharacterState>(rider).IsGrounded);
+                Assert.AreEqual(2f, entities.GetComponentData<LocalTransform>(rider).Position.x, 0.001f);
+            }
+            finally
+            {
+                Object.DestroyImmediate(asset);
+            }
+            Assert.AreEqual(live, PyMemory.Live);
         }
 
         [Test]

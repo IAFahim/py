@@ -33,12 +33,15 @@ namespace Py.Unity
     {
         public World* Value;
         public int Lifetime;
+        public PyCharacterHost* Characters;
+        public PyDrivenFrame* Driven;
     }
 
     unsafe struct PyWorldBindings
     {
         internal EntityQuery Worlds;
         internal Entity Session;
+        internal PyWorldBinding Binding;
         EntityQuery sessionQuery;
         EntityQuery boundBodies;
         EntityQuery drivenBodies;
@@ -67,12 +70,13 @@ namespace Py.Unity
             if (!sessionQuery.IsEmptyIgnoreFilter)
             {
                 Session = sessionQuery.GetSingletonEntity();
-                var bound = entities.GetComponentData<PyWorldBinding>(Session);
-                if (bound.Value == current.Value && bound.Lifetime == current.Lifetime) return current;
+                Binding = entities.GetComponentData<PyWorldBinding>(Session);
+                if (Binding.Value == current.Value && Binding.Lifetime == current.Lifetime) return current;
                 Clear(entities);
             }
             Session = entities.CreateEntity();
-            entities.AddComponentData(Session, new PyWorldBinding { Value = current.Value, Lifetime = current.Lifetime });
+            Binding = new PyWorldBinding { Value = current.Value, Lifetime = current.Lifetime };
+            entities.AddComponentData(Session, Binding);
             return current;
         }
 
