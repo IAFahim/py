@@ -234,6 +234,19 @@ public static void Shove(ref World world, int body, V3 impulse) =>
 
 Other things you can do to a body: `world.Remove(id)`, `world.SetMass(id, mass)`, `world.SetStaticPose(id, pose)` for a static body you move rarely, `world.SetBullet(id, true)` for small fast bodies, and `world.Wake(id)` if it fell asleep.
 
+### Change a collider on a physics tick
+
+Create both shapes and materials before the first snapshot. Choose one at a tick boundary after all earlier jobs have finished. This example switches a barrier between two existing shapes.
+
+```csharp
+public static bool SetBarrier(ref World world, int body, int open, int closed, ushort surface, bool raised) =>
+    world.TrySetCollider(body, raised ? open : closed, surface, Filter.Default);
+```
+
+`TrySetCollider` returns false for a missing or dead body, an invalid shape index or an unknown material. Repeating an unchanged assignment succeeds without waking the body. A replacement preserves the body ID, pose and reporting flags. A dynamic body keeps its mass, linear velocity and world spin. Its centre of mass and inertia follow the new shape. A kinematic body keeps its driven pivot. The supplied filter becomes the base filter. An active `ModeSpan` with `ReplaceFilter` takes precedence until it ends.
+
+`Step` refreshes the broadphase. For queries between editing and stepping, call `world.UpdateBroadphase()` once after the edits. Enable `BodyFlags.ReportContacts` or `BodyFlags.ReportTriggers` on a participant to receive events. The world snapshot stores the selected shape index, material and filter. Replay uses the same preloaded shape collection.
+
 ## 5. Joints
 
 A joint links two bodies, or a body and the world (`Joint.World`). Anchors and frames are in each body's local space; for `Joint.World` they are world positions. Make the joint with a `Joint.*` builder, change any field you like, then `world.AddJoint` it.
