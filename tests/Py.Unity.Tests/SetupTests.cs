@@ -293,6 +293,101 @@ public unsafe class SetupTests : IDisposable
         }
     }
 
+    [Fact]
+    public void MixedWheelRangesGrowOnceAndKeepEveryColumnTogether()
+    {
+        var host = PyVehicleHost.Create();
+        var wheels = stackalloc PyWheel[VehicleSimulation.MaxWheelsPerVehicle];
+        try
+        {
+            for (int w = 0; w < VehicleSimulation.MaxWheelsPerVehicle; w++)
+                wheels[w] = new PyWheel
+                {
+                    Spec = new WheelSpec { Radius = w + 1f },
+                    State = new WheelState { AngularVelocity = w + 2f },
+                    Contact = new WheelContact { Body = w + 3 }
+                };
+            void GatherAll(PyWheel* input)
+            {
+                host.Clear();
+                for (int count = 1; count <= VehicleSimulation.MaxWheelsPerVehicle; count++)
+                    host.Gather(count, new VehicleSpec { WheelCount = count }, default, default, input, count, null, 0);
+            }
+            GatherAll(wheels);
+            var specs = host.WheelSpecs.Ptr;
+            var states = host.Wheels.Ptr;
+            var contacts = host.Contacts.Ptr;
+            long allocated = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 120; i++) GatherAll(wheels);
+            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - allocated);
+            Assert.True(specs == host.WheelSpecs.Ptr && states == host.Wheels.Ptr && contacts == host.Contacts.Ptr);
+            int next = 0;
+            for (int car = 0; car < host.Count; car++)
+            {
+                Assert.Equal(next, host.Specs[car].FirstWheel);
+                Assert.Equal(0, host.Specs[car].Disabled);
+                for (int w = 0; w <= car; w++, next++)
+                {
+                    Assert.Equal(w + 1f, host.WheelSpecs[next].Radius);
+                    Assert.Equal(w + 2f, host.Wheels[next].AngularVelocity);
+                    Assert.Equal(w + 3, host.Contacts[next].Body);
+                }
+            }
+            Assert.Equal(next, host.WheelSpecs.Length);
+            Assert.Equal(next, host.Wheels.Length);
+            Assert.Equal(next, host.Contacts.Length);
+        }
+        finally
+        {
+            host.Dispose();
+        }
+    }
+
+    [Fact]
+    public void MalformedBuffersCannotUseAnotherCarsTorqueOrGears()
+    {
+        var host = PyVehicleHost.Create();
+        try
+        {
+            var asset = UnityEngine.ScriptableObject.CreateInstance<PyVehicleAsset>();
+            var def = asset.ToDefinition();
+            var wheels = stackalloc PyWheel[asset.Wheels.Length];
+            for (int i = 0; i < asset.Wheels.Length; i++) wheels[i] = new PyWheel { Spec = asset.ToWheel(i) };
+            var table = stackalloc float[asset.TableLength];
+            for (int i = 0; i < asset.TableLength; i++) table[i] = asset.TableValue(i);
+            for (int fault = 0; fault < 9; fault++)
+            {
+                var spec = def.Spec;
+                int values = asset.TableLength;
+                int count = asset.Wheels.Length;
+                switch (fault)
+                {
+                    case 0: values = 0; break;
+                    case 1: values--; break;
+                    case 2: spec.TorqueCurveStart = -1; break;
+                    case 3: spec.ForwardGearCount = int.MaxValue; break;
+                    case 4: spec.ReverseGearStart = int.MaxValue; break;
+                    case 5: spec.TorqueCurveCount = -1; break;
+                    case 6: count--; break;
+                    case 7: count = 0; break;
+                    case 8: spec.ForwardGearStart = -1; break;
+                }
+                host.Clear();
+                host.Gather(3, spec, default, default, wheels, count, table, values);
+                host.Gather(5, def.Spec, default, default, wheels, asset.Wheels.Length, table, asset.TableLength);
+                Assert.NotEqual(0, host.Specs[0].Disabled);
+                Assert.Equal(0, host.Specs[1].Disabled);
+                Assert.Equal(asset.TableLength, host.Table.Length);
+                Assert.Equal(asset.ReverseGear, host.Table[host.Specs[1].ReverseGearStart]);
+                Assert.Equal(5, host.Bodies[1]);
+            }
+        }
+        finally
+        {
+            host.Dispose();
+        }
+    }
+
     static void AssertFieldsEqual<T>(T expected, T actual) where T : struct
     {
         foreach (var f in typeof(T).GetFields(BindingFlags.Public | BindingFlags.Instance))

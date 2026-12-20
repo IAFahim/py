@@ -121,21 +121,44 @@ namespace Py.Unity
             Table.Clear();
         }
 
+        static bool Fits(int start, int count, int length) =>
+            count == 0 || ((uint)start <= (uint)length && (uint)count <= (uint)(length - start));
+
         public int Gather(int body, in VehicleSpec spec, in PyVehicleState state, in PyVehicleInput input, PyWheel* wheels, int wheelCount, float* table, int tableCount)
         {
             var placed = spec;
+            if (wheels == null || (uint)wheelCount > VehicleSimulation.MaxWheelsPerVehicle) wheelCount = 0;
+            if (wheelCount == 0 || (spec.WheelCount != 0 && spec.WheelCount != wheelCount) ||
+                tableCount < 0 || (tableCount != 0 && table == null) ||
+                !Fits(spec.TorqueCurveStart, spec.TorqueCurveCount, tableCount) ||
+                !Fits(spec.ForwardGearStart, spec.ForwardGearCount, tableCount) ||
+                !Fits(spec.ReverseGearStart, spec.ReverseGearCount, tableCount))
+            {
+                placed.Disabled = 1;
+                placed.TorqueCurveStart = placed.ForwardGearStart = placed.ReverseGearStart = 0;
+                placed.TorqueCurveCount = placed.ForwardGearCount = placed.ReverseGearCount = 0;
+                tableCount = 0;
+            }
             int tableStart = Table.Length;
             placed.FirstWheel = WheelSpecs.Length;
             placed.WheelCount = wheelCount;
             placed.TorqueCurveStart += tableStart;
             placed.ForwardGearStart += tableStart;
             placed.ReverseGearStart += tableStart;
+            int end = placed.FirstWheel + wheelCount;
+            if (end > WheelSpecs.Capacity) WheelSpecs.Reserve(end);
+            if (end > Wheels.Capacity) Wheels.Reserve(end);
+            if (end > Contacts.Capacity) Contacts.Reserve(end);
+            var specs = WheelSpecs.Ptr + placed.FirstWheel;
+            var states = Wheels.Ptr + placed.FirstWheel;
+            var contacts = Contacts.Ptr + placed.FirstWheel;
             for (int w = 0; w < wheelCount; w++)
             {
-                WheelSpecs.Add(wheels[w].Spec);
-                Wheels.Add(wheels[w].State);
-                Contacts.Add(wheels[w].Contact);
+                specs[w] = wheels[w].Spec;
+                states[w] = wheels[w].State;
+                contacts[w] = wheels[w].Contact;
             }
+            WheelSpecs.Length = Wheels.Length = Contacts.Length = end;
             Table.AddRange(table, tableCount);
             Chassis.Add(default);
             Specs.Add(placed);

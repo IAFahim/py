@@ -16,6 +16,7 @@ namespace Py.Unity
             var t = transform;
             Gizmos.matrix = Matrix4x4.TRS(t.position, t.rotation, Vector3.one);
             Gizmos.DrawWireCube(Vector3.zero, Vehicle.Size);
+            if (Vehicle.Wheels == null) return;
             foreach (var wheel in Vehicle.Wheels)
             {
                 var rest = wheel.Position - new Vector3(0f, Vehicle.SuspensionLength, 0f);

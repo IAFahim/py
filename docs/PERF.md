@@ -24,6 +24,18 @@ For this comparison a temporary local package included the original systems, a s
 
 A second 192/48 test moved runners 100 metres farther away to keep them off the road for 420 ticks. Over the last 360 ticks the paired reduction was 40.9%. With the original lane spacing a runner hits a car around tick 390, so the test for wheels turning forward no longer describes the scene. A separate replay checks the collision. Editor timings vary with other work on the machine. They exclude rendering and networking. The empty case had a slightly higher p95, and one early run under heavy load also regressed at the tail for one character and one car.
 
+### Packing vehicle inputs
+
+The Unity adapter validates the torque and gear ranges within each vehicle's own table before adding the offset into the shared array. It reserves each wheel column once for the car, then writes all its wheels. Wheel counts from 1 to 32 are tested together.
+
+Against `0982bd9` on the same Linux machine, nine paired .NET 10 runs pinned to one logical CPU gathered 48 four-wheel cars 20,000 times per iteration, with tiered compilation off. The median fell from 49.86 to 40.21 ns per car. The median paired change was −18.5% in time, −15.4% in cycles and −13.5% in retired instructions. Cache and branch misses changed by +0.1% and +1.1%. The checks alone increased instructions by 13.5%. The improvement came from moving the capacity checks out of the wheel loop.
+
+The separate BenchmarkDotNet short run measured 34.93 ns to gather and 11.99 ns to scatter per car with no managed allocations. This measures the compiled C# adapter against the Unity check assemblies. Use the Play Mode timings above for the complete ECS path.
+
+```sh
+dotnet run -c Release --project benchmarks/Py.Adapter.Bench -- --job short --filter '*VehicleBufferBench*'
+```
+
 ## Multiplayer and world budgets, 21 December 2026
 
 Start with the cost of the whole simulation. A faster queue, smaller history or cheaper setup does not scale every frame by the same factor. These are x64 .NET 10 Release numbers on Ryzen 5 8500G Linux PCs, with tiered compilation off. All measurements are specific to their workloads.

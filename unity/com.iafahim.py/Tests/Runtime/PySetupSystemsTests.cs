@@ -503,6 +503,47 @@ namespace Py.Unity
         }
 
         [Test]
+        public void TruncatedVehicleBuffersOnlySuspendTheirOwnDrivetrain()
+        {
+            var py = PyWorld.Create(16, 2);
+            var asset = ScriptableObject.CreateInstance<PyVehicleAsset>();
+            try
+            {
+                using var ecs = new global::Unity.Entities.World("py truncated tables");
+                var entities = ecs.EntityManager;
+                entities.AddComponentData(entities.CreateEntity(), py);
+                int floor = py.Value->Shapes.AddBox(new V3(0f, -0.5f, 0f), new V3(100f, 0.5f, 100f), Q.Identity);
+                py.Value->AddStatic(floor, Pose.Identity, Filter.Default);
+                var first = Vehicle(entities, asset);
+                var second = Vehicle(entities, asset);
+                entities.SetComponentData(second, LocalTransform.FromPosition(new float3(-10f, 0.75f, 0f)));
+                entities.GetBuffer<PyVehicleTable>(first).Clear();
+                var systems = new[] { ecs.CreateSystem<PyVehicleSystem>(), ecs.CreateSystem<PyStepSystem>() };
+                double time = 0;
+                Tick(ecs, systems, 3, ref time);
+                Assert.AreEqual(0, entities.GetComponentData<PyVehicleState>(first).State.Gear);
+                Assert.Greater(entities.GetComponentData<PyVehicleState>(second).State.Gear, 0);
+                var table = entities.GetBuffer<PyVehicleTable>(first);
+                for (int i = 0; i < asset.TableLength; i++) table.Add(new PyVehicleTable { Value = asset.TableValue(i) });
+                var rear = entities.GetBuffer<PyWheel>(second);
+                rear.RemoveAt(rear.Length - 1);
+                Tick(ecs, systems, 3, ref time);
+                Assert.Greater(entities.GetComponentData<PyVehicleState>(first).State.Gear, 0);
+                Assert.AreEqual(0f, entities.GetComponentData<PyVehicleState>(second).Telemetry.EngineTorque);
+                rear = entities.GetBuffer<PyWheel>(second);
+                rear.Add(new PyWheel { Spec = asset.ToWheel(rear.Length) });
+                Tick(ecs, systems, 120, ref time);
+                Assert.Greater(entities.GetComponentData<LocalTransform>(first).Position.z, 1f);
+                Assert.Greater(entities.GetComponentData<LocalTransform>(second).Position.z, 1f);
+            }
+            finally
+            {
+                py.Dispose();
+                Object.DestroyImmediate(asset);
+            }
+        }
+
+        [Test]
         public void IncompleteControllersRetireAndRebindWithoutReplayingOldInputs()
         {
             var py = PyWorld.Create(16, 4);
