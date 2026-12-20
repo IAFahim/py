@@ -199,6 +199,60 @@ namespace Py.Character
             Platforms.Length = last;
         }
 
+        public void ReleaseBodyReferences(int body) => ReleaseBodyReferences(body, default);
+
+        public void ReleaseBodyReferences(ReadOnlySpan<byte> retiredByBody) => ReleaseBodyReferences(CharacterConstants.None, retiredByBody);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static bool Released(int id, int body, ReadOnlySpan<byte> retiredByBody) =>
+            id >= 0 && (id == body || ((uint)id < (uint)retiredByBody.Length && retiredByBody[id] != 0));
+
+        internal void ReleaseBodyReferences(int body, ReadOnlySpan<byte> retiredByBody)
+        {
+            if (body >= 0) RemovePlatform(body);
+            else
+            {
+                if (retiredByBody.IsEmpty) return;
+                for (int p = PlatformBodies.Length - 1; p >= 0; p--)
+                {
+                    int id = PlatformBodies.Ptr[p];
+                    if (Released(id, body, retiredByBody)) RemovePlatform(id);
+                }
+            }
+            for (int i = 0; i < States.Length; i++)
+            {
+                ref var b = ref States.Ptr[i];
+                if (Released(b.Parent, body, retiredByBody))
+                {
+                    b.RelativeVelocity += b.ParentVelocity;
+                    b.ParentVelocity = default;
+                    b.Parent = CharacterConstants.None;
+                    b.ParentLocalAnchorPoint = default;
+                    b.RotationFromParent = Q.Identity;
+                }
+                if (Released(b.PreviousParent, body, retiredByBody)) b.PreviousParent = CharacterConstants.None;
+                if (Released(b.GroundHit.Body, body, retiredByBody))
+                {
+                    b.IsGrounded = false;
+                    b.WasGroundedBeforeCharacterUpdate = false;
+                    b.GroundHit = BasicHit.None;
+                    RestStates.Ptr[i] = default;
+                }
+                int count = StatefulCounts.Ptr[i];
+                var hits = Stateful.Ptr + (long)i * StatefulCapacity;
+                int kept = 0;
+                for (int j = 0; j < count; j++)
+                {
+                    if (Released(hits[j].Hit.Hit.Body, body, retiredByBody)) continue;
+                    if (j != kept) hits[kept] = hits[j];
+                    kept++;
+                }
+                if (kept == count) continue;
+                StatefulCounts.Ptr[i] = kept;
+                for (int j = kept; j < count; j++) hits[j] = default;
+            }
+        }
+
         public readonly bool HasTrackedTransform(in World world, int body)
         {
             if (PlatformOf(body) < 0) return false;

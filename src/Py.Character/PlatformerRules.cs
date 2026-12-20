@@ -74,6 +74,38 @@ namespace Py.Character
             Inputs.Length = last;
         }
 
+        public void ReleaseBodyReferences(ref CharacterSystem characters, int body)
+        {
+            var anchors = default(Buf<RopeAnchor>);
+            ReleaseBodyReferences(ref characters, body, default, ref anchors);
+        }
+
+        public void ReleaseBodyReferences(ref CharacterSystem characters, int body, ref Buf<RopeAnchor> bodyAnchors) =>
+            ReleaseBodyReferences(ref characters, body, default, ref bodyAnchors);
+
+        public void ReleaseBodyReferences(ref CharacterSystem characters, ReadOnlySpan<byte> retiredByBody, ref Buf<RopeAnchor> bodyAnchors) =>
+            ReleaseBodyReferences(ref characters, CharacterConstants.None, retiredByBody, ref bodyAnchors);
+
+        void ReleaseBodyReferences(ref CharacterSystem characters, int body, ReadOnlySpan<byte> retiredByBody, ref Buf<RopeAnchor> bodyAnchors)
+        {
+            if (body < 0 && retiredByBody.IsEmpty) return;
+            characters.ReleaseBodyReferences(body, retiredByBody);
+            for (int i = 0; i < States.Length; i++)
+            {
+                ref var st = ref States.Ptr[i];
+                if (st.Anchored && CharacterSystem.Released(st.AnchorBody, body, retiredByBody))
+                    Platformer.ReleaseAnchor(ref st);
+            }
+            int kept = 0;
+            for (int j = 0; j < bodyAnchors.Length; j++)
+            {
+                if (CharacterSystem.Released(bodyAnchors.Ptr[j].Body, body, retiredByBody)) continue;
+                if (j != kept) bodyAnchors.Ptr[kept] = bodyAnchors.Ptr[j];
+                kept++;
+            }
+            bodyAnchors.Length = kept;
+        }
+
         public readonly PlatformerRules Rules(in PlatformerEnv env) => new PlatformerRules
         {
             Base = Base,

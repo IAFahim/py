@@ -9,6 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Py\Py.csproj" />
+    <ProjectReference Include="..\..\src\Py.Character\Py.Character.csproj" />
     <ProjectReference Include="..\..\src\Py.Vehicles\Py.Vehicles.csproj" />
     <Compile Include="..\..\tests\Py.Vehicles.Tests\Support\*.cs" />
   </ItemGroup>
