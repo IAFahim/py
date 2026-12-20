@@ -35,7 +35,6 @@ namespace Py
         public Buf<ulong> BodyColors;
         public Buf<int> ColorLanes;
         public Buf<int> ColorStart;
-        public Buf<int> ColorPoints;
         public Buf<int> ColorSplit;
         public int ColorCount;
         public int PointCount;
@@ -86,7 +85,6 @@ namespace Py
             BodyColors.Dispose();
             ColorLanes.Dispose();
             ColorStart.Dispose();
-            ColorPoints.Dispose();
             ColorSplit.Dispose();
             WakeMarks.Dispose();
             Woken.Dispose();

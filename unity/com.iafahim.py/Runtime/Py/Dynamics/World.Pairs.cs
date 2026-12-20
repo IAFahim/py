@@ -115,10 +115,12 @@ namespace Py
             if (dyn.LeafBase.Length != nodes || dyn.LeafBuilds != tree.Builds)
             {
                 dyn.LeafBase.Resize(nodes);
-                dyn.Leaves.Resize(TreePairs.Leaves(tree.Wide.Ptr, nodes, dyn.LeafBase.Ptr));
+                int leaves = TreePairs.Leaves(tree.Wide.Ptr, nodes, dyn.LeafBase.Ptr);
+                if (dyn.Leaves.Capacity == 0 && leaves > 1 && leaves <= 4) dyn.Leaves = AlignedBuf<LeafBlock>.Exact(4);
+                ResizeScratch(ref dyn.Leaves, leaves);
                 dyn.LeafBuilds = tree.Builds;
             }
-            dyn.SweptNodes.Resize(nodes);
+            ResizeScratch(ref dyn.SweptNodes, nodes);
             s->Roles = dyn.Roles.Ptr;
             s->Tree = new TreePairJob
             {

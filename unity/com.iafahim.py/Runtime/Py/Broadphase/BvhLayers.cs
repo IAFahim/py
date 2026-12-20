@@ -75,6 +75,8 @@ namespace Py
             return m;
         }
 
+        internal readonly bool Excludes(in Filter filter) => Wide.Length == 0 || (LayersReady && LayerMask(layers.Ptr, filter) == 0);
+
         [SkipLocalsInit]
         internal readonly void SweepLayered<C>(in V3 origin, in V3 delta, in V3 inflate, float maxFraction, in Filter filter, ref C visitor) where C : struct, ISweepVisitor
         {

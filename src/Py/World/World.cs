@@ -77,6 +77,8 @@ namespace Py
             w.Bounds = new Buf<Aabb>(capacity);
             w.Materials = new Buf<Material>(8);
             w.Materials.Add(Material.Default);
+            w.Spans = Buf<ModeSpan>.Exact(2);
+            w.Pushes = Buf<Push>.Exact(4);
             w.StaticIds = new Buf<int>(capacity);
             w.DynamicIds = new Buf<int>(capacity);
             w.StaticTree.Indexed = true;

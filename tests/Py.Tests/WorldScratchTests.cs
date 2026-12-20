@@ -261,7 +261,7 @@ public unsafe class WorldScratchTests
     }
 
     [Fact]
-    public void IsolatedBodiesPayForGeometryAndInputsOnFirstUse()
+    public void SmallWorldStartsWithRoomForCommandsAndAddsMeshStorageOnDemand()
     {
         requested = allocations = releases = 0;
         Assert.True(PyMemory.SetAllocator(&Allocate, &Release));
@@ -283,6 +283,7 @@ public unsafe class WorldScratchTests
             Assert.Equal(before, allocations);
             w.AddPush(new Push { Body = 1, Impulse = V3.Up });
             w.AddSpan(new ModeSpan { Body = 2, SetMode = Modes.NoCollide, StartTick = w.Tick, EndTick = w.Tick + 2 });
+            Assert.Equal(before, allocations);
             w.Step();
             Assert.True(w.MotionRef(1).Linear.y > 0f);
             Assert.Equal(Modes.NoCollide, w.BodyRef(2).Mode & Modes.NoCollide);
