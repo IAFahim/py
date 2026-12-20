@@ -45,6 +45,7 @@ namespace Py.Bench
         public static int Main(string[] args)
         {
             if (args.Length > 0 && args[0] == "hitbox-ids") return HitboxIds.Run();
+            if (args.Length > 0 && args[0] == "memory") return WorldMemoryBench.Run(args);
             if (args.Length > 0 && args[0] == "soak") return SoakBench.Run(args);
             if (args.Length > 0 && args[0] == "solver") return SolverBench.Run(args);
             if (args.Length > 0 && args[0] == "stages") return SolverBench.Stages(args);

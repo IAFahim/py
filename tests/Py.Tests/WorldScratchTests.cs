@@ -1,0 +1,128 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using Xunit;
+
+namespace Py.Tests;
+
+[Collection(nameof(Alone))]
+public unsafe class WorldScratchTests
+{
+    static long requested;
+    static long releases;
+    static long allocations;
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    static void* Allocate(nuint bytes, nuint alignment)
+    {
+        Interlocked.Add(ref requested, (long)bytes);
+        Interlocked.Increment(ref allocations);
+        return NativeMemory.AlignedAlloc(bytes, alignment);
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    static void Release(void* p)
+    {
+        Interlocked.Increment(ref releases);
+        NativeMemory.AlignedFree(p);
+    }
+
+    static World Scene(int capacity, int statics = 1)
+    {
+        var w = World.Create(capacity);
+        w.Solver.SleepVelocity = -1f;
+        int sphere = w.Shapes.AddSphere(V3.Zero, 0.5f);
+        w.AddStatic(w.Shapes.AddBox(new V3(0f, -0.5f, 0f), new V3(30f, 0.5f, 30f), Q.Identity), Pose.Identity, Filter.Default);
+        for (int i = 1; i < statics; i++)
+            w.AddStatic(sphere, new Pose(Q.Identity, new V3(10f + i % 64, 0.5f, i / 64)), Filter.Default);
+        w.AddDynamic(sphere, new Pose(Q.Identity, new V3(0f, 0.5f, 0f)), 1f, Filter.Default);
+        return w;
+    }
+
+    [Theory]
+    [InlineData(16, 1, 82000)]
+    [InlineData(16, 4, 110000)]
+    [InlineData(1024, 1, 360000)]
+    public void SmallScenesStayWithinNativeBudgetAndReuseAllScratch(int capacity, int workers, int budget)
+    {
+        requested = allocations = releases = 0;
+        Assert.True(PyMemory.SetAllocator(&Allocate, &Release));
+        World w = default;
+        try
+        {
+            w = Scene(capacity);
+            for (int t = 0; t < 16; t++) w.Step(workers);
+            var shared = w.Jobs(out _, out _, out _, out _);
+            for (int k = 0; k < workers; k++) Assert.True(shared->Scratch[k].Keys.IsCreated);
+            Assert.Equal(1, w.ContactPointCount);
+            Assert.InRange(requested, 1, budget);
+            long before = allocations;
+            long managed = GC.GetAllocatedBytesForCurrentThread();
+            for (int t = 0; t < 64; t++) w.Step(workers);
+            managed = GC.GetAllocatedBytesForCurrentThread() - managed;
+            Assert.Equal(0, managed);
+            Assert.Equal(before, allocations);
+            Assert.Equal(1, w.ContactPointCount);
+        }
+        finally
+        {
+            PyMemory.ResetAllocator();
+            w.Dispose();
+        }
+        Assert.Equal(allocations, releases);
+    }
+
+    [Fact]
+    public void StaticBodiesDoNotNeedSolverStates()
+    {
+        var w = Scene(4096, 4095);
+        try
+        {
+            w.UpdateBroadphase();
+            requested = 0;
+            Assert.True(PyMemory.SetAllocator(&Allocate, &Release));
+            w.Step();
+            Assert.Equal(1, w.ContactPointCount);
+            Assert.InRange(requested, 1, 220000);
+        }
+        finally
+        {
+            PyMemory.ResetAllocator();
+            w.Dispose();
+        }
+    }
+
+    [Fact]
+    public void GrowingContactAndWorkerBuffersRetainIndependentResults()
+    {
+        var one = Scene(16);
+        var many = Scene(16);
+        try
+        {
+            for (int count = 1; count <= 256; count *= 2)
+            {
+                for (int i = one.BodyCount - 1; i < count; i++)
+                {
+                    var pose = new Pose(Q.Identity, new V3(i % 16 * 1.5f, 0.5f, i / 16 * 1.5f));
+                    one.AddDynamic(one.Bodies[1].Shape, pose, 1f, Filter.Default);
+                    many.AddDynamic(many.Bodies[1].Shape, pose, 1f, Filter.Default);
+                }
+                one.Step();
+                many.Step(Math.Min(count, 4));
+                Assert.Equal(count, many.ContactPointCount);
+                Assert.Equal(one.Digest(), many.Digest());
+                Assert.Equal(0, many.PairPathMismatches(512));
+            }
+            many.Remove(0);
+            many.Step(2);
+            Assert.Equal(0, many.ContactPointCount);
+            Assert.Equal(0, many.BlockCount);
+            for (int c = 0; c <= World.MaxColors; c++) Assert.Equal(0, many.ColorLaneCount(c));
+            Assert.Equal(256, one.ContactPointCount);
+        }
+        finally
+        {
+            one.Dispose();
+            many.Dispose();
+        }
+    }
+}
