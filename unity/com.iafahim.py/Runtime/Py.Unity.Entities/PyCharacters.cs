@@ -1,6 +1,8 @@
 #if PY_ENTITIES
 using System;
 using Py.Character;
+using Unity.Burst;
+using Unity.Jobs;
 using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
 using Unity.Entities;
@@ -42,6 +44,16 @@ namespace Py.Unity
         public int Body;
     }
 
+    [BurstCompile(FloatPrecision.High, FloatMode.Strict)]
+    public unsafe struct PyCharacterTickJob : IJob
+    {
+        [NativeDisableUnsafePtrRestriction] public World* World;
+        [NativeDisableUnsafePtrRestriction] public PyCharacterHost* Host;
+        public float DeltaTime;
+
+        public void Execute() => Host->Tick(ref *World, DeltaTime);
+    }
+
     public unsafe struct PyCharacterHost : IDisposable
     {
         public CharacterSystem Characters;
@@ -59,11 +71,13 @@ namespace Py.Unity
 
         public readonly int Count => Characters.Count;
 
-        public int Add(ref World world, in PyCharacterDefinition character, Pose pose)
+        public int Add(ref World world, in PyCharacterDefinition character, Pose pose) => Add(ref world, character, pose, default);
+
+        internal int Add(ref World world, in PyCharacterDefinition character, Pose pose, PySuspendedShape saved)
         {
             var mid = new V3(0f, character.Height * 0.5f, 0f);
             var halfSegment = new V3(0f, M.Max(0f, character.Height * 0.5f - character.Radius), 0f);
-            int shape = world.Shapes.AddCapsule(mid - halfSegment, mid + halfSegment, character.Radius);
+            int shape = saved.Capsule(ref world.Shapes, mid - halfSegment, mid + halfSegment, character.Radius);
             int index = Characters.Add(ref world, shape, pose, character.Filter, character.Properties);
             return Characters.Bodies.Ptr[index];
         }
@@ -129,39 +143,38 @@ namespace Py.Unity
     [UpdateBefore(typeof(PyStepSystem))]
     public unsafe partial struct PyCharacterSystem : ISystem, ISystemStartStop
     {
-        EntityQuery worldQuery;
+        PyWorldBindings bindings;
         EntityQuery pendingQuery;
         EntityQuery liveQuery;
         EntityQuery removedQuery;
         EntityTypeHandle entityType;
         NativeList<ArchetypeChunk> liveChunks;
         PyCharacterHost* host;
-        Entity hostWorld;
+        Entity hostBinding;
 
         public void OnCreate(ref SystemState state)
         {
-            worldQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyWorld>());
+            bindings.Create(ref state);
             pendingQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyCharacterDefinition>(), ComponentType.ReadOnly<LocalTransform>(), ComponentType.Exclude<PyBody>());
             liveQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyCharacterCleanup>(), ComponentType.ReadOnly<PyBody>(), ComponentType.ReadOnly<PyCharacterControl>(), ComponentType.ReadWrite<PyCharacterInput>(), ComponentType.ReadWrite<PyCharacterState>());
             removedQuery = PyBodies.RemovedQuery<PyCharacterCleanup, PyCharacterDefinition>(ref state);
             entityType = state.GetEntityTypeHandle();
-            state.RequireForUpdate(worldQuery);
+            state.RequireForUpdate(bindings.Worlds);
         }
 
         public void OnUpdate(ref SystemState state)
         {
-            if (pendingQuery.IsEmptyIgnoreFilter && liveQuery.IsEmptyIgnoreFilter && removedQuery.IsEmptyIgnoreFilter) return;
-            var world = worldQuery.GetSingleton<PyWorld>().Value;
+            var world = bindings.Resolve(state.EntityManager).Value;
             if (world == null) return;
+            if (host != null && !hostBinding.Equals(bindings.Session)) ReleaseHost();
+            if (pendingQuery.IsEmptyIgnoreFilter && liveQuery.IsEmptyIgnoreFilter && removedQuery.IsEmptyIgnoreFilter) return;
             var entities = state.EntityManager;
             entities.CompleteDependencyBeforeRW<LocalTransform>();
-            var worldEntity = worldQuery.GetSingletonEntity();
-            if (host != null && !hostWorld.Equals(worldEntity)) ReleaseHost();
             if (host == null)
             {
                 host = (PyCharacterHost*)UnsafeUtility.Malloc(sizeof(PyCharacterHost), 64, Allocator.Persistent);
                 *host = PyCharacterHost.Create();
-                hostWorld = worldEntity;
+                hostBinding = bindings.Session;
             }
             if (!removedQuery.IsEmptyIgnoreFilter)
             {
@@ -169,7 +182,9 @@ namespace Py.Unity
                 for (int i = 0; i < removed.Length; i++)
                 {
                     var e = removed[i];
-                    host->Remove(ref *world, entities.GetComponentData<PyCharacterCleanup>(e).Body);
+                    int id = entities.GetComponentData<PyCharacterCleanup>(e).Body;
+                    PySuspendedShape.Save(entities, e, *world, id);
+                    host->Remove(ref *world, id);
                     entities.RemoveComponent<PyBody>(e);
                 }
                 removed.Dispose();
@@ -181,7 +196,7 @@ namespace Py.Unity
                 for (int i = 0; i < pending.Length; i++)
                 {
                     var e = pending[i];
-                    int body = host->Add(ref *world, entities.GetComponentData<PyCharacterDefinition>(e), PyBodies.PoseOf(entities.GetComponentData<LocalTransform>(e)));
+                    int body = host->Add(ref *world, entities.GetComponentData<PyCharacterDefinition>(e), PyBodies.PoseOf(entities.GetComponentData<LocalTransform>(e)), PySuspendedShape.Take(entities, e));
                     entities.AddComponentData(e, new PyBody { Id = body });
                     entities.AddComponentData(e, new PyCharacterCleanup { Body = body });
                 }
@@ -200,7 +215,7 @@ namespace Py.Unity
                     host->SetInput(entities.GetComponentData<PyBody>(e).Id, entities.GetComponentData<PyCharacterInput>(e), entities.GetComponentData<PyCharacterControl>(e));
                 }
             }
-            host->Tick(ref *world, world->FixedDelta);
+            new PyCharacterTickJob { World = world, Host = host, DeltaTime = world->FixedDelta }.Run();
             for (int chunkIndex = 0; chunkIndex < liveChunks.Length; chunkIndex++)
             {
                 var live = liveChunks[chunkIndex].GetNativeArray(entityType);
@@ -221,7 +236,7 @@ namespace Py.Unity
 
         public void OnStopRunning(ref SystemState state)
         {
-            if (worldQuery.IsEmptyIgnoreFilter) ReleaseHost();
+            if (host != null && !state.EntityManager.Exists(hostBinding)) ReleaseHost();
         }
 
         public void OnDestroy(ref SystemState state)

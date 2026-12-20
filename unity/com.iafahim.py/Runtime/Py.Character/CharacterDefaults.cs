@@ -213,6 +213,7 @@ namespace Py.Character
 
             if (!CharacterQueries.CastClosestObstruction(ref rules, ref world, ref s, new Pose(b.Pose.rot, startD), -up, upDist, CharacterConstants.None, out var d, out float dd) || dd <= 0f) return false;
             var stepHit = BasicHit.From(d);
+            if (b.IsGrounded && b.GroundHit.IsValid && M.Dot(stepHit.Position - b.GroundHit.Position, up) >= maxH) return false;
             if (!rules.IsGroundedOnHit(ref world, ref s, stepHit, GroundingEvaluation.StepUpHit)) return false;
             float hitHeight = upDist - dd;
             float stepped = M.Max(0f, hitHeight + off);

@@ -681,6 +681,27 @@ namespace Py
             }
         }
 
+        internal static bool DistancePoint(in ShapeStore store, V3 point, int targetShape, in Pose targetPose, float maxDistance, out DistanceHit hit)
+        {
+            ref var shape = ref store.Shapes.Ptr[targetShape];
+            hit = default;
+            if (shape.IsConvex)
+            {
+                var query = Convex.Point(point, 0f);
+                var target = Convex.FromShape(store, shape, targetPose);
+                Gjk.Distance(query, target, out var d);
+                if (d.Distance > maxDistance) return false;
+                hit.Distance = d.Distance;
+                hit.Position = d.PointB;
+                hit.Normal = d.Normal;
+                if (!Gjk.HasClosedForm(query.Type, target.Type)) SnapFaceNormal(store, shape, target, hit.Position, ref hit.Normal);
+                return true;
+            }
+            var local = targetPose.Inverse().Apply(point);
+            return DistanceLeaves(store, shape, targetPose, Convex.Point(local, 0f), new Aabb(local, local), maxDistance,
+                out hit.Distance, out hit.Position, out hit.Normal, out hit.SubKey);
+        }
+
         public static bool DistanceShape(in ShapeStore store, int queryShape, in Pose pose, int targetShape, in Pose targetPose, float maxDistance, out float distance, out V3 position, out V3 normal, out int subKey)
         {
             ref var qs = ref store.Shapes.Ptr[queryShape];
@@ -701,6 +722,12 @@ namespace Py
             var rel = targetPose.Inverse() * pose;
             var lq = Convex.FromShape(store, qs, rel);
             var box = Aabb.Transform(rel, qs.LocalBounds);
+            return DistanceLeaves(store, ts, targetPose, lq, box, maxDistance, out distance, out position, out normal, out subKey);
+        }
+
+        static bool DistanceLeaves(in ShapeStore store, in Shape ts, in Pose targetPose, in Convex lq, in Aabb box, float maxDistance,
+            out float distance, out V3 position, out V3 normal, out int subKey)
+        {
             var v = new DistanceLeafVisitor { Store = store, Query = lq, QueryBox = box, Best = maxDistance };
             ShapeTraverse.Nearest(store, ts, box, maxDistance, ref v);
             distance = v.Best;

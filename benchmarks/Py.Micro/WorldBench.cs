@@ -123,7 +123,7 @@ namespace Py.Micro
     {
         const int Queries = 256;
         World w;
-        int sphere, box;
+        int sphere, box, point;
         V3* origins;
         Buf<RayHit> rayHits;
         Buf<int> bodies;
@@ -134,6 +134,7 @@ namespace Py.Micro
             w = Scenes.Pile(1024, false);
             for (int i = 0; i < 60; i++) w.Step();
             sphere = w.Shapes.AddSphere(V3.Zero, 0.3f);
+            point = w.Shapes.AddSphere(V3.Zero, 0f);
             box = w.Shapes.AddBox(V3.Zero, new V3(0.3f), Q.Identity);
             origins = Data.Alloc<V3>(Queries);
             ulong s = 0x2545F4914F6CDD1Dul;
@@ -182,6 +183,43 @@ namespace Py.Micro
             {
                 var c = new AnyCollector<CastHit>(1f);
                 if (w.CastShape(new CastInput(box, new Pose(Q.Identity, origins[i]), new V3(0f, -20f, 0f), Filter.Default), ref c)) s += c.Hit.Fraction;
+            }
+            return s;
+        }
+
+        [Benchmark(OperationsPerInvoke = Queries)]
+        public float PointViaSphere()
+        {
+            float s = 0;
+            for (int i = 0; i < Queries; i++)
+            {
+                var p = new V3(origins[i].x, 1.5f, origins[i].z);
+                if (w.Distance(new DistanceInput(point, new Pose(Q.Identity, p), 1f, Filter.Default), out var hit)) s += hit.Distance;
+            }
+            return s;
+        }
+
+        [Benchmark(OperationsPerInvoke = Queries)]
+        public float PointClosest()
+        {
+            float s = 0;
+            for (int i = 0; i < Queries; i++)
+            {
+                var p = new V3(origins[i].x, 1.5f, origins[i].z);
+                if (w.PointDistance(new PointInput(p, 1f, Filter.Default), out var hit)) s += hit.Distance;
+            }
+            return s;
+        }
+
+        [Benchmark(OperationsPerInvoke = Queries)]
+        public float PointCollector()
+        {
+            float s = 0;
+            for (int i = 0; i < Queries; i++)
+            {
+                var p = new V3(origins[i].x, 1.5f, origins[i].z);
+                var c = new ClosestCollector<DistanceHit>(1f);
+                if (w.PointDistance(new PointInput(p, 1f, Filter.Default), ref c)) s += c.Hit.Distance;
             }
             return s;
         }

@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict'
+import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { chromium } from 'playwright-core'
+
+const browser = await chromium.launch({
+  executablePath: process.env.PY_CHROME,
+  channel: process.env.PY_CHROME ? undefined : 'chrome',
+  args: ['--enable-unsafe-swiftshader']
+})
+const problems = []
+const page = await browser.newPage({ viewport: { width: 1366, height: 850 }, offline:true })
+page.on('pageerror',e => problems.push(e.message))
+page.on('request', req => {
+  if (/^https?:/.test(req.url())) problems.push(req.url())
+})
+try {
+  await page.goto(pathToFileURL(resolve('dist/Py-Showcase.html')).href)
+  await page.waitForSelector('#meters strong')
+  const coverage = await page.evaluate(async full => {
+    const get = id => document.getElementById(id)
+    const tick = () => new Promise(resolve => setTimeout(resolve,0))
+    const require = (condition,label) => {
+      if (!condition) throw Error(get('title').textContent + ' — ' + label)
+    }
+    const seek = to => {
+      get('seek').value = to
+      get('seek').dispatchEvent(new Event('input'))
+    }
+    let experiments = 0, takes = 0, games = 0, rounds = 0
+    const items = () => get('list').querySelectorAll('button')
+    const engineReady = async () => {
+      for (let tries = 0; tries < 1000 && get('run').disabled; tries++) await tick()
+      require(!get('run').disabled && get('error').hidden, get('error').textContent || 'engine timeout')
+    }
+    for (let i = 0; i < items().length; i++) {
+      items()[i].click()
+      experiments++
+      for (const option of get('variants').children) {
+        option.click()
+        seek(+get('seek').max / 2)
+        require(get('result').textContent && get('meters').children.length >= 2, 'missing measurements')
+        takes++
+      }
+      await tick()
+    }
+    get('arcade').click()
+    await engineReady()
+    for (let i = 0; i < items().length; i++) {
+      items()[i].click()
+      await engineReady()
+      games++
+      const last = +get('level').max
+      for (const level of full ? Array.from({ length:last },(_,j) => j+1) : [1,last]) {
+        get('level').value = level
+        get('level').dispatchEvent(new Event('change'))
+        await engineReady()
+        get('hint').click()
+        get('run').click()
+        await engineReady()
+        seek(get('seek').max)
+        require(get('outcome').textContent === 'Level cleared','solution failed at level '+level)
+        rounds++
+      }
+    }
+    get('unity').click()
+    require(!get('unityContent').hidden && get('unityContent').querySelector('li'), 'missing Unity walkthrough')
+    return {experiments,takes,games,rounds}
+  },process.argv.includes('--all'))
+  assert.ok(coverage.experiments >= 21 && coverage.takes >= 47 && coverage.games >= 10)
+  await page.setViewportSize({ width:390, height:844 })
+  await page.click('#lab')
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+  assert.deepEqual(problems, [])
+  console.log('Offline browser checks passed',coverage)
+} finally {
+  await browser.close()
+}

@@ -1,0 +1,18 @@
+{
+  "name": "py-showcase",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "verify": "dotnet run -c Release -- verify",
+    "test": "node check.mjs",
+    "test:all": "node check.mjs --all"
+  },
+  "dependencies": {
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "playwright-core": "1.56.1"
+  }
+}

@@ -68,6 +68,37 @@ public unsafe class SolverTests
         }
     }
 
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(4, 1)]
+    [InlineData(4, 4)]
+    [InlineData(8, 4)]
+    public void RestitutionKeepsImpactsFromEverySubstep(int iterations, int workers)
+    {
+        var w = World.Create(270);
+        try
+        {
+            w.Gravity = V3.Zero;
+            w.SolverIterations = iterations;
+            w.Materials[0].Friction = 0f;
+            w.Materials[0].Restitution = 1f;
+            w.AddStatic(w.Shapes.AddBox(new V3(0f, 0f, 0.5f), new V3(131f, 5f, 0.5f), Q.Identity), Pose.Identity, Filter.Default);
+            int shape = w.Shapes.AddSphere(V3.Zero, 0.25f);
+            for (int i = 0; i < 257; i++)
+            {
+                var pos = new V3(i - 128, 0f, -0.25f - (1 + i % 9) * 0.01f);
+                int id = w.AddDynamic(shape, new Pose(Q.Identity, pos), 1f, Filter.Default);
+                Undamped(ref w, id);
+                w.MotionRef(id).Linear = new V3(0f, 0f, 6f);
+            }
+            w.Step(workers);
+            for (int i = 1; i <= 257; i++) Assert.InRange(w.MotionRef(i).Linear.z, -6.001f, -5.999f);
+            w.Step(workers);
+            for (int i = 1; i <= 257; i++) Assert.InRange(w.MotionRef(i).Linear.z, -6.001f, -5.999f);
+        }
+        finally { w.Dispose(); }
+    }
+
     [Fact]
     public void SphereBouncesToRestitutionHeight()
     {

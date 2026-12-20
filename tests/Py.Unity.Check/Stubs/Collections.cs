@@ -258,6 +258,8 @@ namespace Unity.Jobs
 
     public static class IJobExtensions
     {
+        public static void Run<T>(this T jobData) where T : struct, IJob => jobData.Execute();
+
         public static JobHandle Schedule<T>(this T jobData, JobHandle dependsOn = default) where T : struct, IJob
         {
             dependsOn.Complete();
