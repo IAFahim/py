@@ -202,15 +202,46 @@ namespace Py
             if (!b.IsAlive) return;
             WakeAround(id);
             if (Joints.Length != 0) RetireJoints(id);
+            if ((Pushes.Length | Spans.Length) != 0) RetireInputs(id);
+            if ((WarmContacts.Length | ContactCache.Length | GapCache.Length) != 0)
+                ForgetContacts(id, ref WarmContacts, ref ContactCache, ref GapCache);
+            for (int i = 0; i < Touching.Length; i++)
+            {
+                ref var pair = ref Touching.Ptr[i];
+                if (pair.A == id || pair.B == id) pair.Retired = 1;
+            }
+            ForceX.Ptr[id] = ForceY.Ptr[id] = ForceZ.Ptr[id] = 0f;
+            TorqueX.Ptr[id] = TorqueY.Ptr[id] = TorqueZ.Ptr[id] = 0f;
+            MassDirty.Ptr[id >> 6] &= ~(1UL << (id & 63));
             if (b.IsDynamic) dynamicVersion++;
             else staticStamp ^= StaticKey(id, b);
             if ((b.Flags & BodyFlags.Bullet) != 0) bulletCount--;
             b = default;
             Motions.Ptr[id] = default;
-            if (Spans.Length > 0) spansClean = 0;
             freeList.Add(id);
             for (int i = freeList.Length - 1; i > 0 && freeList.Ptr[i] > freeList.Ptr[i - 1]; i--)
                 (freeList.Ptr[i], freeList.Ptr[i - 1]) = (freeList.Ptr[i - 1], freeList.Ptr[i]);
+        }
+
+        void RetireInputs(int id)
+        {
+            int kept = 0;
+            for (int i = 0; i < Pushes.Length; i++)
+            {
+                if (Pushes.Ptr[i].Body == id) continue;
+                if (kept != i) Pushes.Ptr[kept] = Pushes.Ptr[i];
+                kept++;
+            }
+            Pushes.Length = kept;
+            kept = 0;
+            for (int i = 0; i < Spans.Length; i++)
+            {
+                if (Spans.Ptr[i].Body == id) continue;
+                if (kept != i) Spans.Ptr[kept] = Spans.Ptr[i];
+                kept++;
+            }
+            if (kept != Spans.Length) spansClean = 0;
+            Spans.Length = kept;
         }
 
         public void SetStaticPose(int id, Pose pose)

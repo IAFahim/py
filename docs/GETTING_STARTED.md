@@ -234,6 +234,8 @@ public static void Shove(ref World world, int body, V3 impulse) =>
 
 Other things you can do to a body: `world.Remove(id)`, `world.SetMass(id, mass)`, `world.SetStaticPose(id, pose)` for a static body you move rarely, `world.SetBullet(id, true)` for small fast bodies, and `world.Wake(id)` if it fell asleep.
 
+Removing a body retires its queued pushes, forces, torques, mode spans and cached contact impulses. The joint slots stay in place, disabled with both endpoints cleared. Removing a support wakes its sleeping partners. Reusing a slot with `AddDynamic` or `Revive` starts a new lifetime. Attach fresh joints and queue new inputs after spawning. If a replacement immediately touches the same partner, the next tick reports the previous pair's `Leave` followed by the new pair's `Enter`. Events carry numeric IDs, so keep an ownership history when routing them to game objects.
+
 ### Change a collider on a physics tick
 
 Create both shapes and materials before the first snapshot. Choose one at a tick boundary after all earlier jobs have finished. This example switches a barrier between two existing shapes.
