@@ -324,14 +324,17 @@ namespace Py.Unity
             if (!removedQuery.IsEmptyIgnoreFilter)
             {
                 var removed = removedQuery.ToEntityArray(Allocator.Temp);
+                var retired = new PyBodyRetirements(bindings.Binding.Characters, world->Bodies.Length, removed.Length);
                 for (int i = 0; i < removed.Length; i++)
                 {
                     var e = removed[i];
                     int id = entities.GetComponentData<PyVehicleCleanup>(e).Body;
                     PySuspendedShape.Save(entities, e, *world, id, entities.HasComponent<PyVehicleDefinition>(e));
+                    retired.Retire(id);
                     world->Remove(id);
                     entities.RemoveComponent<PyBody>(e);
                 }
+                retired.Finish();
                 removed.Dispose();
                 entities.RemoveComponent<PyVehicleCleanup>(removedQuery);
             }

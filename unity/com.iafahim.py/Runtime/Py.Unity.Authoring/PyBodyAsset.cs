@@ -36,11 +36,15 @@ namespace Py.Unity
         [Tooltip("Where the shape sits relative to the object's pivot, in metres.")]
         public Vector3 Center;
 
+        internal const byte ClimbTag = 1;
+
         [Header("Surface")]
         [Tooltip("Choose solid collisions, solid collisions with events, trigger events without contact forces, or no collision.")]
         public CollisionResponse Response = CollisionResponse.Collide;
         [Tooltip("Enable this on a moving kinematic body to detect static triggers. Trigger surfaces already report overlaps.")]
         public bool ReportTriggers;
+        [Tooltip("Characters with the Climb ability can climb this surface by moving toward it.")]
+        public bool Climbable;
         [Tooltip("Use 0 for a slippery surface or 1 for high grip.")]
         [Min(0f)] public float Friction = Material.Default.Friction;
         [Tooltip("Combine friction from both surfaces. Arithmetic Mean takes priority over Maximum, then Minimum, then Geometric Mean.")]
@@ -62,6 +66,7 @@ namespace Py.Unity
         {
             var s = PyAuthoringMath.Abs(scale);
             var material = Material.Default;
+            if (Climbable) material.CustomTags |= ClimbTag;
             material.Friction = Friction;
             material.Restitution = Restitution;
             material.Response = Response;

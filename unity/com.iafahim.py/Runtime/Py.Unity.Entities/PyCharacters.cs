@@ -61,6 +61,7 @@ namespace Py.Unity
         public CharacterContext Context;
         public Buf<BasicInput> Inputs;
         public Buf<PyCharacterControl> Controls;
+        internal PyPlatformerHost* Platformer;
 
         public static PyCharacterHost Create() => new PyCharacterHost
         {
@@ -83,11 +84,75 @@ namespace Py.Unity
             return Characters.Bodies.Ptr[index];
         }
 
+        internal void ReleaseBodyReferences(int body)
+        {
+            if (Platformer != null) Platformer->ReleaseBodyReferences(ref Characters, body);
+            else Characters.ReleaseBodyReferences(body);
+        }
+
+        internal void ReleaseBodyReferences(ReadOnlySpan<byte> mask)
+        {
+            if (Platformer != null) Platformer->ReleaseBodyReferences(ref Characters, mask);
+            else Characters.ReleaseBodyReferences(mask);
+        }
+
         public void Remove(ref World world, int body)
         {
+            ReleaseBodyReferences(body);
+            RemoveRetired(ref world, body);
+        }
+
+        internal void RemoveRetired(ref World world, int body)
+        {
             int index = Characters.CharacterOf(body);
-            if (index >= 0) Characters.Remove(index);
+            if (index >= 0)
+            {
+                if (Platformer != null) Platformer->Remove(index);
+                Characters.Remove(index);
+            }
             world.Remove(body);
+        }
+
+        internal void SyncPlatforms(ref World world, PyDrivenFrame* frame)
+        {
+            if (frame == null)
+            {
+                while (Characters.Platforms.Length > 0) Characters.RemovePlatform(Characters.PlatformBodies.Ptr[Characters.Platforms.Length - 1]);
+                return;
+            }
+            if (frame->Changed) world.UpdateBroadphase();
+            ref var seen = ref frame->Seen;
+            seen.Resize(Characters.Platforms.Length + frame->Platforms.Length);
+            seen.AsSpan().Clear();
+            for (int i = 0; i < frame->Platforms.Length; i++)
+            {
+                int id = frame->Platforms.Ptr[i];
+                Characters.AddPlatform(id, world.Bodies.Ptr[id].Pose);
+                seen.Ptr[Characters.PlatformOf(id)] = 1;
+            }
+            for (int i = Characters.Platforms.Length - 1; i >= 0; i--)
+                if (seen.Ptr[i] == 0) Characters.RemovePlatform(Characters.PlatformBodies.Ptr[i]);
+            Characters.UpdatePlatforms(world);
+        }
+
+        internal void EnableProfiles()
+        {
+            Platformer = (PyPlatformerHost*)PyMemory.Alloc(sizeof(PyPlatformerHost), 64);
+            *Platformer = default;
+        }
+
+        internal void DisableProfiles(ref World world)
+        {
+            for (int i = 0; i < Count; i++) Platformer->Deactivate(ref world, ref Characters, i);
+            DisposeProfiles();
+        }
+
+        void DisposeProfiles()
+        {
+            if (Platformer == null) return;
+            Platformer->Dispose();
+            PyMemory.Free(Platformer);
+            Platformer = null;
         }
 
         public void BeginInputs()
@@ -115,6 +180,11 @@ namespace Py.Unity
 
         internal void Advance(ref World world, ref CharacterContext context, int start, int end, float deltaTime)
         {
+            if (Platformer != null)
+            {
+                Platformer->Advance(ref world, ref Characters, Inputs, Controls, ref context, start, end, deltaTime);
+                return;
+            }
             var rules = BasicRules.Create(Inputs);
             for (int i = start; i < end; i++)
             {
@@ -129,6 +199,7 @@ namespace Py.Unity
         internal void Finish(ref World world, CharacterContext* contexts, int workers)
         {
             Characters.ApplyDeferredOrdered(ref world, contexts, workers);
+            if (Platformer != null) Platformer->ApplyShapes(ref world, Characters);
             Characters.WriteBack(ref world);
         }
 
@@ -142,6 +213,7 @@ namespace Py.Unity
 
         public void Dispose()
         {
+            DisposeProfiles();
             Characters.Dispose();
             Context.Dispose();
             Inputs.Dispose();
@@ -176,6 +248,7 @@ namespace Py.Unity
         {
             [NativeDisableUnsafePtrRestriction] public World* World;
             [NativeDisableUnsafePtrRestriction] public PyCharacterHost* Host;
+            [NativeDisableUnsafePtrRestriction] public PyDrivenFrame* Driven;
             [ReadOnly] public ComponentTypeHandle<PyBody> Bodies;
             [ReadOnly] public ComponentTypeHandle<PyCharacterControl> Controls;
             public ComponentTypeHandle<PyCharacterInput> Inputs;
@@ -191,6 +264,8 @@ namespace Py.Unity
                 {
                     if (unfilteredChunkIndex == 0)
                     {
+                        if (Host->Platformer != null) Host->Platformer->Prepare(ref *World, ref Host->Characters);
+                        if (Driven != null || Host->Characters.Platforms.Length != 0) Host->SyncPlatforms(ref *World, Driven);
                         Host->BeginInputs();
                         if (Workers > 1) Host->Characters.BeginTick(*World);
                     }
@@ -214,6 +289,7 @@ namespace Py.Unity
         }
 
         PyWorldBindings bindings;
+        PyPlatformerJobs platformerJobs;
         EntityQuery pendingQuery;
         EntityQuery liveQuery;
         EntityQuery removedQuery;
@@ -229,6 +305,7 @@ namespace Py.Unity
         public void OnCreate(ref SystemState state)
         {
             bindings.Create(ref state);
+            platformerJobs.Create(ref state);
             PyBodies.ControllerQueries<PyCharacterCleanup, PyCharacterDefinition>(ref state, out pendingQuery, out removedQuery,
                 ComponentType.ReadOnly<LocalTransform>(), ComponentType.ReadOnly<PyCharacterControl>(), ComponentType.ReadOnly<PyCharacterInput>(), ComponentType.ReadOnly<PyCharacterState>());
             liveQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyCharacterCleanup>(), ComponentType.ReadOnly<PyBody>(), ComponentType.ReadOnly<PyCharacterControl>(), ComponentType.ReadWrite<PyCharacterInput>(), ComponentType.ReadWrite<PyCharacterState>());
@@ -244,27 +321,34 @@ namespace Py.Unity
             var py = bindings.Resolve(state.EntityManager);
             var world = py.Value;
             if (world == null) return;
-            if (host != null && !hostBinding.Equals(bindings.Session)) ReleaseHost();
+            if (host != null && !hostBinding.Equals(bindings.Session)) ReleaseHost(state.EntityManager);
             if (pendingQuery.IsEmptyIgnoreFilter && liveQuery.IsEmptyIgnoreFilter && removedQuery.IsEmptyIgnoreFilter) return;
             var entities = state.EntityManager;
-            if (!removedQuery.IsEmptyIgnoreFilter || !pendingQuery.IsEmptyIgnoreFilter) entities.CompleteDependencyBeforeRW<PyWorld>();
+            if (host == null || !removedQuery.IsEmptyIgnoreFilter || !pendingQuery.IsEmptyIgnoreFilter) entities.CompleteDependencyBeforeRW<PyWorld>();
             if (host == null)
             {
                 host = (PyCharacterHost*)UnsafeUtility.Malloc(sizeof(PyCharacterHost), 64, Allocator.Persistent);
                 *host = PyCharacterHost.Create();
                 hostBinding = bindings.Session;
+                bindings.Binding.Characters = host;
+                entities.SetComponentData(hostBinding, bindings.Binding);
             }
             if (!removedQuery.IsEmptyIgnoreFilter)
             {
                 var removed = removedQuery.ToEntityArray(Allocator.Temp);
+                var retired = new PyBodyRetirements(host, world->Bodies.Length, removed.Length);
                 for (int i = 0; i < removed.Length; i++)
                 {
                     var e = removed[i];
                     int id = entities.GetComponentData<PyCharacterCleanup>(e).Body;
+                    if (host->Platformer != null)
+                        host->Platformer->Deactivate(ref *world, ref host->Characters, host->Characters.CharacterOf(id));
                     PySuspendedShape.Save(entities, e, *world, id, entities.HasComponent<PyCharacterDefinition>(e));
-                    host->Remove(ref *world, id);
+                    retired.Retire(id);
+                    host->RemoveRetired(ref *world, id);
                     entities.RemoveComponent<PyBody>(e);
                 }
+                retired.Finish();
                 removed.Dispose();
                 entities.RemoveComponent<PyCharacterCleanup>(removedQuery);
             }
@@ -292,12 +376,13 @@ namespace Py.Unity
                 contexts = (CharacterContext*)PyMemory.Realloc(contexts, contextCount * sizeof(CharacterContext), workers * sizeof(CharacterContext), 64);
                 for (; contextCount < workers; contextCount++) contexts[contextCount] = CharacterContext.Create(0, contextCount);
             }
+            var frame = bindings.Binding.Driven;
             var job = new Control
             {
                 World = world, Host = host, Bodies = bodies, Controls = controls, Inputs = inputs, States = states,
-                Workers = workers, Contexts = contexts
+                Workers = workers, Contexts = contexts, Driven = frame != null && frame->Prepared ? frame : null
             };
-            var dep = state.Dependency;
+            var dep = platformerJobs.Gather(ref state, world, host, state.Dependency);
             if (workers > 1 || liveQuery.CalculateChunkCountWithoutFiltering() > 1)
             {
                 job.Pass = PyControllerPass.Gather;
@@ -306,7 +391,8 @@ namespace Py.Unity
                     dep = new Advance { World = world, Host = host, Contexts = contexts, Workers = workers }.Schedule(workers, 1, dep);
                 job.Pass = PyControllerPass.Simulate;
             }
-            state.Dependency = job.Schedule(liveQuery, dep);
+            dep = job.Schedule(liveQuery, dep);
+            state.Dependency = host->Platformer != null ? platformerJobs.Publish(dep) : dep;
         }
 
         public void OnStartRunning(ref SystemState state)
@@ -318,19 +404,29 @@ namespace Py.Unity
             if (host != null && !state.EntityManager.Exists(hostBinding))
             {
                 state.CompleteDependency();
-                ReleaseHost();
+                ReleaseHost(state.EntityManager);
             }
         }
 
         public void OnDestroy(ref SystemState state)
         {
             state.CompleteDependency();
-            ReleaseHost();
+            ReleaseHost(state.EntityManager);
         }
 
-        void ReleaseHost()
+        void ReleaseHost(EntityManager entities)
         {
             if (host == null) return;
+            entities.CompleteDependencyBeforeRW<PyWorld>();
+            if (entities.Exists(hostBinding) && entities.HasComponent<PyWorldBinding>(hostBinding))
+            {
+                var bound = entities.GetComponentData<PyWorldBinding>(hostBinding);
+                if (bound.Characters == host)
+                {
+                    bound.Characters = null;
+                    entities.SetComponentData(hostBinding, bound);
+                }
+            }
             for (int i = 0; i < contextCount; i++) contexts[i].Dispose();
             PyMemory.Free(contexts);
             contexts = null;

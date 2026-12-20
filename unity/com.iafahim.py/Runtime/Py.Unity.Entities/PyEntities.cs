@@ -120,9 +120,15 @@ namespace Py.Unity
             var world = py.Value;
             if (world == null) return;
             ids.Update(ref state);
-            readTransforms.Update(ref state);
             writeTransforms.Update(ref state);
-            var dep = new PyCopyInJob { World = world, Ids = ids, Transforms = readTransforms }.ScheduleParallel(drivenQuery, state.Dependency);
+            var dep = state.Dependency;
+            var frame = bindings.Binding.Driven;
+            if (frame != null && frame->Prepared) frame->Prepared = false;
+            else if (!drivenQuery.IsEmptyIgnoreFilter)
+            {
+                readTransforms.Update(ref state);
+                dep = new PyCopyInJob { World = world, Ids = ids, Transforms = readTransforms }.ScheduleParallel(drivenQuery, dep);
+            }
             dep = PyJobs.ScheduleStep(world, py.Workers, dep);
             state.Dependency = new PyCopyOutJob { World = world, Ids = ids, Transforms = writeTransforms }.ScheduleParallel(bodyQuery, dep);
         }

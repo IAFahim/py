@@ -1,6 +1,9 @@
 #if PY_ENTITIES
 using System;
+using Unity.Burst;
+using Unity.Burst.Intrinsics;
 using Unity.Collections;
+using Unity.Collections.LowLevel.Unsafe;
 using Unity.Entities;
 using Unity.Transforms;
 
@@ -86,6 +89,64 @@ namespace Py.Unity
 
         internal readonly int Box(ref ShapeStore shapes, V3 center, V3 size) =>
             Matches(shapes, ShapeType.Box, center, size, 0f) ? indexPlusOne - 1 : shapes.AddBox(center, size, Q.Identity);
+    }
+
+    unsafe struct PyBodyRetirements
+    {
+        readonly PyCharacterHost* host;
+        readonly byte* mask;
+        readonly int size;
+
+        internal PyBodyRetirements(PyCharacterHost* characters, int bodies, int removed)
+        {
+            host = characters;
+            size = bodies;
+            mask = host != null && removed > 1 ? (byte*)UnsafeUtility.Malloc(size, 16, Allocator.Temp) : null;
+            if (mask != null) new Span<byte>(mask, size).Clear();
+        }
+
+        internal readonly void Retire(int id)
+        {
+            if (mask != null) mask[id] = 1;
+            else if (host != null) host->ReleaseBodyReferences(id);
+        }
+
+        internal readonly void Finish()
+        {
+            if (mask == null) return;
+            host->ReleaseBodyReferences(new ReadOnlySpan<byte>(mask, size));
+            UnsafeUtility.Free(mask, Allocator.Temp);
+        }
+    }
+
+    unsafe struct PyDrivenFrame
+    {
+        internal Buf<int> Platforms;
+        internal Buf<byte> Seen;
+        internal bool Changed;
+        internal bool Prepared;
+
+        internal void Begin(bool changed)
+        {
+            Platforms.Clear();
+            Changed = changed;
+        }
+
+        internal void Apply(ref World world, int id, Pose target)
+        {
+            if ((uint)id >= (uint)world.Bodies.Length) return;
+            ref var body = ref world.Bodies.Ptr[id];
+            if (!body.IsAlive) return;
+            Changed |= !body.Pose.pos.Equals(target.pos) || !body.Pose.rot.Equals(target.rot);
+            body.Pose = target;
+            if ((body.Flags & (BodyFlags.Kinematic | BodyFlags.Character)) == BodyFlags.Kinematic) Platforms.Add(id);
+        }
+
+        internal void Dispose()
+        {
+            Platforms.Dispose();
+            Seen.Dispose();
+        }
     }
 
     enum PyControllerPass : byte
@@ -196,17 +257,44 @@ namespace Py.Unity
 
     [UpdateInGroup(typeof(FixedStepSimulationSystemGroup))]
     [UpdateBefore(typeof(PyStepSystem))]
-    public unsafe partial struct PyBodySpawnSystem : ISystem
+    public unsafe partial struct PyBodySpawnSystem : ISystem, ISystemStartStop
     {
+        [BurstCompile(FloatPrecision.High, FloatMode.Strict)]
+        struct Drive : IJobChunk
+        {
+            [NativeDisableUnsafePtrRestriction] public World* World;
+            [NativeDisableUnsafePtrRestriction] public PyDrivenFrame* Frame;
+            [ReadOnly] public ComponentTypeHandle<PyBody> Ids;
+            [ReadOnly] public ComponentTypeHandle<LocalTransform> Transforms;
+            public bool StructuralChange;
+
+            public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask)
+            {
+                if (unfilteredChunkIndex == 0) Frame->Begin(StructuralChange || World->BroadphaseStamp == 0);
+                var ids = chunk.GetComponentDataPtrRO(ref Ids);
+                var transforms = chunk.GetComponentDataPtrRO(ref Transforms);
+                for (int i = 0; i < chunk.Count; i++)
+                    Frame->Apply(ref *World, ids[i].Id, PyBodies.PoseOf(transforms[i]));
+            }
+        }
+
         PyWorldBindings bindings;
         EntityQuery pendingQuery;
         EntityQuery removedQuery;
+        EntityQuery drivenQuery;
+        ComponentTypeHandle<PyBody> ids;
+        ComponentTypeHandle<LocalTransform> transforms;
+        PyDrivenFrame* frame;
+        Entity frameBinding;
 
         public void OnCreate(ref SystemState state)
         {
             bindings.Create(ref state);
             pendingQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyBodyDefinition>(), ComponentType.Exclude<PyBody>());
             removedQuery = PyBodies.RemovedQuery<PyBodyCleanup, PyBodyDefinition>(ref state);
+            drivenQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyBody>(), ComponentType.ReadOnly<LocalTransform>(), ComponentType.ReadOnly<PyDriven>());
+            ids = state.GetComponentTypeHandle<PyBody>(true);
+            transforms = state.GetComponentTypeHandle<LocalTransform>(true);
             state.RequireForUpdate(bindings.Worlds);
         }
 
@@ -214,21 +302,51 @@ namespace Py.Unity
         {
             var world = bindings.Resolve(state.EntityManager).Value;
             if (world == null) return;
-            if (pendingQuery.IsEmptyIgnoreFilter && removedQuery.IsEmptyIgnoreFilter) return;
             var entities = state.EntityManager;
+            if (frame != null && !frameBinding.Equals(bindings.Session)) ReleaseFrame(entities);
+            bool structural = !pendingQuery.IsEmptyIgnoreFilter || !removedQuery.IsEmptyIgnoreFilter;
+            if (structural) UpdateBodies(entities, world);
+            if (drivenQuery.IsEmptyIgnoreFilter)
+            {
+                if (frame != null) frame->Prepared = false;
+                return;
+            }
+            if (frame == null)
+            {
+                entities.CompleteDependencyBeforeRW<PyWorld>();
+                frame = (PyDrivenFrame*)UnsafeUtility.Malloc(sizeof(PyDrivenFrame), 64, Allocator.Persistent);
+                *frame = default;
+                frameBinding = bindings.Session;
+                bindings.Binding.Driven = frame;
+                entities.SetComponentData(frameBinding, bindings.Binding);
+            }
+            ids.Update(ref state);
+            transforms.Update(ref state);
+            frame->Prepared = true;
+            state.Dependency = new Drive
+            {
+                World = world, Frame = frame, Ids = ids, Transforms = transforms, StructuralChange = structural
+            }.Schedule(drivenQuery, state.Dependency);
+        }
+
+        void UpdateBodies(EntityManager entities, World* world)
+        {
             entities.CompleteDependencyBeforeRW<PyWorld>();
             if (!removedQuery.IsEmptyIgnoreFilter)
             {
                 var removed = removedQuery.ToEntityArray(Allocator.Temp);
+                var retired = new PyBodyRetirements(bindings.Binding.Characters, world->Bodies.Length, removed.Length);
                 for (int i = 0; i < removed.Length; i++)
                 {
                     var e = removed[i];
                     int id = entities.GetComponentData<PyBodyCleanup>(e).Id;
                     PySuspendedShape.Save(entities, e, *world, id);
+                    retired.Retire(id);
                     world->Remove(id);
                     entities.RemoveComponent<PyBody>(e);
                     entities.RemoveComponent<PyDriven>(e);
                 }
+                retired.Finish();
                 removed.Dispose();
                 entities.RemoveComponent<PyBodyCleanup>(removedQuery);
             }
@@ -245,6 +363,35 @@ namespace Py.Unity
                 if (body.Mode == PyBodyMode.Kinematic) entities.AddComponent<PyDriven>(e);
             }
             pending.Dispose();
+        }
+
+        public void OnStartRunning(ref SystemState state)
+        {
+        }
+
+        public void OnStopRunning(ref SystemState state)
+        {
+            if (frame != null && !state.EntityManager.Exists(frameBinding)) ReleaseFrame(state.EntityManager);
+        }
+
+        public void OnDestroy(ref SystemState state) => ReleaseFrame(state.EntityManager);
+
+        void ReleaseFrame(EntityManager entities)
+        {
+            if (frame == null) return;
+            entities.CompleteDependencyBeforeRW<PyWorld>();
+            if (entities.Exists(frameBinding) && entities.HasComponent<PyWorldBinding>(frameBinding))
+            {
+                var bound = entities.GetComponentData<PyWorldBinding>(frameBinding);
+                if (bound.Driven == frame)
+                {
+                    bound.Driven = null;
+                    entities.SetComponentData(frameBinding, bound);
+                }
+            }
+            frame->Dispose();
+            UnsafeUtility.Free(frame, Allocator.Persistent);
+            frame = null;
         }
     }
 }
