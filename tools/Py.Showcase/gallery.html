@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Py · Mechanics gallery</title>
+<style>
+:root{color-scheme:dark;background:#101418;color:#f2f6fa;font:15px/1.5 system-ui,sans-serif;--hot:#ff9c67;--cool:#64e6c4}
+*{box-sizing:border-box}
+body{max-width:1500px;padding:0 clamp(18px,5vw,88px) 60px;margin:auto}
+a{text-decoration:none;color:inherit}
+header,nav,.tabs,article a>div,.top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{padding:19px 0;border-bottom:1px solid #313a43}
+header a{color:var(--cool);font-size:14px}
+header strong{font-size:22px;letter-spacing:-1px}
+header svg{vertical-align:middle;margin-right:10px}
+h1{font-size:clamp(32px,5vw,68px);letter-spacing:-.055em;line-height:1.12;margin:8px 0 18px}
+p{color:#b2c0cb;max-width:68ch;margin:0}
+.top{padding:clamp(28px,4vw,64px) 0 35px}
+.top p{font-size:clamp(15px,1.4vw,18px)}
+small{color:var(--hot);font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1.65px}
+nav{margin-bottom:26px;flex-wrap:wrap}
+.tabs{padding:4px;background:#080c11;border-radius:12px;gap:3px}
+input,button{font:inherit;font-size:14px;color:inherit;border:0;background:transparent;border-radius:9px;padding:10px 16px}
+button{cursor:pointer;font-weight:600;color:#a5b3c1}
+button[aria-pressed=true]{background:#2b343e;color:white}
+input{background:#161c22;border:1px solid #37444c;min-width:260px;min-height:44px;width:min(30%,380px)}
+:focus-visible{outline:2px solid var(--hot);outline-offset:3px}
+article{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,312px),1fr));gap:clamp(16px,1.6vw,24px)}
+article a{display:flex;flex-direction:column;border-radius:16px;overflow:hidden;background:#191f26;border:1px solid #303945;max-width:520px}
+article a>div{margin:18px 20px 0}
+article a:hover{border-color:#94a5b8}
+img{width:100%;aspect-ratio:1.76;object-fit:cover;display:block;background:#222e39}
+article p{padding:0 20px 16px;font-size:14px}
+article span{color:var(--hot);font-size:17px}
+article .lab span,article .lab small{color:var(--cool)}
+h2{margin:2px 20px 8px;font-size:23px;letter-spacing:-.7px}
+footer{border-top:1px solid #303945;margin:auto 20px 0;padding:13px 0 16px;color:#d3dce4;font-size:13px}
+@media(max-width:740px){input{width:100%}.tabs{width:100%}button{padding:10px 8px;flex:auto;font-size:13px}header a{font-size:13px}}
+</style>
+</head>
+<body>
+<header><strong><svg width="26" height="30" viewBox="0 0 34 36" fill="none" aria-hidden="true"><path d="M2 10 17 2l15 8-15 8z" fill="#ffcb7a"/><path d="M2 13 15.5 21v14L2 27z" fill="#fe885a"/><path d="M32 13 18.5 21v14L32 27z" fill="#f55b3e"/></svg>Py</strong><a href="Py-Showcase.html#unity">Unity Playground ↗</a></header>
+<div class="top"><div><small>Physics gallery</small>
+<h1>Choose a mechanic</h1>
+<p id="lead"></p></div></div>
+<nav><div class="tabs"><button id="all" aria-pressed="true">All</button><button id="arcade">Arcade</button><button id="lab">Lab</button></div><input type="search" id="find" placeholder="Search mechanics or API names" aria-label="Search mechanics or API names"></nav>
+<article aria-label="Scenes"></article>
+<script>
+const {items,levels} = GALLERY_PAYLOAD
+const games = items.filter(item => item.family === 'arcade').length
+const $ = id => document.getElementById(id)
+const labels = {all:items.length,arcade:games,lab:items.length-games}
+$('lead').textContent = 'Play '+games+' games with '+levels+' levels each, or compare recorded experiments frame by frame. Every shot runs in Py on your device.'
+let family = 'all'
+for (const id of Object.keys(labels)) {
+  $(id).textContent += ' · '+labels[id]
+  $(id).onclick = () => {family = id; render()}
+}
+function node(parent,type,content) {
+  const el = document.createElement(type)
+  el.textContent = content || ''
+  parent.append(el)
+  return el
+}
+function render() {
+  for (const id of Object.keys(labels)) $(id).setAttribute('aria-pressed',id === family)
+  const grid = document.querySelector('article')
+  grid.replaceChildren()
+  const needle = $('find').value.toLowerCase().trim()
+  for (const item of items) {
+    if (family !== 'all' && item.family !== family) continue
+    if (![item.title,item.info,item.group,item.label,...item.tags].join(' ').toLowerCase().includes(needle)) continue
+    const a = node(grid,'a')
+    a.href = 'Py-Showcase.html#'+item.id
+    a.className = item.family
+    const image = node(a,'img')
+    image.alt = ''
+    image.src = item.image
+    const row = node(a,'div')
+    node(row,'small',item.group)
+    node(row,'span',item.family === 'arcade' ? '▶' : '↗')
+    node(a,'h2',item.title)
+    node(a,'p',item.info)
+    node(a,'footer',item.label)
+  }
+  if (!grid.childElementCount) node(grid,'p','No matching scenes. Try another word or select All.')
+}
+$('find').oninput = render
+render()
+</script>
+</body>
+</html>
