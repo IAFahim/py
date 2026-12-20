@@ -455,6 +455,18 @@ namespace Py.Vehicles
             }
 
             if (a == long.MinValue && b == long.MinValue) return false;
+            if (Settings.Lifecycle)
+            {
+                if (a == long.MinValue) return false;
+                var previous = Entities.Table(a);
+                if (previous.IsEmpty || previous[car].Valid == 0) return false;
+                if (b != long.MinValue)
+                {
+                    var next = Entities.Table(b);
+                    if (next.IsEmpty || next[car].Valid == 0 || Entities.EntitiesAt(a)[car].Generation != Entities.EntitiesAt(b)[car].Generation)
+                        b = long.MinValue;
+                }
+            }
             if (b == long.MinValue)
             {
                 pose = ((Pose*)Poses.Get(a, out _))[car];
