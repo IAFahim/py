@@ -11,6 +11,24 @@ namespace Py.Unity
 {
     public unsafe class PySetupSystemsTests
     {
+        [Test]
+        public void WorldGenerationDistinguishesReplacementsFromComponentCopies()
+        {
+            var first = PyWorld.Create(2);
+            var second = PyWorld.Create(2);
+            try
+            {
+                var copy = first;
+                Assert.AreEqual(first.Generation, copy.Generation);
+                Assert.AreNotEqual(first.Generation, second.Generation);
+            }
+            finally
+            {
+                second.Dispose();
+                first.Dispose();
+            }
+        }
+
         const float Dt = 1f / 60f;
 
         static void Tick(global::Unity.Entities.World ecs, SystemHandle[] systems, int count, ref double time)

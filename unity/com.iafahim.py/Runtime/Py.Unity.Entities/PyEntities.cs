@@ -24,6 +24,8 @@ namespace Py.Unity
         public int Workers;
         internal int Lifetime;
 
+        public readonly int Generation => Lifetime;
+
         struct LifetimeKey
         {
         }
