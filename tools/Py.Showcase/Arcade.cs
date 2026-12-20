@@ -7,7 +7,8 @@ internal static class Arcade
 {
     public const int Levels = 200;
 
-    public static Game[] Games() => [.. ArcadeMove.Build(), .. ArcadeAim.Build(), .. ArcadeForce.Build(), .. ArcadeTiming.Build(), .. ArcadeLab.Build()];
+    public static Game[] Games() => [.. ArcadeMove.Build(), .. ArcadeAim.Build(), .. ArcadeForce.Build(), .. ArcadeTiming.Build(), .. ArcadeLab.Build(),
+        .. ArcadeTraversal.Build(), .. ArcadeField.Build(), .. ArcadeBalance.Build()];
 
 #if !PY_BROWSER
     public static void Check(Take take)

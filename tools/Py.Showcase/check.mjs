@@ -83,7 +83,7 @@ try {
     require(!get('unityContent').hidden && get('unityContent').querySelector('li'), 'missing Unity walkthrough')
     return {experiments,takes,games,rounds}
   },process.argv.includes('--all'))
-  assert.ok(coverage.experiments >= 21 && coverage.takes >= 47 && coverage.games >= 10)
+  assert.ok(coverage.experiments >= 21 && coverage.takes >= 47 && coverage.games >= 16)
   await page.setViewportSize({ width:390, height:844 })
   await page.goto(url+'#sky-hop/198')
   await page.waitForFunction(() => document.getElementById('level').value === '198' && !document.getElementById('run').disabled)
