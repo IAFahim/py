@@ -204,6 +204,19 @@ for (long time = 0; time < ticks; time++)
 
 Read `client.Rendered` for the local car's smoothed pose and `client.RemotePose(car, out pose)` for remote cars. With a clean link every predicted tick equals the server's tick bit for bit (`client.LastError` is exactly 0). Measured: a server tick with 16 cars and 16 clients 62 µs; a client rollback of 10 ticks with 16 cars 231 µs.
 
+#### Timed checkpoints and standings
+
+Use `Race.Advance(gates, ref progress, from, to, tick, laps)` for a fixed lap count. The first forward crossing of gate 0 starts lap one. After the last lap, another crossing leaves the finish tick and rank unchanged. The overload without `laps` keeps counting indefinitely.
+
+`RaceRound` runs the same check for a fixed roster of 1–64 participants. It works with any server-authoritative movement segment, including a runner, boat or vehicle. The host owns the arrays and decides when to send standings.
+
+1. Call `Begin(id, startTick, deadline, graceTicks, laps, gates.Length, roster, standings)` with a fresh nonzero round ID and a positive generation for each `NetEntity`. Keep the slot order fixed. Use nonnegative ticks and a duration of at most `uint.MaxValue` ticks.
+2. On each server tick, fill one `RaceMovement` per slot with the entity and its positions before and after simulation. Pass a default movement for a missing player or a teleport. Call `Step(tick, gates, movement, standings)`. The round counts at most one gate per participant per tick. A reused slot with a different user or generation cannot advance the original entrant.
+3. Crossings count from `StartTick` through `Deadline`, inclusive. The first finish shortens the remaining time to at most `GraceTicks`. A tie goes to the lower roster index. When `Closed` is true, entries for which `Race.Finished(entry.Progress, round.Laps)` is false did not finish.
+4. Send the positive byte count returned by `Write(standings, packet, capacity)` on a separate channel. Each complete board costs 38 bytes plus 17 per entrant. On the client use a default `RaceRound`, a separate array of the same length, and `Receive(expectedId, packet, length, standings)`. A fresh client can read any complete board. Rejected updates leave the previous board intact. Repeat the final board until delivered.
+
+[The network test](../tests/Py.Vehicles.Tests/RaceRoundTests.cs) exercises late join, reconnection, packet loss, driver replacement and competitors outside the client's physics view.
+
 ### 2.3 Bandwidth: deltas and quantised state with relevancy
 
 Two ways to make state small, depending on what the client needs.
