@@ -47,17 +47,14 @@ namespace Py
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public readonly bool Has(long tick) => tick != long.MinValue && Ticks.Ptr[Row(tick)] == tick;
+        public readonly bool Has(long tick) => IsCreated && tick != long.MinValue && Ticks.Ptr[Row(tick)] == tick;
 
         public readonly byte* Get(long tick, out int length)
         {
+            length = 0;
+            if (!IsCreated || tick == long.MinValue) return null;
             int row = Row(tick);
-            if (tick == long.MinValue || Ticks.Ptr[row] != tick)
-            {
-                length = 0;
-                return null;
-            }
-
+            if (Ticks.Ptr[row] != tick) return null;
             length = Lengths.Ptr[row];
             return Data.Ptr + (long)row * Stride;
         }

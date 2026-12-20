@@ -47,9 +47,12 @@ namespace Py
             link.Settings = settings;
             link.Settings.Latency = settings.Latency < 0 ? 0 : settings.Latency;
             link.Settings.Jitter = settings.Jitter < 0 ? 0 : settings.Jitter;
-            link.Settings.MaxPacket = (settings.MaxPacket + 63) & ~63;
+            long stride = (settings.MaxPacket + 63L) & ~63L;
             link.Settings.MaxInFlight = settings.MaxInFlight < 1 ? 1 : settings.MaxInFlight;
             int slots = link.Settings.MaxInFlight;
+            if (settings.MaxPacket < 0 || stride * slots > int.MaxValue || slots > 1 << 27)
+                throw new ArgumentOutOfRangeException(nameof(settings));
+            link.Settings.MaxPacket = (int)stride;
             link.Data = AlignedBuf<byte>.Exact(slots * link.Settings.MaxPacket);
             link.Data.Resize(slots * link.Settings.MaxPacket);
             link.Due = new Buf<long>(slots);
@@ -108,7 +111,7 @@ namespace Py
 
             int slot = recycled == 0 ? schedule.Length : Pop(FreeHeap, --recycled, -1, null, null);
             long delay = Settings.Latency + (Settings.Jitter > 0 ? (long)(wobble % (uint)(Settings.Jitter + 1)) : 0);
-            Due.Ptr[slot] = tick + delay;
+            Due.Ptr[slot] = tick > long.MaxValue - delay ? long.MaxValue : tick + delay;
             Order.Ptr[slot] = Sequence++;
             Lengths.Ptr[slot] = length;
             Push(schedule.Ptr, schedule.Length++, slot, 1, Due.Ptr, Order.Ptr);

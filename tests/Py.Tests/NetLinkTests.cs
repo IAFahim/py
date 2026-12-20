@@ -132,6 +132,29 @@ public unsafe class NetLinkTests
         }
     }
 
+    [Theory]
+    [InlineData(-1, 64)]
+    [InlineData(int.MaxValue, 1)]
+    [InlineData(65536, 65536)]
+    [InlineData(0, int.MaxValue)]
+    public void RejectsUnaddressableStorageBeforeAllocation(int bytes, int slots) =>
+        Assert.Throws<ArgumentOutOfRangeException>(() => NetLink.Create(NetLinkSettings.Lossless(2, bytes, slots)));
+
+    [Fact]
+    public void DelayPastFinalTickSaturatesWithoutEarlyDelivery()
+    {
+        var link = NetLink.Create(NetLinkSettings.Lossless(4, 1, 2));
+        try
+        {
+            byte value = 27;
+            Assert.True(link.Send(long.MaxValue - 1, &value, 1));
+            Assert.Equal(-1, link.Receive(long.MaxValue - 1, &value, 1));
+            Assert.Equal(1, link.Receive(long.MaxValue, &value, 1));
+            Assert.Equal(-1, link.Receive(long.MaxValue, &value, 1));
+        }
+        finally { link.Dispose(); }
+    }
+
     [Fact]
     public void WarmSchedulingAllocatesNothing()
     {
