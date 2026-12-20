@@ -14,6 +14,15 @@ Commit `3416ac4` (main `0bdf16a`, with the opt-in character rest mode) for the g
 | Py.Tests on the netstandard2.1 build | 185 passed, 0 failed, 0 skipped |
 | Unity 7 IL2CPP app (`78e43ce`), goldens at 1 and 4 workers | match, see [UNITY.md](UNITY.md) |
 
+Rerun on 20 Dec 2026 at `a1ba437`, after `0866c75` changed the `pile`, `pile-persist` and `soak` goldens, on the same phone. All seven goldens match:
+
+| Check | Result |
+|---|---|
+| .NET 10.0.16, goldens at 1, 4 and 8 workers | `GOLDEN-MATCH` |
+| .NET 10.0.16 with `DOTNET_EnableHWIntrinsic=0`, 4 workers | `SCALAR-MATCH` |
+| Unity 7000.0.0a23 IL2CPP app, `World.Step` at 1, 4 and 8 workers | match |
+| The same app, `PyJobs.ScheduleStep` at 1, 4 and 8 workers | match |
+
 Step 5 on the four A73 cores (BenchmarkDotNet short job, in process):
 
 | Kernel | SIMD | Scalar or lane by lane | Gain |
