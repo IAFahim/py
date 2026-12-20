@@ -143,7 +143,7 @@ A designer builds a py scene without code: assets hold the numbers, authoring co
 - Game code drives characters and vehicles by writing `PyCharacterInput` and `PyVehicleInput` (a player, an AI or a test are interchangeable). `Jump` is a request: it stays set until a fixed tick uses it.
 - A character or vehicle needs its definition, transform, controls, state and any wheel and table buffers to enter the simulation. Removing a required component retires its body. Restoring the component lets it spawn again and reuse its unchanged shape. Use the input component for ordinary play and `SetEnabled` for pooling.
 - Give a vehicle 1 to 32 wheels, at least one torque sample and a forward gear. If you replace the runtime wheel or gear buffers, update the definition and buffers in the same tick. A truncated table or mismatched wheel count makes this car coast as a rigid body until you repair its data. Other cars keep their own tables. A missing buffer component retires the body as described above.
-- Not covered yet: moving platforms for characters (`CharacterSystem.AddPlatform` is not called for kinematic bodies), wheel shapes other than rays, and meshes, hulls or compounds as body shapes.
+- The built-in wheel authoring uses rays. Meshes, hulls and compounds still need explicit shape setup.
 - Bakers live in `Editor/Bakers` (`Py.Unity.Bakers`, Editor only); assets and authoring in `Runtime/Py.Unity.Authoring`. Both compile only with Entities. The .NET check compiles them, and the sample, against the stubs in `tests/Py.Unity.Check`.
 
 The **Playground** sample (`Samples~/Playground`, import it from the Package Manager) has a builder: menu **py Playground > Build Scene** makes the scene, a SubScene with ground, ramp, crates, balls, a character and a car, and, on the first build only, the assets in `Settings/` (World, Ground, Crate, Ball, Player, Car, Controls, materials). **Rebuild Scene…** asks before replacing the two scenes and keeps `Settings/`. Its `PlaygroundInputSystem` reads `InputActionReference`s from `Settings/Controls.inputactions` and writes the two input components. It needs Entities, Entities Graphics, the Input System and URP. Its README lists what to change where.
@@ -162,6 +162,15 @@ Unity checks for this part:
 4. For a dynamic prop set mass, starting velocity in metres per second and spin in degrees per second. Gravity factor zero floats and a negative value reverses gravity. The damping controls slow linear and angular movement separately.
 
 For a runtime collider change, [preload the variants and switch on a tick](GETTING_STARTED.md#change-a-collider-on-a-physics-tick). A system caching indices into a `PyWorld` created by `PyWorld.Create` can compare `Generation` across replacements, including a new allocation at the same address. An index belongs to one world lifetime. Always complete conflicting jobs before reading through a pointer.
+
+### Ride a platform and use character abilities
+
+1. Add a **py Body** with a Kinematic box to a SubScene. Put a **py Character** just above the deck. Drive the deck by writing its world-space `LocalTransform` before `PyBodySpawnSystem`. Both translation and rotation affect the rider. A jump carries the velocity of the point under the rider's feet.
+2. Create a **py > Platformer** asset. Assign it in the character's **Platformer** field and enable the abilities for this character. Start with Dash, set duration and speed, then try an air dash after a jump. Leave the field empty for the basic controller.
+3. Mark a body **Climbable** for climbing. Add **py Platformer Zone** for water, a jump pad or a change in gravity. Set the zone's priority and layers. Place a **py Rope Anchor** above a gap and optionally assign the deck's body so the anchor follows it. Press Interact in reach while airborne. Removing the supporting body releases the attachment before another body can take its ID.
+4. Send movement and one-shot jumps through `PyCharacterInput`. For a profiled character, also write look direction and button masks through `PyPlatformerInput`. Put sustained buttons in `Held` and edge-triggered actions in `Pressed`. One fixed step consumes a press. Read `PyPlatformerState.Value` only when `IsActive` is set. Authoring a profile enables the extra controller path for that character.
+
+The [moving deck tests](../unity/com.iafahim.py/Tests/Runtime/PySetupSystemsTests.cs) and [profile tests](../unity/com.iafahim.py/Tests/Runtime/PyPlatformerSystemsTests.cs) exercise the fixed-step systems. For a standalone replay see [changing attachments](MECHANICS.md#change-decks-ropes-or-the-player-roster).
 
 ### Controller jobs
 
