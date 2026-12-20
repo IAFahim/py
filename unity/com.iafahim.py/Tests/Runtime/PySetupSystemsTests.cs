@@ -967,6 +967,41 @@ namespace Py.Unity
             }
         }
 
+        [Test]
+        public void PoolingMidColliderChangeKeepsTheAuthoredShapeWithoutGrowingTheStore()
+        {
+            var py = PyWorld.Create(16);
+            try
+            {
+                using var ecs = new global::Unity.Entities.World("py temporary collider pool");
+                var entities = ecs.EntityManager;
+                entities.AddComponentData(entities.CreateEntity(), py);
+                var deck = Deck(entities, 0f);
+                var systems = new[] { ecs.CreateSystem<PyBodySpawnSystem>(), ecs.CreateSystem<PyStepSystem>() };
+                double time = 0;
+                Tick(ecs, systems, 1, ref time);
+                int id = entities.GetComponentData<PyBody>(deck).Id;
+                int original = py.Value->Bodies[id].Shape;
+                int sphere = py.Value->Shapes.AddSphere(default, 1.25f);
+                int count = py.Value->Shapes.Shapes.Length;
+                for (int cycle = 0; cycle < 64; cycle++)
+                {
+                    Assert.IsTrue(py.Value->TrySetCollider(id, sphere, 0, Filter.Default));
+                    entities.SetEnabled(deck, false);
+                    Tick(ecs, systems, 1, ref time);
+                    entities.SetEnabled(deck, true);
+                    Tick(ecs, systems, 1, ref time);
+                    id = entities.GetComponentData<PyBody>(deck).Id;
+                    Assert.AreEqual(original, py.Value->Bodies[id].Shape);
+                    Assert.AreEqual(count, py.Value->Shapes.Shapes.Length);
+                }
+            }
+            finally
+            {
+                py.Dispose();
+            }
+        }
+
         static Entity JointBody(EntityManager entities, bool moving)
         {
             var entity = moving ? Dynamic(entities, default) : entities.CreateEntity();

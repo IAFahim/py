@@ -80,7 +80,7 @@ namespace Py.Unity
         }
     }
 
-    [BurstCompile]
+    [BurstCompile(FloatPrecision.High, FloatMode.Strict)]
     unsafe struct PyCollectJointsJob : IJobChunk
     {
         [ReadOnly] public EntityTypeHandle Entities;
@@ -96,7 +96,7 @@ namespace Py.Unity
         }
     }
 
-    [BurstCompile]
+    [BurstCompile(FloatPrecision.High, FloatMode.Strict)]
     unsafe struct PyAttachJointsJob : IJob
     {
         [NativeDisableUnsafePtrRestriction] public World* World;
@@ -122,7 +122,7 @@ namespace Py.Unity
         }
     }
 
-    [BurstCompile]
+    [BurstCompile(FloatPrecision.High, FloatMode.Strict)]
     unsafe struct PyDetachJointsJob : IJob
     {
         [NativeDisableUnsafePtrRestriction] public World* World;
@@ -143,7 +143,7 @@ namespace Py.Unity
         }
     }
 
-    [BurstCompile]
+    [BurstCompile(FloatPrecision.High, FloatMode.Strict)]
     unsafe struct PyResetJointsJob : IJobChunk
     {
         public ComponentTypeHandle<PyJoint> Joints;
@@ -159,6 +159,13 @@ namespace Py.Unity
     {
         EntityQuery query;
         NativeList<PyJointEntry> entries;
+        EntityTypeHandle owners;
+        ComponentTypeHandle<PyJoint> read;
+        ComponentTypeHandle<PyJoint> reset;
+        ComponentLookup<PyBody> bodies;
+        ComponentLookup<Disabled> disabled;
+        ComponentLookup<PyJoint> constraints;
+        ComponentLookup<PyJoint> solved;
         bool active;
 
         internal void Create(ref SystemState state)
@@ -168,6 +175,13 @@ namespace Py.Unity
                 All = new[] { ComponentType.ReadWrite<PyJoint>() },
                 Options = EntityQueryOptions.IncludeDisabledEntities
             });
+            owners = state.GetEntityTypeHandle();
+            read = state.GetComponentTypeHandle<PyJoint>(true);
+            reset = state.GetComponentTypeHandle<PyJoint>();
+            bodies = state.GetComponentLookup<PyBody>(true);
+            disabled = state.GetComponentLookup<Disabled>(true);
+            constraints = state.GetComponentLookup<PyJoint>(true);
+            solved = state.GetComponentLookup<PyJoint>();
         }
 
         internal JobHandle Attach(ref SystemState state, PyWorld py, JobHandle dependency)
@@ -175,19 +189,24 @@ namespace Py.Unity
             active = !query.IsEmptyIgnoreFilter;
             if (!active) return dependency;
             if (!entries.IsCreated) entries = new NativeList<PyJointEntry>(query.CalculateEntityCount(), Allocator.Persistent);
+            owners.Update(ref state);
+            read.Update(ref state);
+            bodies.Update(ref state);
+            disabled.Update(ref state);
+            constraints.Update(ref state);
             var gathered = new PyCollectJointsJob
             {
-                Entities = state.GetEntityTypeHandle(),
-                Joints = state.GetComponentTypeHandle<PyJoint>(true),
+                Entities = owners,
+                Joints = read,
                 Entries = entries
             }.Schedule(query, dependency);
             return new PyAttachJointsJob
             {
                 World = py.Value,
                 Lifetime = py.Lifetime,
-                Bodies = state.GetComponentLookup<PyBody>(true),
-                DisabledEntities = state.GetComponentLookup<Disabled>(true),
-                Joints = state.GetComponentLookup<PyJoint>(true),
+                Bodies = bodies,
+                DisabledEntities = disabled,
+                Joints = constraints,
                 Entries = entries
             }.Schedule(gathered);
         }
@@ -195,11 +214,12 @@ namespace Py.Unity
         internal JobHandle Detach(ref SystemState state, PyWorld py, JobHandle dependency)
         {
             if (!active) return dependency;
+            solved.Update(ref state);
             return new PyDetachJointsJob
             {
                 World = py.Value,
                 Lifetime = py.Lifetime,
-                Joints = state.GetComponentLookup<PyJoint>(),
+                Joints = solved,
                 Entries = entries
             }.Schedule(dependency);
         }
@@ -209,7 +229,8 @@ namespace Py.Unity
             if (!active) return;
             active = false;
             state.CompleteDependency();
-            new PyResetJointsJob { Joints = state.GetComponentTypeHandle<PyJoint>() }.Run(query);
+            reset.Update(ref state);
+            new PyResetJointsJob { Joints = reset }.Run(query);
         }
 
         internal void Dispose(ref SystemState state)
