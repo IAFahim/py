@@ -362,6 +362,73 @@ public unsafe class PhaseTests
         Assert.Equal(step, r.Context.Hits.Ptr[1].Hit.Body);
     }
 
+    [Theory]
+    [InlineData(0.2f, 0f, false)]
+    [InlineData(0.375f, 0f, false)]
+    [InlineData(0.38f, 0f, true)]
+    [InlineData(0.5f, 0f, true)]
+    [InlineData(0.2f, 90f, false)]
+    [InlineData(0.5f, 90f, true)]
+    public void StepHeightUsesGroundContactsAtRoundedCapsuleEdges(float limit, float roll, bool canStep)
+    {
+        using var r = StepRig();
+        r.Rules.StepAndSlope.MaxStepHeight = limit;
+        const float rise = 0.375f;
+        var origin = new V3(3f, 7f, 0f);
+        var rotation = Rig.Euler(0f, 0f, roll);
+        int floor = r.Box(origin + rotation * Floor, rotation, Big, Motion3.Static);
+        int step = r.Box(origin + rotation * new V3(0f, rise * 0.5f, 1f), rotation, new V3(4f, rise, 1f), Motion3.Static);
+        int c = r.Character(origin, rotation);
+        r.BeginFrame();
+        r.Init(c);
+        r.Ground(c);
+        r.S(c).RelativeVelocity = V3.Forward * 4f;
+        r.Move(c);
+        Assert.True(r.S(c).IsGrounded);
+        Assert.Equal(canStep ? step : floor, r.S(c).GroundHit.Body);
+        Assert.Equal(canStep, M.Dot(r.S(c).Pose.pos - origin, rotation * V3.Up) > 0.1f);
+    }
+
+    [Theory]
+    [InlineData(-2.5f, false)]
+    [InlineData(2.5f, true)]
+    public void StepProbeUsesCurrentPlatformHeight(float liftSpeed, bool canStep)
+    {
+        using var r = StepRig();
+        r.Rules.StepAndSlope.MaxStepHeight = 0.4f;
+        int deck = r.Box(Floor, Q.Identity, Big, Motion3.Kinematic, tracked: true);
+        int step = r.Box(new V3(0f, 0.2f, 1f), Q.Identity, new V3(4f, 0.4f, 1f), Motion3.Static);
+        int c = r.Character(default, Q.Identity);
+        FullFrame(r, c);
+        Assert.Equal(deck, r.S(c).Parent);
+        r.Mot(deck).Linear = V3.Up * liftSpeed;
+        r.S(c).RelativeVelocity = V3.Forward * 4f;
+        FullFrame(r, c);
+        Assert.Equal(canStep ? step : deck, r.S(c).GroundHit.Body);
+        Assert.Equal(canStep ? CharacterConstants.None : deck, r.S(c).Parent);
+    }
+
+    [Theory]
+    [InlineData(-55f)]
+    [InlineData(55f)]
+    public void StepLimitDoesNotClipTravelAlongWalkableSlopes(float pitch)
+    {
+        using var r = StepRig();
+        r.Rules.StepAndSlope.MaxStepHeight = 0.05f;
+        var rotation = Rig.Euler(pitch, 0f, 0f);
+        var normal = rotation * V3.Up;
+        r.Box(-normal * 0.5f, rotation, Big, Motion3.Static);
+        int c = r.Character(normal * 0.505f - V3.Up * 0.5f, Q.Identity);
+        r.BeginFrame();
+        r.Init(c);
+        r.Ground(c);
+        Assert.True(r.S(c).IsGrounded);
+        var before = r.S(c).Pose.pos;
+        r.S(c).RelativeVelocity = rotation * V3.Forward * 10f;
+        r.Move(c);
+        Near.Eq(r.S(c).Pose.pos - before, rotation * V3.Forward * (10f * Rig.Dt), 0.001f);
+    }
+
     [Fact]
     public void StepDownSnapsToLowerGround()
     {
