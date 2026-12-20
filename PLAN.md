@@ -304,3 +304,4 @@ Next, from the gaps the first twelve left:
 27. [x] Give lifecycle replication its own bounded buffers. Protect rendering, controls and server hit tests across respawn, and release partial ring and link allocations. Keep old join modes. [Integration guide](docs/MULTIPLAYER.md#26-clock-and-input-notes).
 28. [x] [Mechanic recipes](docs/MECHANICS.md) and an executable delayed-input example for multiple riders sharing a moving platform.
 29. [ ] Reduce late native growth as contact density changes in the eight-car trace. Repeat paired p99 measurements under stable load and test gameplay over a real transport. Target-specific speedups do not establish a 100× engine-wide improvement.
+30. [x] Release stale contacts and platform attachments before reusing a body slot. Save and restore character and platform rosters alongside the world. [Usage and measurements](docs/MECHANICS.md#change-decks-ropes-or-the-player-roster).

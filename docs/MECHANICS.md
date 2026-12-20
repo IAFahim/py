@@ -48,6 +48,14 @@ dotnet test tests/Py.Vehicles.Tests -c Release --filter 'FullyQualifiedName~Inpu
 
 The platform cases compare all 100 corrected ticks for 1, 4, 8 and 2 riders with 1, 6, 17 and 100 ticks of delay respectively. They use reliable delivery, fixed geometry and a fixed roster. The harness keeps the trace for assertions. Budget production histories for peak contacts, delay and jitter. A character snapshot alone cannot restore a complete match.
 
+### Change decks, ropes or the player roster
+
+Before removing a body, call `PlatformerSystem.ReleaseBodyReferences(ref characters, bodyId, ref bodyAnchors)`. A game using only the character controller can call `CharacterSystem.ReleaseBodyReferences(bodyId)`. Run after finishing the jobs that read those buffers and before reusing the slot. Riders lose their old support, contacts and attachments. A later spawn in the same slot cannot pick them up through an old handle. For a group, pass a byte mask indexed by body ID with nonzero entries for retiring bodies. Clear those entries before the next retirement.
+
+For a changing roster, pair each world snapshot with a [PlatformerSnapshot](../src/Py.Character/PlatformerSnapshot.cs). Save both at the same tick boundary after applying deferred impulses. Check `TrySave` before publishing a slot. Restore the world **first**, then call `TryRestore` using the same character contact capacity. Rebuild `PlatformerEnv` from the restored anchor buffers. If restoration fails, discard the mismatched pair and fetch a complete checkpoint. Keep the shape and material catalogue immutable. The slot and pose checks catch a mismatched world but cannot identify changed contents of external assets. The game still owns the input log, zones, pads and any one-shot effects. Dispose each snapshot when its history expires.
+
+[Retirement tests](../tests/Py.Character.Tests/BodyRetirementTests.cs) cover reused IDs. [Rollback tests](../tests/Py.Character.Tests/PlatformerSnapshotTests.cs) exchange character and deck slots. On one Linux x64 host with 4,096 actors, retiring 16 bodies took 202.42 µs individually and 17.18 µs in one pass. With 32 platforms and one contact per actor the richer checkpoint retained 1,952,512 native bytes and cost 88.15 µs to save and 75.49 µs to restore, compared with 37.80 and 38.52 µs for a fixed roster. Reusing the warmed buffers allocated no additional managed or native memory. Measure your own contact density with `BodyRetirementBench` and `PlatformerSnapshotBench` in `benchmarks/Py.Micro`.
+
 ## Choose a host and a budget
 
 - On .NET, reference Py and only the optional controllers you use. No Unity installation is required. Own each unmanaged buffer once. Dispose it after the last reader finishes.
