@@ -99,6 +99,30 @@ try {
   assert.equal(await page.isDisabled('#upper'),true)
   await page.click('#lab')
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+  const tabs = await browser.newContext({ offline:true, reducedMotion:'reduce' })
+  const a = await tabs.newPage()
+  const b = await tabs.newPage()
+  await Promise.all([a.goto(url+'#sky-hop'),b.goto(url+'#sky-hop/2')])
+  for (const tab of [a,b]) {
+    await tab.waitForSelector('#game #hint:enabled')
+    await tab.click('#hint')
+    await tab.click('#run')
+    await tab.waitForSelector('#game #run:enabled')
+    await tab.evaluate(() => {
+      document.getElementById('browse').click()
+      const seek = document.getElementById('seek')
+      seek.value = seek.max
+      seek.dispatchEvent(new Event('input'))
+    })
+    assert.equal(await tab.locator('#grid [aria-current]').getAttribute('class'),'cleared')
+  }
+  await a.waitForFunction(() => document.querySelectorAll('#grid .cleared').length === 2)
+  await a.click('#resume')
+  assert.equal(await a.inputValue('#level'),'3')
+  await b.reload()
+  await b.waitForSelector('#game #hint:enabled')
+  assert.equal(await b.textContent('#progress'),'2/200 cleared')
+  await tabs.close()
   assert.deepEqual(problems, [])
   console.log('Offline browser checks passed',coverage)
 } finally {

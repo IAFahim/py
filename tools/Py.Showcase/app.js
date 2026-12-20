@@ -38,16 +38,34 @@ const clamp = (x, a, b) => Math.max(a, Math.min(x, b))
 let data, view, page, scene, take, selected, frame, clock, playing, meters
 let prevTime, stageIndex, pending = 0, level = 1, round, hint, knobs, attempts = 0
 const completed = new Set()
+const clearPrefix = 'py-arcade-clear-v2/'
 try {
   for (const k of JSON.parse(localStorage.getItem('py-arcade-v1') || '[]')) {
     if (typeof k === 'string') completed.add(k)
   }
 } catch {}
 
+function readClears() {
+  try {
+    for (const game of data.games) {
+      for (let n = 1; n <= data.levels; n++) {
+        const key = game.id+'/'+n
+        if (localStorage.getItem(clearPrefix+key) === '1') completed.add(key)
+      }
+    }
+  } catch {}
+}
+
 async function start() {
   const bytes = Uint8Array.from(atob($('recording').textContent), ch => ch.charCodeAt(0))
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))
   data = await new Response(stream).json()
+  readClears()
+  addEventListener('storage',e => {
+    if (!e.key?.startsWith(clearPrefix) || e.newValue !== '1') return
+    completed.add(e.key.slice(clearPrefix.length))
+    if (page === 'arcade') progress()
+  })
   const groups = [...new Set(data.stages.map(s => s.group))]
   data.stages.sort((a,b) => groups.indexOf(a.group) - groups.indexOf(b.group))
   $('recording').remove()
@@ -361,35 +379,42 @@ function progress() {
   const total = [...completed].filter(key => key.startsWith(scene.id+'/')).length
   text('progress',`${total}/${data.levels} cleared`)
   text('control',attempts ? `Attempt ${attempts}` : 'Set your shot')
+  if ($('map').open) updateMap()
 }
 function openMap() {
   text('mapTitle',scene.title)
   const grid = $('grid')
   grid.replaceChildren()
-  let current, firstOpen, count = 0
-  const select = n => {
-    $('map').close()
-    if (n !== level) setLevel(n)
-  }
+  let current
   for (let n = 1; n <= data.levels; n++) {
     const el = make('button',n,grid)
-    const cleared = completed.has(scene.id+'/'+n)
-    if (cleared) count++
-    else firstOpen ??= n
-    el.classList.toggle('cleared',cleared)
-    el.setAttribute('aria-label',`Level ${n}, ${cleared ? 'cleared' : 'open'}`)
     if (level === n) {
       el.setAttribute('aria-current','step')
       current = el
     }
-    el.onclick = () => select(n)
+    el.onclick = () => {
+      $('map').close()
+      if (n !== level) setLevel(n)
+    }
   }
-  text('mapScore',`${count} of ${data.levels} cleared`)
-  show('resume',!!firstOpen)
-  $('resume').onclick = () => select(firstOpen)
+  updateMap()
   $('map').showModal()
   current.focus()
   current.scrollIntoView({block:'center'})
+}
+function updateMap() {
+  let firstOpen, count = 0
+  for (const el of $('grid').children) {
+    const n = el.textContent
+    const cleared = completed.has(scene.id+'/'+n)
+    if (cleared) count++
+    else firstOpen ??= el
+    el.classList.toggle('cleared',cleared)
+    el.setAttribute('aria-label',`Level ${n}, ${cleared ? 'cleared' : 'open'}`)
+  }
+  text('mapScore',`${count} of ${data.levels} cleared`)
+  show('resume',!!firstOpen)
+  $('resume').onclick = () => firstOpen?.click()
 }
 function rememberShot() {
   if (round.recorded) return
@@ -419,7 +444,7 @@ function finish() {
     const key = scene.id+'/'+level
     if (completed.has(key)) return
     completed.add(key)
-    try { localStorage.setItem('py-arcade-v1', JSON.stringify([...completed])) } catch {}
+    try { localStorage.setItem(clearPrefix+key,'1') } catch {}
     progress()
   }
 }
