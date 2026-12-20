@@ -15,6 +15,29 @@ namespace Py
             return dyn.SolverMap.Ptr[body];
         }
 
+        void RetireJoints(int body)
+        {
+            bool wake = false;
+            var end = Joints.Ptr + Joints.Length;
+            for (var current = Joints.Ptr; current < end; current++)
+            {
+                ref var joint = ref *current;
+                if (joint.BodyA != body && joint.BodyB != body) continue;
+                int partner = joint.BodyA == body ? joint.BodyB : joint.BodyA;
+                if (joint.Enabled != 0 && joint.Broken == 0 && (uint)partner < (uint)Bodies.Length && IsSleeping(partner))
+                {
+                    if (!wake) dyn.WakeMarks.Resize(Bodies.Length);
+                    MarkWake(partner);
+                    wake = true;
+                }
+                joint.Enabled = 0;
+                joint.BodyA = joint.BodyB = Joint.World;
+                joint.LinearImpulse = joint.AngularImpulse = default;
+                joint.AxialImpulse = joint.MotorImpulse = joint.LowerImpulse = joint.UpperImpulse = joint.StepImpulse = 0f;
+            }
+            if (wake) WakeMarked();
+        }
+
         void PrepareJoints(float h)
         {
             int n = Joints.Length;

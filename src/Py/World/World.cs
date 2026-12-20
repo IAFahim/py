@@ -201,6 +201,7 @@ namespace Py
             ref var b = ref Bodies.Ptr[id];
             if (!b.IsAlive) return;
             WakeAround(id);
+            if (Joints.Length != 0) RetireJoints(id);
             if (b.IsDynamic) dynamicVersion++;
             else staticStamp ^= StaticKey(id, b);
             if ((b.Flags & BodyFlags.Bullet) != 0) bulletCount--;
