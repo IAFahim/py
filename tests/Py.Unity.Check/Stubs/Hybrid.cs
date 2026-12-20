@@ -26,6 +26,7 @@ namespace Unity.Entities
 
         public T GetComponent<T>() where T : Component => null;
         public T GetComponent<T>(Component component) where T : Component => null;
+        public T[] GetComponentsInChildren<T>(Component component) where T : Component => Array.Empty<T>();
 
         public void AddComponent<T>(Entity entity, in T component) where T : unmanaged, IComponentData
         {

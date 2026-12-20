@@ -28,7 +28,7 @@ namespace Py.Unity
         public PyBodyAuthoring? BodyA;
         public PyBodyAuthoring? BodyB;
         public PyJointKind Kind = PyJointKind.Hinge;
-        [Tooltip("Constraints with a lower order solve first. Set distinct orders when building a chain.")]
+        [Tooltip("Lower orders solve first. Equal orders use the physics IDs of Body A then Body B. Joints on the same pair follow their order in the hierarchy.")]
         public int Order;
         [Tooltip("Accumulated impulse needed to break this joint. Zero keeps the joint intact.")]
         [Min(0f)] public float BreakImpulse;

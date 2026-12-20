@@ -49,6 +49,8 @@ namespace UnityEngine
 
     public class Transform : Component
     {
+        public Transform root => this;
+        public int GetSiblingIndex() => 0;
         public Vector3 position { get; set; }
         public Quaternion rotation { get; set; }
         public Vector3 lossyScale => Vector3.one;

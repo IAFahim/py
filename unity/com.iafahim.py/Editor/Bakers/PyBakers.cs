@@ -50,7 +50,11 @@ namespace Py.Unity
             var second = GetEntity(b, TransformUsageFlags.None);
             var scaleA = GetComponent<Transform>(a).lossyScale;
             var scaleB = GetComponent<Transform>(b).lossyScale;
-            AddComponent(GetEntity(TransformUsageFlags.None), authoring.ToDefinition(first, second, scaleA, scaleB));
+            var link = authoring.ToDefinition(first, second, scaleA, scaleB);
+            var root = GetComponent<Transform>().root;
+            var links = GetComponentsInChildren<PyJointAuthoring>(root);
+            link.StableId = ((ulong)(uint)root.GetSiblingIndex() << 32) | (uint)(System.Array.IndexOf(links, authoring) + 1);
+            AddComponent(GetEntity(TransformUsageFlags.None), link);
         }
     }
 

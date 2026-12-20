@@ -174,9 +174,9 @@ public unsafe class JointAuthoringTests : IDisposable
         var entries = new NativeList<PyJointEntry>(3, Allocator.Temp);
         try
         {
-            entries.Add(new PyJointEntry { Owner = second, Order = 2 });
-            entries.Add(new PyJointEntry { Owner = new Entity { Index = 12 }, Order = -1 });
-            entries.Add(new PyJointEntry { Owner = first, Order = 2 });
+            entries.Add(new PyJointEntry { Owner = second, Key = new PyJointOrder(new PyJoint { Order = 2 }, a, b) });
+            entries.Add(new PyJointEntry { Owner = new Entity { Index = 12 }, Key = new PyJointOrder(new PyJoint { Order = -1 }, a, b) });
+            entries.Add(new PyJointEntry { Owner = first, Key = new PyJointOrder(new PyJoint { Order = 2 }, a, b) });
             entries.Sort();
             Assert.Equal(12, entries[0].Owner.Index);
             Assert.Equal(first, entries[1].Owner);
@@ -185,6 +185,102 @@ public unsafe class JointAuthoringTests : IDisposable
         finally
         {
             entries.Dispose();
+        }
+    }
+
+    [Fact]
+    public void JointKeyUsesOrderThenBothEndpointIdsThenHierarchyBeforeEntityAllocation()
+    {
+        static PyJointEntry Link(int order, int a, int b, ulong rank, int index) => new()
+        {
+            Key = new PyJointOrder(new PyJoint { Order = order, StableId = rank }, a, b),
+            Owner = new Entity { Index = index }
+        };
+        var entries = new NativeList<PyJointEntry>(5, Allocator.Temp);
+        try
+        {
+            entries.Add(Link(0, 2, 3, 1, 1));
+            entries.Add(Link(0, 1, 4, 1, 2));
+            entries.Add(Link(0, 1, 2, 1ul << 32, 3));
+            entries.Add(Link(0, 1, 2, 5, 4));
+            entries.Add(Link(-1, 7, 8, 9, 5));
+            entries.Sort();
+            for (int i = 0; i < 5; i++) Assert.Equal(5 - i, entries[i].Owner.Index);
+        }
+        finally
+        {
+            entries.Dispose();
+        }
+    }
+
+    [Fact]
+    public void ReversingOwnerAllocationLeavesAChainBitExactUnlessOrderIsOverridden()
+    {
+        var canonical = Chain(false, false);
+        Assert.Equal(canonical, Chain(true, false));
+        var reversed = Chain(false, true);
+        Assert.NotEqual(canonical[0], reversed[0]);
+        Assert.Equal(reversed, Chain(true, true));
+    }
+
+    static ulong[] Chain(bool reverseOwners, bool lowerFirst)
+    {
+        var simulation = World.Create(4);
+        var entries = new NativeList<PyJointEntry>(2, Allocator.Temp);
+        try
+        {
+            int sphere = simulation.Shapes.AddSphere(V3.Zero, 0.2f);
+            int pivot = simulation.AddStatic(sphere, new Pose(Q.Identity, V3.Up * 4), Filter.Default);
+            int upper = simulation.AddDynamic(sphere, new Pose(Q.Identity, V3.Up * 3), 1f, Filter.Default);
+            int lower = simulation.AddDynamic(sphere, new Pose(Q.Identity, V3.Up * 2), 2f, Filter.Default);
+            simulation.MotionRef(lower).Linear = new V3(2, 0, 0);
+            var links = new PyJoint[2];
+            for (int i = 0; i < links.Length; i++)
+            {
+                links[i] = new PyJoint
+                {
+                    BodyA = new Entity { Index = i + 3 },
+                    BodyB = new Entity { Index = i + 4 },
+                    Constraint = Joint.Ball(Joint.World, V3.Down * 0.5f, Joint.World, V3.Up * 0.5f),
+                    Order = lowerFirst && i == 1 ? -1 : 0
+                };
+            }
+            var trace = new ulong[60];
+            for (int tick = 0; tick < trace.Length; tick++)
+            {
+                entries.Clear();
+                for (int owner = 0; owner < 2; owner++)
+                {
+                    int i = reverseOwners ? 1 - owner : owner;
+                    entries.Add(new PyJointEntry
+                    {
+                        Owner = new Entity { Index = owner + 1 },
+                        Key = new PyJointOrder(links[i], i == 0 ? pivot : upper, i == 0 ? upper : lower)
+                    });
+                }
+                entries.Sort();
+                for (int j = 0; j < 2; j++)
+                {
+                    var item = entries[j];
+                    int i = reverseOwners ? 2 - item.Owner.Index : item.Owner.Index - 1;
+                    item.Slot = links[i].Attach(ref simulation, 1, item.Key.BodyA, item.Key.BodyB);
+                    entries[j] = item;
+                }
+                simulation.Step();
+                for (int j = 1; j >= 0; j--)
+                {
+                    var item = entries[j];
+                    int i = reverseOwners ? 2 - item.Owner.Index : item.Owner.Index - 1;
+                    links[i].Detach(ref simulation, 1, item.Slot);
+                }
+                trace[tick] = simulation.Digest();
+            }
+            return trace;
+        }
+        finally
+        {
+            entries.Dispose();
+            simulation.Dispose();
         }
     }
 
