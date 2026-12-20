@@ -186,6 +186,12 @@ A custom host can still use `PyCharacterTickJob` and `PyVehicleTickJob`. Gather 
 
 Run `PySetupSystemsTests.WorkerRangesReplayEveryTickIncludingSharedContacts` to compare 120 ticks with one and four workers. It checks the world digest, character velocity components and wheel speeds for 193 characters, 49 cars and 32 shared crates. `MixedControllerChunksKeepInputsAndWheelState` reports submission time, time through completion and managed bytes on the calling thread after warmup.
 
+### Reproduce a spawn across ECS worlds
+
+Entity and chunk order can differ between an Editor bake, a streamed SubScene and a server. When native body IDs need to agree, add a `PySpawnOrder` to each actor before its first fixed step. Give each actor a distinct `Value` in the same order on every host. The key sets relative order. Py assigns the native body ID. The body, character and vehicle systems each sort their own pending batch. Use the same tick and category for each spawn on every host. Equal keys keep query order, and a missing key sorts as `int.MaxValue`. Avoid both in replicated batches.
+
+The order is consulted only on structural changes. It leaves already spawned bodies alone. To compare simulations, check the entire `World.Digest()` each fixed tick. Matching just the visible positions can miss different IDs and differences in the warm contact state.
+
 ### Connect two bodies with a joint
 
 In a SubScene, add **py > py Joint** to an empty GameObject. Drag two different **py Body** components into **Body A** and **Body B**. Use a static body for a fixed support and a dynamic one for a moving part. Both objects need body assets. Anchors use each body's local coordinates and the absolute scale used for its shape. Selecting the joint shows the two pivots and their connection. For a hinge or slider, the short lines mark the local axes. Align the axes in world space. The reference vectors set the zero angle.
