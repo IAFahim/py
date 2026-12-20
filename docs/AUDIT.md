@@ -14,10 +14,10 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Module | Types | Methods | Kernels | Wrappers | Benchmarked | Missing | Alloc yes | Alloc no | Alloc measured | Alloc unknown | SIMD |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Py | 76 | 594 | 341 | 67 | 594 | 0 | 434 | 0 | 159 | 1 | 181 |
+| Py | 76 | 596 | 341 | 68 | 596 | 0 | 436 | 0 | 159 | 1 | 183 |
 | Py.Character | 33 | 235 | 109 | 37 | 235 | 0 | 93 | 0 | 142 | 0 | 49 |
 | Py.Vehicles | 22 | 112 | 68 | 18 | 112 | 0 | 83 | 0 | 20 | 9 | 18 |
-| all | 131 | 941 | 518 | 122 | 941 | 0 | 610 | 0 | 321 | 10 | 248 |
+| all | 131 | 943 | 518 | 123 | 943 | 0 | 612 | 0 | 321 | 10 | 250 |
 
 ## Py
 
@@ -960,8 +960,10 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `World.CastRay(in RayInput, out RayHit)` | instance | Py.Micro: LagCompBench.RestoreSnapshotAndCastBaseline; Py.Micro: LagCompTickBench.RestoreTick; +2 more | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing via VolumeSet.Explode | via Wide.RayMask |
 | `World.CastShape<C>(in CastInput, ref C)` | instance | Py.Micro: WorldQueryBench.CastShapeBoxAny | yes: Py.Vehicles.Tests: AllocationTests.AWarmWorldFrameAllocatesNothing via WorldGround.CastWheel | via Wide.RayMask |
 | `World.CastShape(in CastInput, out CastHit)` | instance | Py.Micro: WorldQueryBench.CastShapeClosest; Py.Bench: ScaleBench.Rays; +2 more | measured | via Wide.RayMask |
+| `World.PointDistance<C>(in PointInput, ref C)` | wrapper -> M.Max | Py.Micro: WorldQueryBench.PointCollector | yes: Py.Tests: PointQueryTests.AnyCollectorStopsAndWarmPathAllocatesNothing via World.PointDistance | via Wide.OverlapMask |
+| `World.PointDistance(in PointInput, out DistanceHit)` | instance | Py.Micro: WorldQueryBench.PointClosest | yes: Py.Tests: PointQueryTests.AnyCollectorStopsAndWarmPathAllocatesNothing | via Wide.OverlapMask |
 | `World.Distance<C>(in DistanceInput, ref C)` | wrapper -> M.Max | Py.Micro: WorldQueryBench.DistanceAll | measured | via Wide.OverlapMask |
-| `World.Distance(in DistanceInput, out DistanceHit)` | instance | Py.Micro: WorldQueryBench.DistanceClosest | measured | via Wide.OverlapMask |
+| `World.Distance(in DistanceInput, out DistanceHit)` | instance | Py.Micro: WorldQueryBench.PointViaSphere; Py.Micro: WorldQueryBench.DistanceClosest | measured | via Wide.OverlapMask |
 | `World.OverlapAabb<C>(in Aabb, in Filter, ref C)` | instance | Py.Micro: WorldQueryBench.OverlapAabb | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | via Wide.OverlapMask |
 | `World.CastRays(RayCastInput*, RayCastHit*, int, int)` | wrapper -> M.Cross | Py.Micro: RayBench.CastRays; Py.Micro: LayeredRayBench.CastRays; +4 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing | via Wide.RayMask |
 | `World.IsFree(int)` | instance | Py.Micro: ProductionNetBench.SimSpawnDespawn | measured | no |

@@ -2,9 +2,13 @@
 
 Engine-free, deterministic physics for games, in plain C#. It runs and tests in .NET without opening Unity, and a thin Unity package (`unity/com.iafahim.py`) plugs it into Unity, Entities and Unity Physics today: see [docs/UNITY.md](docs/UNITY.md).
 
-What it holds:
+## Play and inspect Py
 
-- **Core** (`src/Py`): math with deterministic trig, shapes (sphere, capsule, box, cylinder, convex hull, triangle, quad, mesh, heightfield, compound), collision filters and materials shaped like Unity Physics, a BVH broadphase, and queries (raycast, shape cast, distance, overlap) with GJK and EPA.
+Build the [offline lab and arcade](docs/SHOWCASE.md) with `cd tools/Py.Showcase && npm ci && npm run build`. Open `dist/Py-Showcase.html` in a browser. Compare 47 recordings across 21 experiments or play 10 physics games with 200 levels each. The arcade runs the C# simulation locally through WebAssembly. The Unity tab walks through the Playground sample.
+
+## What it holds
+
+- **Core** (`src/Py`): math with deterministic trig, shapes (sphere, capsule, box, cylinder, convex hull, triangle, quad, mesh, heightfield, compound), collision filters and materials shaped like Unity Physics, a BVH broadphase, and queries (raycast, shape cast, signed point and shape distances, overlap) with GJK and EPA.
 - **Characters** (`src/Py.Character`): kinematic collide-and-slide, grounding, steps, slopes, ground snapping, moving platforms, and pushing other bodies, after Unity's Character Controller.
 - **Vehicles** (`src/Py.Vehicles`): wheel casts, suspension, tyre friction, engine and gearbox, after Unity Vehicles.
 - **Rigid bodies** (`World.Step`): swept pair finding, contact manifolds, a soft-step solver with friction, restitution and warm starting, speculative contacts, joints (ball, distance and rope, hinge with limits and motor, fixed, breakable, ball drives), and contact and trigger events.

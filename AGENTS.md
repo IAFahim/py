@@ -2,6 +2,12 @@
 
 py is one library of the studio stack (https://github.com/IAFahim/studio). Read studio's `libs/README.md` and `libs/BRIEF.md`: their rules apply here.
 
+## Start here
+
+- Pull [unity-cli-skill](https://github.com/IAFahim/unity-cli-skill) and read `skills/unity-cli-field-notes/SKILL.md` before Unity work. Use a scratch project, one Editor at a time. Use Unity APIs for serialized assets and keep existing GUIDs stable.
+- Keep engine dependencies in the Unity host. Keep the controller, world and native resources owned by one simulation. Write regression tests and run them with Burst enabled. Check the XML test counts and log.
+- The offline lab and playable arcade live in `tools/Py.Showcase`. See [the build and verification instructions](docs/SHOWCASE.md). Keep generated HTML, captures, package caches and WebAssembly binaries out of Git.
+
 ## Rules
 
 - Plain .NET 10 and netstandard2.1. No Unity, no other library of the stack is referenced from `src/`. Bridges to tl, sv, Gi, SA and bond live in their own projects under `bridges/` and reference py, never the other way.

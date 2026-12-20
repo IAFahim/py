@@ -995,3 +995,26 @@ Each was bit-identical where it touched library code (digests checked); none was
 - **Colouring from a one-byte "moves" array** instead of reading `BodyState.InvMass` (64-byte rows, 3.2 MB at 50,000 bodies) for both bodies of every manifold: the colour phase at 50,000 boxes on 4 workers stayed at 1.9 to 3.0 ms against 2.5 to 3.0 on main. Its cost is the stream over the manifolds and the second slot pass, not the mass lookups.
 - **Prepare in block order.** Prepare walks pairs in key order and writes each manifold into a lane of a block chosen by colour, so the writes are scattered across the 40 MB of blocks. A pair pass that records each manifold's pair and warm-contact range, then a pass over slots in block order (every block filled lane after lane), gave the same bits but took 31 to 57 ms against 16 to 19 ms: reading manifolds, pair infos, bodies and materials in random order costs far more than the scattered writes.
 - **Body order for the solver (#52 item 2, first check).** Creating the 50,000-box pile column by column (each stack's boxes next to each other) instead of layer by layer moved `stages 50000 nosleep solve` by less than the run-to-run noise (10.3 to 15.6 ms against 12.0 to 14.9). A Morton-ordered solver index is not worth building on this evidence at 50,000 bodies.
+
+## Point queries and gameplay regressions, 21 Dec 2026
+
+`WorldQueryBench` steps a 1,024-box pile for 60 ticks and queries 256 fixed positions per invocation. The baseline registers a zero-radius sphere once before the benchmark. Each path uses a 1 m range and the same positions. On a Ryzen 5 8500G running .NET 10.0.14 x64, two pinned runs gave these mean times per query.
+
+| Benchmark | 15 iterations | 16 iterations of 1,048,576 queries | Managed bytes per query |
+|---|---:|---:|---:|
+| PointViaSphere | 320.2 ns | 309.4 ns | 0 |
+| PointClosest | 253.2 ns | 274.2 ns | 0 |
+| PointCollector | 242.2 ns | 309.4 ns | 0 |
+
+The direct closest overload took 11–21% less time on this workload. The first run used short iterations of about 32–40 ms. Use the longer run for planning. The generic collector matched the baseline in that run. A preliminary unpinned run was noisy. This measures point queries only. The existing shape-distance path is still used for finite colliders.
+
+```sh
+taskset -c 5 dotnet run -c Release --project benchmarks/Py.Micro -- --filter '*WorldQueryBench.Point*' --job short --warmupCount 6 --iterationCount 16 --invocationCount 4096 --unrollFactor 16
+```
+
+`PointQueryTests` compares 480 samples across rotated convex, compound, mesh and heightfield targets. The warm allocation test runs 4,096 queries. JIT output for `Py.Narrow:DistancePoint` shows a point primitive passed to the convex distance kernel or the leaf traversal. The caller does not add a shape. The full arcade verifier, including recording, JSON and startup, took 4.04 s in one Linux `perf stat` run with 20.80 billion user cycles, 47.14 billion instructions, 109.7 million cache misses and 87.7 million branch misses.
+
+Two gameplay fixes intentionally change outcomes.
+
+- Contact preparation clears per-tick maximum impulse. Clearing it again during later warm starts discarded the earlier impact. A frictionless sphere arriving at 6 m/s could stop at a perfectly elastic wall. The regression covers 257 spheres at nine offsets, a partial SIMD block and both single- and multi-worker stepping. Two bouncy pile fixtures changed. All seven updated digest streams matched byte-for-byte at one and four workers. Old replays that include these impacts may diverge. Keep peers and replay versions aligned.
+- The character step probe now checks the surface rise along the character’s up axis. In a sweep of 60 starts at a 40 cm riser, a 20 cm step limit admitted 23 unintended ascents before the fix and zero after it. A 50 cm limit admitted all 60 in both runs. The step microbenchmark allocated zero warm bytes. Paired timing differences varied in sign, so this is a correctness change.

@@ -26,7 +26,7 @@ if (args is ["verify"])
 else if (args is ["record", var filename])
 {
     using var file = File.Create(filename);
-    JsonSerializer.Serialize(file, new { stages, games = games.Select(g => new {g.Id, g.Title, g.Mission, g.X, g.Y}), levels = Arcade.Levels }, json);
+    JsonSerializer.Serialize(file, new { stages, games = games.Select(g => new { g.Id, g.Title, g.Mission, g.X, g.Y }), levels = Arcade.Levels }, json);
 }
 else
 {

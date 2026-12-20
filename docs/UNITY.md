@@ -106,6 +106,8 @@ C# has no `static_assert` on struct sizes, so the checks are `PyUnityLayout.Chec
 - `PyBody { int Id }` links an entity to a py body. `PyDriven` tags bodies whose `LocalTransform` drives py (kinematic, moved by game code); all other `PyBody` entities are driven by py.
 - `PyStepSystem` (`FixedStepSimulationSystemGroup`) schedules, with no main-thread sync: `PyCopyInJob` (Burst `IJobChunk`, `LocalTransform` to `Body.Pose` for driven entities), `PyJobs.ScheduleStep` (the whole step under Burst, see below), `PyCopyOutJob` (Burst `IJobChunk`, `Body.Pose` to `LocalTransform` position and rotation, scale untouched). The copies read raw chunk pointers (`GetComponentDataPtrRO/RW`) into `PyTransforms.CopyIn/CopyOut`, plain static loops that are also tested in .NET (0 bytes allocated).
 - py's tick is still py's: `World.FixedDelta` is not touched. Set the group's timestep and `FixedDelta` to the same value.
+- Keep exactly one enabled `PyWorld` per Entities world. No world or several worlds pause the systems. A temporary gap preserves the character host. Replacing a simulation retires its old bindings before the next copy job. Rebind any manual `PyBody` links after a replacement. Create with `PyWorld.Create` so a reused address still identifies a new allocation. Complete jobs before disposing caller-owned worlds. Avoid wrapping a reused pointer manually, since it has no allocation ID.
+- Disabling an authored entity removes its native simulation body. Re-enabling it starts from the current transform and reuses an unchanged shape. Disabling a control system pauses input consumption.
 - `PyWorld.Workers` is the worker count of the step; 0 (the default) picks one worker per 250 awake bodies, up to the number of job threads (`World.WorkersFor`).
 
 ## Unity Physics backend (`PY_UNITY_PHYSICS`)
@@ -139,7 +141,8 @@ A designer builds a py scene without code: assets hold the numbers, authoring co
 
 - Every asset's defaults are py's own: `PyCharacterAsset` reads `CharacterProperties.Default`, `BasicControlParams.Default`, `StepParams.Default` and `DefaultRules`, `PyVehicleAsset` reads `VehiclePresets.Car`, `WriteCarWheels` and `WriteCarTable`, `PyWorldAsset` matches `World.Create`. `SetupTests` checks each against the library, and that a car stepped through `PyVehicleHost` gives the same world digest every tick as the same car stepped with `VehicleWorld` directly.
 - Game code drives characters and vehicles by writing `PyCharacterInput` and `PyVehicleInput` (a player, an AI or a test are interchangeable). `Jump` is a request: it stays set until a fixed tick uses it.
-- The character and vehicle systems run on the main thread and are not Burst-compiled: they complete the previous step's jobs (`CompleteDependencyBeforeRW<LocalTransform>`) and call py directly. Their state (`PyCharacterHost`, `PyVehicleHost`) belongs to the system and is freed in `OnDestroy`.
+- The character and vehicle systems gather inputs and scatter outputs on the main thread. They run `PyCharacterTickJob` and `PyVehicleTickJob` synchronously via `Run()` between these operations with strict Burst settings. Their state belongs to the system and is freed in `OnDestroy`.
+- A custom host may schedule those jobs on workers instead. Prepare the hosts with inputs, schedule character then vehicle with an explicit dependency, and complete the chain before scattering state or stepping the same world. Both jobs write through unsafe pointers. Keep the world and host storage valid until completion. The ECS wrapper does not overlap those writes.
 - Not covered yet: moving platforms for characters (`CharacterSystem.AddPlatform` is not called for kinematic bodies), wheel shapes other than rays, and meshes, hulls or compounds as body shapes.
 - Bakers live in `Editor/Bakers` (`Py.Unity.Bakers`, Editor only); assets and authoring in `Runtime/Py.Unity.Authoring`. Both compile only with Entities. The .NET check compiles them, and the sample, against the stubs in `tests/Py.Unity.Check`.
 
@@ -186,7 +189,15 @@ Rules:
 - Every type with static fields must say whether Unity resets them between Play sessions (UAL0010, UAL0013). In Unity py has no static state of its own apart from the count of live blocks in `PyMemory`, which must outlive a Play session.
 - Unity prints package warnings only for `file:` installs, not for git URLs.
 
-## Last Unity run, 18 Dec 2026
+## Playground and Burst verification, 21 Dec 2026
+
+On Linux, Unity 7000.0.0a23 with Entities 7.0.0, Unity Physics 7.0.0 and Burst 2.0.0 ran 35 Play Mode tests. All 35 passed. With Burst disabled, all eight execution checks failed as expected and the other 27 passed. The Edit Mode run discovered zero package tests. Use Play Mode with `-assemblyNames Py.Unity.Tests` and check the XML count. A separate import compiled the core, character, vehicle and Unity adapters without Entities or Unity Physics. The Unity template emitted third-party warnings.
+
+The Playground camera showed the runner, car, ramp, balls and crates with 18 live `PyBody` entities. One immediate render returned only sky. Rendering on 45 successive Editor updates produced the complete image. The Editor's Search database also logged an indexing exception on startup during the captures. Check the rendered output and the Console independently.
+
+The point and layer behaviour was compared with the installed Unity Physics assembly, specifically `CollisionWorld.CalculateDistance(PointDistanceInput, ...)` and `CollisionFilter.IsCollisionEnabled`. Py keeps its own shape storage and filtering. `World.PointDistance` returns a signed distance, target point, normal, body, subkey and material. Use `UpdateBroadphase` after manually placing bodies. The collector overload preserves early exit. A tie for closest body uses the lower body index. The `IQueries` interface is unchanged.
+
+## Earlier Unity run, 18 Dec 2026
 
 Unity 7000.0.0a22 on Linux (Ryzen 5 8500G), Entities 7.0.0, Unity Physics 7.0.0, Burst 2.0.0, Mathematics 1.4.0, package installed with `file:`.
 
@@ -221,6 +232,6 @@ So on IL2CPP always step through the jobs. 12 workers lose to 4 on a small world
 2. Remove Entities and Physics: the project must still compile. Their assemblies drop out, and `Py.Unity.Editor` names `Py.Unity.Physics` and `Unity.Physics` in its references and must not error when they are missing.
 3. Put `"testables": ["com.iafahim.py"]` in `manifest.json` and run `Py.Unity.Tests` in PlayMode. EditMode lists 0 tests and still exits 0, so check the count. `UnityPhysicsQuerySurfaceMatchesPy` is the convention check the stubs cannot make: if it fails on the cast, note which of fraction, normal or position differs and by how much.
 4. Build a player with CoreCLR and with IL2CPP, with the golden scenarios in it, and compare the text with `tests/Py.Tests/Golden`.
-5. Run the tests once with `--burst-disable-compilation`: `BurstStepGivesTheManagedBits`, the four `BurstWorkersGiveTheManagedBits` and `UnityPhysicsQueriesRunInABurstJob` must fail on their managed counters, and nothing else. If they pass, the counters prove nothing.
+5. Run once with `--burst-disable-compilation`. Expect failures in `BurstStepGivesTheManagedBits`, the four `BurstWorkersGiveTheManagedBits` cases, `UnityPhysicsQueriesRunInABurstJob`, `CharacterAndVehicleControllersRunUnderBurst` and `PointDistanceRunsInParallelUnderBurst`. All other tests should pass. Rerun with Burst enabled.
 
 Not checked yet: the assembly of `PyCopyInJob` and `PyCopyOutJob` in the Burst inspector (they compile in the player builds).

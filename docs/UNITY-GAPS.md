@@ -6,6 +6,7 @@ Checked on 19 Dec 2026 against Unity's Character Controller samples (Basic, Plat
 
 | Block | Unity counterpart | py |
 |---|---|---|
+| Closest point | `CollisionWorld.CalculateDistance(PointDistanceInput, ...)` | `World.PointDistance(in PointInput, out DistanceHit)` and the generic collector overload. No proxy shape or shape-store mutation. |
 | Attach to a bone or socket | parenting a weapon or prop to an animated bone; `PhysicsWorldExtensions.CalculateVelocityToTarget` | `Attach.At(bone, local)`, `Attach.Offset(bone, world)`, `Attach.Velocity(from, to, com, dt)`, `Attach.PointVelocity`, `Attach.Reach`; `World.Follow(body, target, dt)` moves a kinematic body onto a bone pose by velocity so contacts see its motion, `World.VelocityAt(body, point)` |
 | Hinge servo | `PhysicsJoint.CreateRotationalMotor` (target angle) | `Joint.Servo(...)`: a hinge with `EnableDrive`, `Drive.TargetPosition` (radians, wrapped), `Stiffness`, `Damping`, `MaxTorque` |
 | Axis locks | `PhysicsJoint.CreateLimitedDOF` | `JointType.Dof`, `Joint.Dof(..., locks)` with `JointLocks` bits (`LinearX/Y/Z`, `AngularX/Y/Z`, `Planar` for 2D games, `All` for a weld) |
@@ -28,5 +29,4 @@ Character: grounding, step handling, slopes, snapping, collide-and-slide, moving
 ## Still open
 
 - Contact modification (surface velocity, per-contact softness) inside the solver. A kinematic conveyor covers the common case.
-- Point queries (closest body to a point): a zero-radius sphere through `Distance` does it today; a dedicated input would save a shape.
 - Character friction surfaces and teleporters are one line of game code each (scale the target velocity; `SetPose` plus `PoseInterp` reset) and were left out.
