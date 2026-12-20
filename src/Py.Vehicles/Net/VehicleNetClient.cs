@@ -47,7 +47,7 @@ namespace Py.Vehicles
             if (c.Settings.Lifecycle) c.Settings.Quantised = true;
             c.Car = car;
             int h = c.Settings.History;
-            c.Received = TickRing.Create(h, settings.MaxStateBytes);
+            if (!c.Settings.Lifecycle) c.Received = TickRing.Create(h, settings.MaxStateBytes);
             c.Poses = TickRing.Create(h, sim.CarCount * sizeof(Pose));
             c.InputRing = new Buf<VehicleInput>(h);
             c.InputRing.Resize(h);
@@ -61,10 +61,13 @@ namespace Py.Vehicles
             c.Rendered = sim.CarPose(car);
             if (c.Settings.Quantised)
             {
-                c.States = StateReceiver.Create(sim.CarCount, h);
                 c.Predicted = TickRing.Create(h, c.Settings.Lifecycle && settings.MaxStateBytes > sim.StateSize ? settings.MaxStateBytes : sim.StateSize);
-                c.Scratch = new Buf<QBody>(sim.CarCount > 0 ? sim.CarCount : 1);
-                c.Scratch.Resize(sim.CarCount);
+                if (!c.Settings.Lifecycle)
+                {
+                    c.States = StateReceiver.Create(sim.CarCount, h);
+                    c.Scratch = new Buf<QBody>(sim.CarCount > 0 ? sim.CarCount : 1);
+                    c.Scratch.Resize(sim.CarCount);
+                }
             }
 
             if (c.Settings.Lifecycle)
@@ -96,7 +99,8 @@ namespace Py.Vehicles
         public bool Receive(byte* packet, int length)
         {
             BytesReceived += length;
-            if (Settings.Lifecycle && length > 0 && packet[0] == StatePacket.EntityTag) return ReceiveEntity(packet, length);
+            if (Settings.Lifecycle)
+                return length > 0 && packet[0] == StatePacket.EntityTag ? ReceiveEntity(packet, length) : Reject();
             if (Settings.Quantised && length > 0 && packet[0] == StatePacket.Tag) return ReceiveState(packet, length);
             if (length < sizeof(SnapshotPacketHeader)) return Reject();
             var h = (SnapshotPacketHeader*)packet;
@@ -321,7 +325,8 @@ namespace Py.Vehicles
             for (long t = from; t < Newest; t++)
             {
                 if (Poses.Has(t)) continue;
-                byte* old = Received.Get(t, out int oldLength);
+                int oldLength = 0;
+                byte* old = Settings.Lifecycle ? null : Received.Get(t, out oldLength);
                 if (old != null)
                 {
                     if (Sim.Restore(old, oldLength)) StorePoses(t);
@@ -332,7 +337,8 @@ namespace Py.Vehicles
                 }
             }
 
-            byte* src = Received.Get(Newest, out int length);
+            int length = 0;
+            byte* src = Settings.Lifecycle ? null : Received.Get(Newest, out length);
             bool full = src != null;
             bool ok = full ? Sim.Restore(src, length) : Settings.Lifecycle ? RestoreEntity(Newest) : Settings.Quantised && RestoreState(Newest);
             if (!ok && Settings.Lifecycle && Entities.Has(Newest))

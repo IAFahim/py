@@ -15,8 +15,10 @@ namespace Py
         {
             var ring = default(TickRing);
             ring.Capacity = capacity < 1 ? 1 : capacity;
-            ring.Stride = ((stride < 1 ? 1 : stride) + 63) & ~63;
-            ring.Data = new AlignedBuf<byte>(ring.Capacity * ring.Stride);
+            long size = ((stride < 1 ? 1L : stride) + 63L) & ~63L;
+            if (size * ring.Capacity > int.MaxValue) throw new ArgumentOutOfRangeException(nameof(stride));
+            ring.Stride = (int)size;
+            ring.Data = AlignedBuf<byte>.Exact(ring.Capacity * ring.Stride);
             ring.Data.Resize(ring.Capacity * ring.Stride);
             ring.Ticks = new Buf<long>(ring.Capacity);
             ring.Ticks.Resize(ring.Capacity);
