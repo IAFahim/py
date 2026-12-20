@@ -26,6 +26,7 @@
     <Project Path="tools/Py.Audit/Py.Audit.csproj" />
   </Folder>
   <Folder Name="/benchmarks/">
+    <Project Path="benchmarks/Py.Adapter.Bench/Py.Adapter.Bench.csproj" />
     <Project Path="benchmarks/Py.Bench/Py.Bench.csproj" />
     <Project Path="benchmarks/Py.Character.Bench/Py.Character.Bench.csproj" />
     <Project Path="benchmarks/Py.Vehicles.Bench/Py.Vehicles.Bench.csproj" />

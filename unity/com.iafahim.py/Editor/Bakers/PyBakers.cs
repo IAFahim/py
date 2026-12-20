@@ -63,9 +63,10 @@ namespace Py.Unity
                 Debug.LogError("py Vehicle on '" + authoring.name + "' has no Vehicle asset. Assign one (Create > py > Vehicle); this object stays out of the py world until then.", authoring);
                 return;
             }
-            if (vehicle.Wheels.Length == 0 || vehicle.TorqueCurve.Length == 0 || vehicle.ForwardGears.Length == 0)
+            if (vehicle.Wheels == null || vehicle.Wheels.Length == 0 || vehicle.Wheels.Length > Vehicles.VehicleSimulation.MaxWheelsPerVehicle ||
+                vehicle.TorqueCurve == null || vehicle.TorqueCurve.Length == 0 || vehicle.ForwardGears == null || vehicle.ForwardGears.Length == 0)
             {
-                Debug.LogError("py Vehicle asset '" + vehicle.name + "' needs at least one wheel, one torque curve point and one forward gear.", vehicle);
+                Debug.LogError("py Vehicle asset '" + vehicle.name + "' needs 1 to " + Vehicles.VehicleSimulation.MaxWheelsPerVehicle + " wheels, at least one torque curve point and at least one forward gear.", vehicle);
                 return;
             }
             var entity = GetEntity(TransformUsageFlags.Dynamic | TransformUsageFlags.WorldSpace);
