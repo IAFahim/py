@@ -38,6 +38,10 @@ namespace Py
 
         [SkipLocalsInit]
         public static int Gather(Body* bodies, int bodyCount, Shape* shapes, int* tracked, int trackedCount, float* bounds, int stride, HitboxPose* poses)
+            => Gather(bodies, bodyCount, shapes, tracked, trackedCount, bounds, stride, poses, null, null);
+
+        [SkipLocalsInit]
+        internal static int Gather(Body* bodies, int bodyCount, Shape* shapes, int* tracked, int trackedCount, float* bounds, int stride, HitboxPose* poses, int* trackedGenerations, int* generations)
         {
             int n = 0;
             for (int i = 0; i < trackedCount; i++)
@@ -46,6 +50,7 @@ namespace Py
                 if ((uint)id >= (uint)bodyCount) continue;
                 ref var b = ref bodies[id];
                 if (!b.IsAlive) continue;
+                if (generations != null) generations[n] = trackedGenerations[i];
                 ref var p = ref poses[n];
                 p.Pose = b.Pose;
                 p.Filter = b.Filter;
@@ -61,6 +66,10 @@ namespace Py
 
         [SkipLocalsInit]
         public static int Blend(Shape* shapes, int stride, float* boundsA, HitboxPose* posesA, int countA, HitboxPose* posesB, int countB, float t, float* bounds, HitboxPose* poses)
+            => Blend(shapes, stride, boundsA, posesA, countA, posesB, countB, t, bounds, poses, null, null);
+
+        [SkipLocalsInit]
+        internal static int Blend(Shape* shapes, int stride, float* boundsA, HitboxPose* posesA, int countA, HitboxPose* posesB, int countB, float t, float* bounds, HitboxPose* poses, int* generationsA, int* generationsB)
         {
             int j = 0;
             for (int i = 0; i < countA; i++)
@@ -68,7 +77,7 @@ namespace Py
                 ref var a = ref posesA[i];
                 while (j < countB && posesB[j].Body < a.Body) j++;
                 poses[i] = a;
-                if (j < countB && posesB[j].Body == a.Body)
+                if (j < countB && posesB[j].Body == a.Body && (generationsA == null || generationsA[i] == generationsB[j]))
                 {
                     var p = PoseInterp.Lerp(a.Pose, posesB[j].Pose, t);
                     poses[i].Pose = p;
@@ -304,8 +313,11 @@ namespace Py
         int frameCount;
         int version;
         int frameVersion;
+        AlignedBuf<int> generations;
 
-        public static PoseHistory Create(int capacityTicks, int maxTracked)
+        public static PoseHistory Create(int capacityTicks, int maxTracked) => Create(capacityTicks, maxTracked, false);
+
+        public static PoseHistory Create(int capacityTicks, int maxTracked, bool trackGenerations)
         {
             var h = default(PoseHistory);
             h.Capacity = capacityTicks < 2 ? 2 : capacityTicks;
@@ -320,6 +332,11 @@ namespace Py
             h.Poses = new Buf<HitboxPose>(h.Capacity * h.Width);
             h.Poses.Resize(h.Capacity * h.Width);
             h.Tracked = new Buf<int>(h.Width);
+            if (trackGenerations)
+            {
+                h.generations = AlignedBuf<int>.Exact((h.Capacity + 1) * h.Width);
+                h.generations.Resize(h.generations.Capacity);
+            }
             h.FrameBounds = new Buf<float>(6 * h.Stride);
             h.FrameBounds.Resize(6 * h.Stride);
             h.FramePoses = new Buf<HitboxPose>(h.Width);
@@ -365,6 +382,35 @@ namespace Py
             return Tracked.Ptr[start] < body ? start + 1 : start;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        readonly int* GenerationRow(int row) => generations.Ptr == null ? null : generations.Ptr + (long)row * Width;
+
+        public bool SetGeneration(int body, int generation)
+        {
+            if (generations.Ptr == null) return false;
+            int i = LowerBound(body);
+            if (i == Tracked.Length || Tracked.Ptr[i] != body) return false;
+            GenerationRow(Capacity)[i] = generation;
+            return true;
+        }
+
+        public readonly bool TryGetCurrentGeneration(long tick, int body, out int generation)
+        {
+            generation = 0;
+            if (generations.Ptr == null || !HasTick(tick)) return false;
+            int at = LowerBound(body);
+            if (at == Tracked.Length || Tracked.Ptr[at] != body) return false;
+            int row = Row(tick);
+            int count = Counts.Ptr[row];
+            var poses = Poses.Ptr + (long)row * Width;
+            int index = at < count && poses[at].Body == body ? at : Hitboxes.Find(poses, count, body);
+            if (index < 0) return false;
+            int recorded = GenerationRow(row)[index];
+            if (recorded != GenerationRow(Capacity)[at]) return false;
+            generation = recorded;
+            return true;
+        }
+
         public bool Track(int body)
         {
             int n = Tracked.Length;
@@ -372,6 +418,12 @@ namespace Py
             int at = LowerBound(body);
             if (at < n && Tracked.Ptr[at] == body) return false;
             Tracked.Add(body);
+            if (generations.Ptr != null)
+            {
+                int* p = GenerationRow(Capacity) + at;
+                new ReadOnlySpan<int>(p, n - at).CopyTo(new Span<int>(p + 1, n - at));
+                *p = 0;
+            }
             if (at < n)
             {
                 var p = Tracked.Ptr + at;
@@ -391,6 +443,11 @@ namespace Py
             {
                 var p = Tracked.Ptr + at;
                 new ReadOnlySpan<int>(p + 1, count).CopyTo(new Span<int>(p, count));
+                if (generations.Ptr != null)
+                {
+                    p = GenerationRow(Capacity) + at;
+                    new ReadOnlySpan<int>(p + 1, count).CopyTo(new Span<int>(p, count));
+                }
             }
             Tracked.Length = n - 1;
             return true;
@@ -418,7 +475,7 @@ namespace Py
                 for (int i = 0; i < Capacity; i++)
                     if (Ticks.Ptr[i] > t) Ticks.Ptr[i] = long.MinValue;
             int r = Row(t);
-            Counts.Ptr[r] = Hitboxes.Gather(world.Bodies.Ptr, world.Bodies.Length, world.Shapes.Shapes.Ptr, Tracked.Ptr, Tracked.Length, Bounds.Ptr + (long)r * 6 * Stride, Stride, Poses.Ptr + (long)r * Width);
+            Counts.Ptr[r] = Hitboxes.Gather(world.Bodies.Ptr, world.Bodies.Length, world.Shapes.Shapes.Ptr, Tracked.Ptr, Tracked.Length, Bounds.Ptr + (long)r * 6 * Stride, Stride, Poses.Ptr + (long)r * Width, GenerationRow(Capacity), GenerationRow(r));
             Ticks.Ptr[r] = t;
             Newest = t;
             version++;
@@ -447,7 +504,8 @@ namespace Py
             int ia = Hitboxes.Find(a, Counts.Ptr[ra], body);
             if (ia < 0) return false;
             int ib = Hitboxes.Find(b, Counts.Ptr[rb], body);
-            pose = ib < 0 ? a[ia].Pose : PoseInterp.Lerp(a[ia].Pose, b[ib].Pose, fraction);
+            pose = ib < 0 || (generations.Ptr != null && GenerationRow(ra)[ia] != GenerationRow(rb)[ib])
+                ? a[ia].Pose : PoseInterp.Lerp(a[ia].Pose, b[ib].Pose, fraction);
             return true;
         }
 
@@ -476,7 +534,7 @@ namespace Py
                 return true;
             }
             int rb = Row(tick + 1);
-            count = Hitboxes.Blend(shapes.Shapes.Ptr, Stride, Bounds.Ptr + (long)ra * 6 * Stride, Poses.Ptr + oa, Counts.Ptr[ra], Poses.Ptr + (long)rb * Width, Counts.Ptr[rb], fraction, FrameBounds.Ptr, FramePoses.Ptr);
+            count = Hitboxes.Blend(shapes.Shapes.Ptr, Stride, Bounds.Ptr + (long)ra * 6 * Stride, Poses.Ptr + oa, Counts.Ptr[ra], Poses.Ptr + (long)rb * Width, Counts.Ptr[rb], fraction, FrameBounds.Ptr, FramePoses.Ptr, GenerationRow(ra), GenerationRow(rb));
             frameVersion = version;
             frameTick = tick;
             frameFraction = fraction;
@@ -521,6 +579,7 @@ namespace Py
             Bounds.Dispose();
             Poses.Dispose();
             Tracked.Dispose();
+            generations.Dispose();
             FrameBounds.Dispose();
             FramePoses.Dispose();
             RayScratch.Dispose();

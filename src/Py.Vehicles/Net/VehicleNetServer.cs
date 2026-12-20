@@ -47,8 +47,13 @@ namespace Py.Vehicles
             int h = s.Settings.History;
             int clients = clientCars.Length;
             if (!s.Settings.Lifecycle) s.Snapshots = TickRing.Create(h, settings.MaxStateBytes);
-            s.Lag = PoseHistory.Create(s.Settings.MaxRewind + 2 > h ? s.Settings.MaxRewind + 2 : h, sim.CarCount);
-            for (int v = 0; v < sim.CarCount; v++) s.Lag.Track(sim.BodyIds.Ptr[v]);
+            s.Lag = PoseHistory.Create(s.Settings.MaxRewind + 2 > h ? s.Settings.MaxRewind + 2 : h, sim.CarCount, true);
+            for (int v = 0; v < sim.CarCount; v++)
+            {
+                int body = sim.BodyIds.Ptr[v];
+                s.Lag.Track(body);
+                s.Lag.SetGeneration(body, sim.IsActive(v) ? 1 : 0);
+            }
             s.ClientCars = new Buf<int>(clients);
             s.Acked = new Buf<long>(clients);
             s.NewestTick = new Buf<long>(clients);
@@ -129,6 +134,7 @@ namespace Py.Vehicles
                 e.Generation++;
                 e.User = user;
             }
+            Lag.SetGeneration(Sim.BodyIds.Ptr[car], Settings.Lifecycle ? Entities.Ptr[car].Generation : (int)Spawns + 1);
 
             return true;
         }
@@ -252,8 +258,10 @@ namespace Py.Vehicles
             {
                 int ignore = (uint)client < (uint)ClientCars.Length ? Sim.BodyIds.Ptr[ClientCars.Ptr[client]] : -1;
                 var input = new RayInput(shot.From, shot.To, shot.Filter, ignore);
-                Lag.CastRay(in Sim.World, shot.Tick, shot.Fraction, in input, out result.Hit);
-                if (result.Hit.Fraction >= 1f) result.Hit.Body = -1;
+                if (Lag.CastRay(in Sim.World, shot.Tick, shot.Fraction, in input, out var hit) && hit.Fraction < 1f &&
+                    (uint)hit.Body < (uint)Sim.World.Bodies.Length && Sim.World.Bodies.Ptr[hit.Body].IsAlive &&
+                    Lag.TryGetCurrentGeneration(shot.Tick, hit.Body, out result.TargetGeneration))
+                    result.Hit = hit;
                 result.Accepted = 1;
             }
 
