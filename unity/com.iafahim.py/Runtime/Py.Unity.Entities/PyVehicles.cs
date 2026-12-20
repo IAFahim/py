@@ -3,6 +3,7 @@ using System;
 using Py.Vehicles;
 using Unity.Burst;
 using Unity.Jobs;
+using Unity.Burst.Intrinsics;
 using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
 using Unity.Entities;
@@ -149,8 +150,18 @@ namespace Py.Unity
             int count = Bodies.Length;
             if (count == 0) return;
             world.UpdateBroadphase();
-            VehicleWorld.Step(in world, Bodies.AsSpan(), Chassis.AsSpan(), Specs.AsSpan(), States.AsSpan(), Inputs.AsSpan(), Wheels.AsSpan(), WheelSpecs.AsSpan(), Contacts.AsSpan(), Telemetry.AsSpan(), Table.AsSpan(), deltaTime, 0, count);
-            VehicleWorld.StoreMotions(in world, Bodies.AsSpan(), Chassis.AsSpan(), Telemetry.AsSpan(), 0, count);
+            Advance(world, 0, count, deltaTime);
+            Finish(ref world);
+        }
+
+        internal void Advance(in World world, int start, int end, float deltaTime)
+        {
+            VehicleWorld.Step(in world, Bodies.AsSpan(), Chassis.AsSpan(), Specs.AsSpan(), States.AsSpan(), Inputs.AsSpan(), Wheels.AsSpan(), WheelSpecs.AsSpan(), Contacts.AsSpan(), Telemetry.AsSpan(), Table.AsSpan(), deltaTime, start, end);
+        }
+
+        internal void Finish(ref World world)
+        {
+            VehicleWorld.StoreMotions(in world, Bodies.AsSpan(), Chassis.AsSpan(), Telemetry.AsSpan(), 0, Count);
             VehicleWorld.Wake(ref world, Bodies.AsSpan(), Telemetry.AsSpan());
             VehicleWorld.ApplyReactions(ref world, Specs.AsSpan(), Telemetry.AsSpan(), Contacts.AsSpan());
         }
@@ -187,31 +198,106 @@ namespace Py.Unity
     [UpdateBefore(typeof(PyStepSystem))]
     public unsafe partial struct PyVehicleSystem : ISystem
     {
+        [BurstCompile(FloatPrecision.High, FloatMode.Strict)]
+        struct Advance : IJobParallelFor
+        {
+            [NativeDisableUnsafePtrRestriction] public World* World;
+            [NativeDisableUnsafePtrRestriction] public PyVehicleHost* Host;
+            public int Workers;
+
+            public void Execute(int index)
+            {
+                long count = Host->Count;
+                int start = (int)(index * count / Workers);
+                int end = (int)((index + 1) * count / Workers);
+                Host->Advance(*World, start, end, World->FixedDelta);
+            }
+        }
+
+        [BurstCompile(FloatPrecision.High, FloatMode.Strict)]
+        struct Control : IJobChunk
+        {
+            [NativeDisableUnsafePtrRestriction] public World* World;
+            [NativeDisableUnsafePtrRestriction] public PyVehicleHost* Host;
+            [ReadOnly] public ComponentTypeHandle<PyBody> Bodies;
+            [ReadOnly] public ComponentTypeHandle<PyVehicleDefinition> Definitions;
+            [ReadOnly] public ComponentTypeHandle<PyVehicleInput> Inputs;
+            [ReadOnly] public BufferTypeHandle<PyVehicleTable> Tables;
+            public ComponentTypeHandle<PyVehicleState> States;
+            public BufferTypeHandle<PyWheel> Wheels;
+            public PyControllerPass Pass;
+            public int Workers;
+            int next;
+
+            public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask)
+            {
+                var states = chunk.GetComponentDataPtrRW(ref States);
+                var wheels = chunk.GetBufferAccessor(ref Wheels);
+                if (Pass != PyControllerPass.Simulate)
+                {
+                    if (unfilteredChunkIndex == 0)
+                    {
+                        Host->Clear();
+                        if (Workers > 1) World->UpdateBroadphase();
+                    }
+                    var bodies = chunk.GetComponentDataPtrRO(ref Bodies);
+                    var definitions = chunk.GetComponentDataPtrRO(ref Definitions);
+                    var inputs = chunk.GetComponentDataPtrRO(ref Inputs);
+                    var tables = chunk.GetBufferAccessor(ref Tables);
+                    for (int i = 0; i < chunk.Count; i++)
+                    {
+                        var car = wheels[i];
+                        var table = tables[i];
+                        Host->Gather(bodies[i].Id, definitions[i].Spec, states[i], inputs[i],
+                            (PyWheel*)car.GetUnsafeReadOnlyPtr(), car.Length, (float*)table.GetUnsafeReadOnlyPtr(), table.Length);
+                    }
+                    if (Pass == PyControllerPass.Gather) return;
+                }
+                if (unfilteredChunkIndex == 0)
+                {
+                    if (Workers > 1) Host->Finish(ref *World);
+                    else Host->Step(ref *World, World->FixedDelta);
+                }
+                for (int i = 0; i < chunk.Count; i++) Host->Scatter(next++, ref states[i], (PyWheel*)wheels[i].GetUnsafePtr());
+            }
+        }
+
         PyWorldBindings bindings;
         EntityQuery pendingQuery;
         EntityQuery liveQuery;
         EntityQuery removedQuery;
-        EntityTypeHandle entityType;
-        NativeList<ArchetypeChunk> liveChunks;
+        ComponentTypeHandle<PyBody> bodies;
+        ComponentTypeHandle<PyVehicleDefinition> definitions;
+        ComponentTypeHandle<PyVehicleInput> inputs;
+        BufferTypeHandle<PyVehicleTable> tables;
+        ComponentTypeHandle<PyVehicleState> states;
+        BufferTypeHandle<PyWheel> wheels;
         PyVehicleHost* host;
 
         public void OnCreate(ref SystemState state)
         {
             bindings.Create(ref state);
-            pendingQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyVehicleDefinition>(), ComponentType.ReadOnly<LocalTransform>(), ComponentType.Exclude<PyBody>());
+            PyBodies.ControllerQueries<PyVehicleCleanup, PyVehicleDefinition>(ref state, out pendingQuery, out removedQuery,
+                ComponentType.ReadOnly<LocalTransform>(), ComponentType.ReadOnly<PyVehicleInput>(), ComponentType.ReadOnly<PyVehicleState>(),
+                ComponentType.ReadOnly<PyWheel>(), ComponentType.ReadOnly<PyVehicleTable>());
             liveQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyVehicleCleanup>(), ComponentType.ReadOnly<PyBody>(), ComponentType.ReadOnly<PyVehicleDefinition>(), ComponentType.ReadOnly<PyVehicleInput>(), ComponentType.ReadOnly<PyVehicleTable>(), ComponentType.ReadWrite<PyVehicleState>(), ComponentType.ReadWrite<PyWheel>());
-            removedQuery = PyBodies.RemovedQuery<PyVehicleCleanup, PyVehicleDefinition>(ref state);
-            entityType = state.GetEntityTypeHandle();
+            bodies = state.GetComponentTypeHandle<PyBody>(true);
+            definitions = state.GetComponentTypeHandle<PyVehicleDefinition>(true);
+            inputs = state.GetComponentTypeHandle<PyVehicleInput>(true);
+            tables = state.GetBufferTypeHandle<PyVehicleTable>(true);
+            states = state.GetComponentTypeHandle<PyVehicleState>(false);
+            wheels = state.GetBufferTypeHandle<PyWheel>(false);
             state.RequireForUpdate(bindings.Worlds);
         }
 
         public void OnUpdate(ref SystemState state)
         {
-            var world = bindings.Resolve(state.EntityManager).Value;
+            var py = bindings.Resolve(state.EntityManager);
+            var world = py.Value;
             if (world == null) return;
             if (pendingQuery.IsEmptyIgnoreFilter && liveQuery.IsEmptyIgnoreFilter && removedQuery.IsEmptyIgnoreFilter) return;
             var entities = state.EntityManager;
-            entities.CompleteDependencyBeforeRW<LocalTransform>();
+            if (!removedQuery.IsEmptyIgnoreFilter || !pendingQuery.IsEmptyIgnoreFilter) entities.CompleteDependencyBeforeRW<PyWorld>();
             if (!removedQuery.IsEmptyIgnoreFilter)
             {
                 var removed = removedQuery.ToEntityArray(Allocator.Temp);
@@ -219,7 +305,7 @@ namespace Py.Unity
                 {
                     var e = removed[i];
                     int id = entities.GetComponentData<PyVehicleCleanup>(e).Body;
-                    PySuspendedShape.Save(entities, e, *world, id);
+                    PySuspendedShape.Save(entities, e, *world, id, entities.HasComponent<PyVehicleDefinition>(e));
                     world->Remove(id);
                     entities.RemoveComponent<PyBody>(e);
                 }
@@ -244,41 +330,34 @@ namespace Py.Unity
                 host = (PyVehicleHost*)UnsafeUtility.Malloc(sizeof(PyVehicleHost), 64, Allocator.Persistent);
                 *host = PyVehicleHost.Create();
             }
-            PyBodies.CollectLiveChunks(liveQuery, ref liveChunks);
-            entityType.Update(ref state);
-            host->Clear();
-            for (int chunkIndex = 0; chunkIndex < liveChunks.Length; chunkIndex++)
+            bodies.Update(ref state);
+            definitions.Update(ref state);
+            inputs.Update(ref state);
+            tables.Update(ref state);
+            states.Update(ref state);
+            wheels.Update(ref state);
+            int workers = py.Workers == 1 ? 1 : PyBodies.WorkersFor(py.Workers, liveQuery.CalculateEntityCount(), 16);
+            var job = new Control
             {
-                var live = liveChunks[chunkIndex].GetNativeArray(entityType);
-                for (int i = 0; i < live.Length; i++)
-                {
-                    var e = live[i];
-                    var wheels = entities.GetBuffer<PyWheel>(e);
-                    var table = entities.GetBuffer<PyVehicleTable>(e, true);
-                    host->Gather(entities.GetComponentData<PyBody>(e).Id, entities.GetComponentData<PyVehicleDefinition>(e).Spec, entities.GetComponentData<PyVehicleState>(e), entities.GetComponentData<PyVehicleInput>(e),
-                        (PyWheel*)wheels.GetUnsafePtr(), wheels.Length, (float*)table.GetUnsafeReadOnlyPtr(), table.Length);
-                }
-            }
-            new PyVehicleTickJob { World = world, Host = host, DeltaTime = world->FixedDelta }.Run();
-            int vehicleIndex = 0;
-            for (int chunkIndex = 0; chunkIndex < liveChunks.Length; chunkIndex++)
+                World = world, Host = host, Bodies = bodies, Definitions = definitions, Inputs = inputs,
+                States = states, Wheels = wheels, Tables = tables, Workers = workers
+            };
+            var dep = state.Dependency;
+            if (workers > 1 || liveQuery.CalculateChunkCountWithoutFiltering() > 1)
             {
-                var live = liveChunks[chunkIndex].GetNativeArray(entityType);
-                for (int i = 0; i < live.Length; i++)
-                {
-                    var e = live[i];
-                    var vehicle = entities.GetComponentData<PyVehicleState>(e);
-                    var wheels = entities.GetBuffer<PyWheel>(e);
-                    host->Scatter(vehicleIndex++, ref vehicle, (PyWheel*)wheels.GetUnsafePtr());
-                    entities.SetComponentData(e, vehicle);
-                }
+                job.Pass = PyControllerPass.Gather;
+                dep = job.Schedule(liveQuery, dep);
+                if (workers > 1)
+                    dep = new Advance { World = world, Host = host, Workers = workers }.Schedule(workers, 1, dep);
+                job.Pass = PyControllerPass.Simulate;
             }
+            state.Dependency = job.Schedule(liveQuery, dep);
         }
 
         public void OnDestroy(ref SystemState state)
         {
-            if (liveChunks.IsCreated) liveChunks.Dispose();
             if (host == null) return;
+            state.CompleteDependency();
             host->Dispose();
             UnsafeUtility.Free(host, Allocator.Persistent);
             host = null;

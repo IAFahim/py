@@ -1,5 +1,5 @@
 #if PY_ENTITIES
-using Unity.Burst.Intrinsics;
+using System;
 using Unity.Collections;
 using Unity.Entities;
 using Unity.Transforms;
@@ -41,9 +41,9 @@ namespace Py.Unity
     {
         int indexPlusOne;
 
-        internal static void Save(EntityManager entities, Entity e, in World world, int body)
+        internal static void Save(EntityManager entities, Entity e, in World world, int body, bool suspended = false)
         {
-            if (entities.HasComponent<Disabled>(e))
+            if (suspended || entities.HasComponent<Disabled>(e))
                 entities.AddComponentData(e, new PySuspendedShape { indexPlusOne = world.BodyRef(body).Shape + 1 });
         }
 
@@ -72,8 +72,22 @@ namespace Py.Unity
             Matches(shapes, ShapeType.Box, center, size, 0f) ? indexPlusOne - 1 : shapes.AddBox(center, size, Q.Identity);
     }
 
+    enum PyControllerPass : byte
+    {
+        Combined,
+        Gather,
+        Simulate
+    }
+
     public static unsafe class PyBodies
     {
+        internal static int WorkersFor(int workers, int count, int grain)
+        {
+            if (workers == 1 || count <= grain) return 1;
+            int limit = workers <= 0 ? PyJobs.Workers : Math.Min(workers, World.MaxWorkers);
+            return Math.Min(limit, 1 + (count - 1) / grain);
+        }
+
         public static int AddShape(ref ShapeStore shapes, in PyBodyDefinition body) => AddShape(ref shapes, body, default);
 
         static int AddShape(ref ShapeStore shapes, in PyBodyDefinition body, PySuspendedShape saved)
@@ -114,30 +128,30 @@ namespace Py.Unity
             }
         }
 
-        internal static EntityQuery RemovedQuery<TCleanup, TDefinition>(ref SystemState state)
+        internal static EntityQuery RemovedQuery<TCleanup, TDefinition>(ref SystemState state, params ComponentType[] required)
             where TCleanup : unmanaged, ICleanupComponentData
             where TDefinition : unmanaged, IComponentData
         {
             var cleanup = new[] { ComponentType.ReadOnly<TCleanup>() };
-            return state.GetEntityQuery(
-                new EntityQueryDesc { All = cleanup, None = new[] { ComponentType.ReadOnly<PyBody>() }, Options = EntityQueryOptions.IncludeDisabledEntities },
-                new EntityQueryDesc { All = cleanup, None = new[] { ComponentType.ReadOnly<TDefinition>() }, Options = EntityQueryOptions.IncludeDisabledEntities },
-                new EntityQueryDesc { All = new[] { ComponentType.ReadOnly<TCleanup>(), ComponentType.ReadOnly<Disabled>() }, Options = EntityQueryOptions.IncludeDisabledEntities });
+            var removed = new EntityQueryDesc[3 + required.Length];
+            removed[0] = new EntityQueryDesc { All = cleanup, None = new[] { ComponentType.ReadOnly<PyBody>() }, Options = EntityQueryOptions.IncludeDisabledEntities };
+            removed[1] = new EntityQueryDesc { All = cleanup, None = new[] { ComponentType.ReadOnly<TDefinition>() }, Options = EntityQueryOptions.IncludeDisabledEntities };
+            removed[2] = new EntityQueryDesc { All = new[] { ComponentType.ReadOnly<TCleanup>(), ComponentType.ReadOnly<Disabled>() }, Options = EntityQueryOptions.IncludeDisabledEntities };
+            for (int i = 0; i < required.Length; i++)
+                removed[i + 3] = new EntityQueryDesc { All = cleanup, None = new[] { required[i] }, Options = EntityQueryOptions.IncludeDisabledEntities };
+            return state.GetEntityQuery(removed);
         }
 
-        internal static void CollectLiveChunks(EntityQuery query, ref NativeList<ArchetypeChunk> chunks)
+        internal static void ControllerQueries<TCleanup, TDefinition>(ref SystemState state, out EntityQuery pending, out EntityQuery removed, params ComponentType[] required)
+            where TCleanup : unmanaged, ICleanupComponentData
+            where TDefinition : unmanaged, IComponentData
         {
-            if (!chunks.IsCreated) chunks = new NativeList<ArchetypeChunk>(8, Allocator.Persistent);
-            chunks.Clear();
-            query.CompleteDependency();
-            new CollectChunks { Chunks = chunks }.Run(query);
-        }
-
-        struct CollectChunks : IJobChunk
-        {
-            public NativeList<ArchetypeChunk> Chunks;
-
-            public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask) => Chunks.Add(chunk);
+            removed = RemovedQuery<TCleanup, TDefinition>(ref state, required);
+            var all = new ComponentType[required.Length + 2];
+            required.CopyTo(all, 0);
+            all[required.Length] = ComponentType.ReadOnly<TDefinition>();
+            all[required.Length + 1] = ComponentType.Exclude<PyBody>();
+            pending = state.GetEntityQuery(all);
         }
 
         public static Pose PoseOf(in LocalTransform transform) => new Pose(transform.Rotation.ToPy(), transform.Position.ToPy());
@@ -165,7 +179,7 @@ namespace Py.Unity
             if (world == null) return;
             if (pendingQuery.IsEmptyIgnoreFilter && removedQuery.IsEmptyIgnoreFilter) return;
             var entities = state.EntityManager;
-            entities.CompleteDependencyBeforeRW<LocalTransform>();
+            entities.CompleteDependencyBeforeRW<PyWorld>();
             if (!removedQuery.IsEmptyIgnoreFilter)
             {
                 var removed = removedQuery.ToEntityArray(Allocator.Temp);
