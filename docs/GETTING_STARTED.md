@@ -247,7 +247,7 @@ public static bool SetBarrier(ref World world, int body, int open, int closed, u
 
 `TrySetCollider` returns false for a missing or dead body, an invalid shape index or an unknown material. Repeating an unchanged assignment succeeds without waking the body. A replacement preserves the body ID, pose and reporting flags. A dynamic body keeps its mass, linear velocity and world spin. Its centre of mass and inertia follow the new shape. A kinematic body keeps its driven pivot. The supplied filter becomes the base filter. An active `ModeSpan` with `ReplaceFilter` takes precedence until it ends.
 
-`Step` refreshes the broadphase. For queries between editing and stepping, call `world.UpdateBroadphase()` once after the edits. Enable `BodyFlags.ReportContacts` or `BodyFlags.ReportTriggers` on a participant to receive events. The world snapshot stores the selected shape index, material and filter. Replay uses the same preloaded shape collection.
+`Step` refreshes the broadphase. For queries between editing and stepping, call `world.UpdateBroadphase()` once after the edits. Enable `BodyFlags.ReportContacts` or `BodyFlags.ReportTriggers` on a participant to receive events. When a touching pair switches between a solid contact and a trigger, it reports a leave for the old response followed by an enter for the new one. The world snapshot stores the selected shape index, material and filter. Replay uses the same preloaded shape collection.
 
 ## 5. Joints
 

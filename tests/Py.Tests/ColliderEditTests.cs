@@ -19,6 +19,36 @@ public unsafe class ColliderEditTests : IDisposable
 
     public void Dispose() => world.Dispose();
 
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(4, false)]
+    [InlineData(1, true)]
+    [InlineData(4, true)]
+    public void ChangingTheResponseEndsTheOldContactAndStartsANewOne(int workers, bool initiallyTrigger)
+    {
+        world.Gravity = default;
+        var trigger = world.AddMaterial(new Material { Response = CollisionResponse.RaiseTriggerEvents });
+        var surface = initiallyTrigger ? trigger : other;
+        int wall = world.AddStatic(sphere, Pose.Identity, Filter.Default, surface);
+        int actor = world.AddDynamic(sphere, new Pose(Q.Identity, new V3(0f, 0.97f, 0f)), 1f, Filter.Default);
+        world.BodyRef(actor).Flags |= BodyFlags.ReportContacts | BodyFlags.ReportTriggers;
+        world.Step(workers);
+        Assert.Equal(1, world.Events.Length);
+        Assert.Equal(ContactKind.Enter, world.Events[0].Kind);
+        Assert.Equal(initiallyTrigger, world.Events[0].IsTrigger != 0);
+        Assert.True(world.TrySetCollider(wall, sphere, initiallyTrigger ? other : trigger, Filter.Default));
+        world.Step(workers);
+        Assert.Equal(2, world.Events.Length);
+        Assert.Equal(2, world.Transitions.Length);
+        Assert.Equal(ContactKind.Leave, world.Events[world.Transitions[0]].Kind);
+        Assert.Equal(initiallyTrigger, world.Events[0].IsTrigger != 0);
+        Assert.Equal(ContactKind.Enter, world.Events[world.Transitions[1]].Kind);
+        Assert.Equal(!initiallyTrigger, world.Events[1].IsTrigger != 0);
+        world.Step(workers);
+        Assert.Equal(0, world.Transitions.Length);
+        Assert.Equal(ContactKind.Stay, world.Events[0].Kind);
+    }
+
     RayCastHit Query(float x, Filter filter)
     {
         var ray = new RayCastInput { Origin = new V3(x, 10f, 0f), Direction = -V3.Up, MaxDistance = 20f, Filter = filter, IgnoreBody = -1 };

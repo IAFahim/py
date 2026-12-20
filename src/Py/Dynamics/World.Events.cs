@@ -38,7 +38,7 @@ namespace Py
                 bool stay = ti < prevCount && prev[ti].A == cur.A && prev[ti].B == cur.B;
                 if (stay)
                 {
-                    if (prev[ti].Retired != 0)
+                    if (prev[ti].Retired != 0 || prev[ti].Trigger != cur.Trigger)
                     {
                         Carry(prev[ti], false);
                         stay = false;
