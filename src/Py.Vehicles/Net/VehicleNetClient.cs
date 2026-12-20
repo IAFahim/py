@@ -211,6 +211,8 @@ namespace Py.Vehicles
             {
                 bool known = table[v].Valid != 0;
                 int generation = known ? entities[v].Generation : 0;
+                if (v == Car && ProxyGen.Ptr[v] != generation)
+                    new Span<long>(InputTicks.Ptr, InputTicks.Length).Fill(long.MinValue);
                 bool alive = Sim.IsActive(v);
                 if (alive && (!known || ProxyGen.Ptr[v] != generation))
                 {
@@ -327,6 +329,7 @@ namespace Py.Vehicles
         void Rollback(long target)
         {
             bool wasSynced = Synced;
+            int previousGeneration = Settings.Lifecycle ? ProxyGen.Ptr[Car] : 0;
             long predicted = Tick;
             Pose before = Sim.CarPose(Car);
             Pose shown = Rendered;
@@ -372,7 +375,7 @@ namespace Py.Vehicles
             else if (Settings.Quantised) StorePredicted(Newest);
             Applied = Newest;
             StorePoses(Newest);
-            if (!wasSynced || predicted <= Newest)
+            if (!wasSynced || predicted <= Newest || (Settings.Lifecycle && previousGeneration != ProxyGen.Ptr[Car]))
             {
                 Offset = default;
                 Rendered = Sim.CarPose(Car);
