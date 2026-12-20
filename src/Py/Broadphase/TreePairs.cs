@@ -283,8 +283,7 @@ namespace Py
                         sp = top;
                         continue;
                     }
-                    if (task.B < 0) wake |= LeafSelf(job, task.A, ref keys);
-                    else if (task.A < 0) LeafStatic(job, ~task.A, task.B, ref keys);
+                    if (task.A < 0) LeafStatic(job, ~task.A, task.B, ref keys);
                     else wake |= LeafPair(job, task.A, task.B, ref keys);
                 }
             }
@@ -431,48 +430,25 @@ namespace Py
             return !kin || j > i || (rj & Triggers) == 0;
         }
 
-        static bool LeafSelf(in TreePairJob job, int slot, ref Buf<ulong> keys)
-        {
-            var lb = job.Leaves + job.Swept[slot >> 2].Child[slot & 3];
-            bool wake = false;
-            int c = lb->Count;
-            for (int p = 0; p < c - 1; p++)
-            {
-                int rp = lb->Role[p];
-                int mask = OverlapMask(lb, lb->MinX[p], lb->MinY[p], lb->MinZ[p], lb->MaxX[p], lb->MaxY[p], lb->MaxZ[p]) & (-2 << p);
-                if ((rp & Active) == 0) mask &= lb->Live;
-                while (mask != 0)
-                {
-                    int q = Bit(mask);
-                    mask &= mask - 1;
-                    int rq = lb->Role[q], ip = lb->Id[p], iq = lb->Id[q];
-                    if (Owns(ip, rp, iq, rq)) wake |= Emit(job, ip, rp, lb, p, iq, rq, lb, ref keys);
-                    if (Owns(iq, rq, ip, rp)) wake |= Emit(job, iq, rq, lb, q, ip, rp, lb, ref keys);
-                }
-            }
-            return wake;
-        }
-
         static bool LeafPair(in TreePairJob job, int a, int b, ref Buf<ulong> keys)
         {
             var la = job.Leaves + job.Swept[a >> 2].Child[a & 3];
-            var lb = job.Leaves + job.Swept[b >> 2].Child[b & 3];
+            bool same = b < 0;
+            var lb = same ? la : job.Leaves + job.Swept[b >> 2].Child[b & 3];
             bool wake = false;
-            int ca = la->Count;
+            int ca = same ? la->Count - 1 : la->Count;
             int liveB = lb->Live;
             for (int p = 0; p < ca; p++)
             {
                 int rp = la->Role[p];
-                if ((rp & Active) == 0 && liveB == 0) continue;
                 int mask = OverlapMask(lb, la->MinX[p], la->MinY[p], la->MinZ[p], la->MaxX[p], la->MaxY[p], la->MaxZ[p]);
+                if (same) mask &= -2 << p;
                 if ((rp & Active) == 0) mask &= liveB;
                 while (mask != 0)
                 {
                     int q = Bit(mask);
                     mask &= mask - 1;
-                    int rq = lb->Role[q], ip = la->Id[p], iq = lb->Id[q];
-                    if (Owns(ip, rp, iq, rq)) wake |= Emit(job, ip, rp, la, p, iq, rq, lb, ref keys);
-                    if (Owns(iq, rq, ip, rp)) wake |= Emit(job, iq, rq, lb, q, ip, rp, la, ref keys);
+                    wake |= Emit(job, la, p, lb, q, ref keys);
                 }
             }
             return wake;
@@ -490,8 +466,20 @@ namespace Py
 #endif
         }
 
-        static bool Emit(in TreePairJob job, int i, int ri, LeafBlock* li, int p, int j, int rj, LeafBlock* lj, ref Buf<ulong> keys)
+        static bool Emit(in TreePairJob job, LeafBlock* li, int p, LeafBlock* lj, int q, ref Buf<ulong> keys)
         {
+            int i = li->Id[p], ri = li->Role[p];
+            int j = lj->Id[q], rj = lj->Role[q];
+            if (!Owns(i, ri, j, rj))
+            {
+                if (!Owns(j, rj, i, ri)) return false;
+                var first = li;
+                li = lj;
+                lj = first;
+                (i, j) = (j, i);
+                (ri, rj) = (rj, ri);
+                p = q;
+            }
             var g = job.Grow;
             ref var l = ref lj->Leaf;
             if (!(l.min.x <= li->MaxX[p] + g.x && l.max.x >= li->MinX[p] - g.x &&
