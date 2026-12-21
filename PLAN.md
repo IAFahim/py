@@ -99,6 +99,8 @@ The gate in AGENTS.md (build, tests, netstandard tests) plus its performance rul
 
 After `docs/ref/character.md`: properties, update steps in order, grounding, step handling, slopes, ground snapping, collide-and-slide with velocity projection, decollision, moving platforms and parent momentum, character-vs-dynamic impulses, character-vs-character, control helpers. Then the 38 tests listed in that file's section 10, rollback state, and a scale benchmark.
 
+- [x] Smaller query margin (`character-query-margin`, details in docs/PERF.md): `CharacterContext.QueryMargin` defaults to 0.1 m instead of 0.75 m. The gathered region holds fewer candidates, gathers per update go from 1.00 to 1.17, and the update is about 7 % faster (in-process A/B: 10k characters 0.91 to 0.94 on 1 worker, 0.90 to 0.96 on 2; 100k 0.90 and 0.95). Bit-identical: every golden and digest unchanged. Found: callgrind under valgrind overstates out-of-line `V3` helpers, because the JIT there leaves them out of line while normal tier-1 code inlines them. Use in-process A/B to judge small changes on this VM.
+
 ## 4. Vehicles (vehicle thread)
 
 After `docs/ref/vehicle.md`: wheel casts, suspension, tyre friction curves and combined slip, sub-steps, anti-roll bars, slope anchor, engine, gearbox, Ackermann steering, drag and downforce, netcode state. Fix the two Unity bugs the spec names (zero forward speed divides by zero; anti-roll direction). Then the 26 tests in that file.
