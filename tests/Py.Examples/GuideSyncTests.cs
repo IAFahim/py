@@ -55,14 +55,19 @@ public class GuideSyncTests
     }
 
     [Theory]
-    [InlineData("MULTIPLAYER.md", 15)]
-    [InlineData("GETTING_STARTED.md", 20)]
+    [InlineData("docs/MULTIPLAYER.md", 15)]
+    [InlineData("docs/GETTING_STARTED.md", 20)]
+    [InlineData("README.md", 5)]
     public void EveryGuideSnippetIsCopiedFromTheCompiledExamples(string file, int least)
     {
         string root = Root();
-        string guide = File.ReadAllText(Path.Combine(root, "docs", file));
+        string guide = File.ReadAllText(Path.Combine(root, file));
         var sources = new List<string>();
         foreach (var path in Directory.GetFiles(Path.Combine(root, "tests", "Py.Examples"), "*.cs"))
+            sources.Add(Flatten(File.ReadAllLines(path)));
+        foreach (var path in Directory.GetFiles(Path.Combine(root, "tests", "Py.Unity.Check", "Samples"), "*.cs"))
+            sources.Add(Flatten(File.ReadAllLines(path)));
+        foreach (var path in Directory.GetFiles(Path.Combine(root, "unity", "com.iafahim.py", "Samples~"), "*.cs", SearchOption.AllDirectories))
             sources.Add(Flatten(File.ReadAllLines(path)));
         var snippets = Snippets(guide);
         Assert.True(snippets.Count >= least, $"only {snippets.Count} snippets in {file}");
