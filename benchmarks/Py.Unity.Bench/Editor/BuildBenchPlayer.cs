@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using UnityEditor;
 using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
@@ -10,6 +11,8 @@ namespace Py.Unity.Bench
     public static class BuildBenchPlayer
     {
         const string ScenePath = "Assets/PyBench.unity";
+        const string LinkXmlPath = "Assets/PyBench/link.xml";
+        const string LinkXml = "<linker>\n    <assembly fullname=\"Py.Unity.Bench\" preserve=\"all\" />\n    <assembly fullname=\"Py.Unity.Entities\" preserve=\"all\" />\n</linker>\n";
 
         public static void Build()
         {
@@ -17,8 +20,13 @@ namespace Py.Unity.Bench
             string playerPath = Argument(commandLine, "-pybench-player") ?? "Builds/PyBench/PyBench";
             var backend = Argument(commandLine, "-pybench-backend") == "coreclr" ? ScriptingImplementation.CoreCLR : ScriptingImplementation.IL2CPP;
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            new GameObject("PyBench").AddComponent<BenchRunner>();
             EditorSceneManager.SaveScene(scene, ScenePath);
+            Directory.CreateDirectory(Path.GetDirectoryName(LinkXmlPath)!);
+            File.WriteAllText(LinkXmlPath, LinkXml);
+            AssetDatabase.ImportAsset(LinkXmlPath);
             PlayerSettings.SetScriptingBackend(NamedBuildTarget.Standalone, backend);
+            if (backend == ScriptingImplementation.IL2CPP) PlayerSettings.SetManagedStrippingLevel(NamedBuildTarget.Standalone, ManagedStrippingLevel.Minimal);
             var options = new BuildPlayerOptions
             {
                 scenes = new[] { ScenePath },
