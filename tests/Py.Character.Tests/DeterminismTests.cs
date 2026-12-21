@@ -112,6 +112,21 @@ public unsafe class DeterminismTests
     }
 
     [Fact]
+    public void ScopedQueriesMatchWithTheOldWideMargin()
+    {
+        using var narrow = new Town(Characters, 1);
+        using var wide = new Town(Characters, 1);
+        wide.Contexts[0].QueryMargin = 0.75f;
+        for (int i = 0; i < Ticks; i++)
+        {
+            narrow.Step(0, null, null);
+            wide.Step(0, null, null);
+        }
+        Assert.Equal(wide.Digest(), narrow.Digest());
+        Assert.True(narrow.Contexts[0].RegionGathers > wide.Contexts[0].RegionGathers);
+    }
+
+    [Fact]
     public void ReversedUpdateOrderIsBitIdentical()
     {
         ulong a = Run(1, 0, null, null, out _, out _);

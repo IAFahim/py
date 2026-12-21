@@ -39,7 +39,7 @@ namespace Py.Character
             c.StatefulScratch = new Buf<StatefulHit>(capacity);
             c.Candidates = new Buf<int>(capacity);
             c.CandidateBounds = new Buf<float>(capacity * 6);
-            c.QueryMargin = 0.75f;
+            c.QueryMargin = 0.1f;
             return c;
         }
 

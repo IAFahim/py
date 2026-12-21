@@ -781,6 +781,36 @@ Rest makes a standing crowd about 4 times cheaper and fits it in 16.6 ms on 4 wo
 
 Bench `Step` 15 %, `QuietAround` (neighbour gather) 12.6 %, `ProcessStatefulHits` 11 %, `TryRest` 8.7 %, `CharacterMath.Exp` in `ControlVelocity` 5.6 %, `DynamicGrid.Build` 5.6 %. The neighbour gather is the next target: a resting character that saw no movers last frame could skip it when the grid reports no moved cells.
 
+# Smaller character query margin (`character-query-margin`)
+
+## What changed
+
+`CharacterContext.Create` sets `QueryMargin` to 0.1 m instead of 0.75 m. The margin pads the region a character gathers once per update, which later queries in the same update reuse. Results do not depend on the region, only on which bodies the queries hit, so every digest and golden is unchanged. `ScopedQueriesMatchWithTheOldWideMargin` runs `Town` with 0.1 and 0.75 m side by side and compares digests. `ScopedCastsMatchWorldCastsOnEveryShapeKind` casts 6,000 random capsules against spheres, capsules, boxes, bevelled boxes, cylinders, triangles, hulls, meshes, heightfields and compounds with margins of 0, 0.1 and 0.75 m, and checks every hit bit for bit against `World.CastShape`. No buffer was added.
+
+## Method
+
+The VM was shared with other jobs, and separate runs of the same build varied by up to 40 %. So the bench alternated margins frame by frame inside one process: even frames 0.75, odd frames 0.1, then swapped. The results are identical, so both halves simulate the same world. An A/A run with both halves at 0.75 gave ratios from 0.989 to 1.004. `Py.Character.Bench`, `taskset -c 2,3`. Each figure is characters ms per frame. Each run has 200 frames.
+
+## Results
+
+| Case | 0.75 m | 0.1 m | ratio |
+|---|---|---|---|
+| 10k, 1 worker, 6 runs | 11.6 to 16.1 | 10.8 to 14.8 | 0.912, 0.920, 0.923, 0.927, 0.933, 0.937 |
+| 10k, 2 workers, 6 runs | 7.8 to 12.8 | 7.5 to 11.5 | 0.900, 0.905, 0.934, 0.939, 0.943, 0.961 |
+| 100k, 1 worker, 30 frames, 2 runs | 142.8, 124.8 | 128.4, 118.1 | 0.899, 0.946 |
+| 10k, 1 worker, `rest` mode, 2 runs | | | 0.921, 0.923 |
+| 10k, 1 worker, `idle` mode, 2 runs | | | 0.927, 0.972 |
+
+`phases 10000 60`, separate processes, main and this branch in turn, 3 rounds: uninstrumented `UpdateCharacter` 1102, 1436, 1222 ns against 1028, 1043, 1114 ns; digest `8D239088777D1023` in both. Region gathers per update go from 1.00 to 1.17. Each gather is smaller: grid cells scanned per gather drop from 6.6 to 4.4, and candidates from 4.2 to 3.2. Fewer candidates mean fewer body reads, a shorter sort in `Pack` and fewer blocks per cast and ray. That outweighs the extra gathers, which come mostly from step-up casts and the forward slope rays leaving the region. The platformer bench (`platformer 10000 120`) has more airborne and ledge queries. Over 4 alternating process runs it measured 8.63 ms against 8.52 ms median, which is within noise.
+
+Margin sweep (in-process ratio against 0.75, 10k, 1 worker, 3 runs each): 0 m 1.013, 1.015, 1.041 (1.83 gathers per update); 0.05 m 0.912 to 0.934; 0.1 m 0.914 to 0.935; 0.15 m 0.939 to 0.944; 0.2 m 0.943 to 0.953; 0.3 m 0.948 to 0.960; 0.45 m 0.945 to 0.949; 0.55 m 0.945 to 0.952; 0.65 m 0.922 to 0.966. 0.1 m stays clear of the cliff at 0, where gathers per update reach 1.83. The `rest` and `idle` rows and the sweep were measured on a build that also carried the reverted cast change below, in both halves.
+
+## Tried and reverted
+
+- Building the moving capsule's `Convex` once per cast and deriving the `SweepFilter` segment from the same two `Pose.Apply` calls, then calling `Narrow.CastConvex` directly. Callgrind counted 4 % fewer instructions in `UpdateCharacter`. In-process A/B gave ratios of 0.983 to 1.030, so the change was reverted. Under valgrind the JIT left `V3` operators and `Q * V3` out of line in `SegmentBoxClosest`, `CastRoundBox` and `CastCandidates`. Tier-1 code from a normal run inlines them (checked with `DOTNET_JitDisasm`), so valgrind's counts overstate those helpers.
+- Writing `StatefulHit`, `ProjectionHit` and movement `CharacterHit` records in place instead of building them in a temporary: within noise (measured together with the cast change above).
+- Skipping `Accept`'s second bounds test in `DynamicGrid.Gather`, since the grid box is a copy of the same bounds: 0.990, 0.998, 0.996.
+
 # Parallel broadphase refit (`character/broadphase`)
 
 ## What changed
