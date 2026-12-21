@@ -67,7 +67,7 @@ The raw table is [Results/2026-12-20-coreclr-i9-14900k.csv](Results/2026-12-20-c
 - Raycasts are a Burst `IJobParallelFor` on each side (py's job is compiled with `FloatMode.Strict` as py requires, Unity's with Burst defaults), closest hit, on 10,000 static and dynamic boxes and spheres, median of 9 casts of all 100,000 rays.
 - Load: the box was idle when the run started (load 2.0). Another Unity job started on the same machine near the end (load 11.6 when the run finished), so the 32 thread rows are the least reliable. The 1 and 4 thread rows match an earlier run within 2 %.
 
-What was not measured: an IL2CPP player. It built, but it never called the bench's entry point (a `RuntimeInitializeOnLoadMethod` in a package), even with `[Preserve]` and a `link.xml`, so every number here is CoreCLR. py's own table in [docs/UNITY.md](../../docs/UNITY.md) shows py's Burst jobs at the same speed on CoreCLR and IL2CPP.
+What was not measured: an IL2CPP player. It built, but it never called the bench's entry point (a `RuntimeInitializeOnLoadMethod` in a package), even with `[Preserve]` and a `link.xml`, so every number here is CoreCLR. The entry point is now a `BenchRunner` component on a GameObject in the bench scene, which every scripting backend starts, and the build writes the `link.xml` under `Assets/`, where the linker reads it. py's own table in [docs/UNITY.md](../../docs/UNITY.md) shows py's Burst jobs at the same speed on CoreCLR and IL2CPP.
 
 ## Run it
 
@@ -78,12 +78,16 @@ What was not measured: an IL2CPP player. It built, but it never called the bench
    "com.unity.entities": "7.0.0",
    "com.unity.physics": "7.0.0"
    ```
-2. Build the player (it writes an empty scene to `Assets/PyBench.unity`):
+2. Build the player. The build writes a scene with one `BenchRunner` object to `Assets/PyBench.unity` and a `link.xml` to `Assets/PyBench/`. `-pybench-backend coreclr` builds CoreCLR, anything else builds IL2CPP (with managed stripping set to Minimal):
    ```sh
    Unity -batchmode -nographics -quit -projectPath <project> -executeMethod Py.Unity.Bench.BuildBenchPlayer.Build -pybench-player <project>/Builds/coreclr/PyBench -pybench-backend coreclr -logFile build.log
+   Unity -batchmode -nographics -quit -projectPath <project> -executeMethod Py.Unity.Bench.BuildBenchPlayer.Build -pybench-player <project>/Builds/il2cpp/PyBench -pybench-backend il2cpp -logFile build-il2cpp.log
    ```
+   Each log ends with `pybench build Succeeded <backend> 0 errors`.
 3. Run it on a quiet machine:
    ```sh
    <project>/Builds/coreclr/PyBench -batchmode -nographics -logFile run.log -pybench results.csv -pybench-rounds 3
+   <project>/Builds/il2cpp/PyBench -batchmode -nographics -logFile run-il2cpp.log -pybench results-il2cpp.csv -pybench-rounds 3
    ```
+   The log starts with `pybench entry point reached, backend il2cpp` (or `coreclr`), and the `env` row of the CSV names the backend. Without `-pybench` the player logs an error and exits with code 2.
    `-pybench-only <text>` runs only the scenes whose name contains the text, and `Py.Unity.Bench.BuildBenchPlayer.RunInEditor` runs the same code in a batch Editor (slower, safety checks on) for debugging.

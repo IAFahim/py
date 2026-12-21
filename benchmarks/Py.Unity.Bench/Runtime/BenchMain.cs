@@ -14,17 +14,29 @@ namespace Py.Unity.Bench
     [UnityEngine.Scripting.Preserve]
     public static class BenchMain
     {
-        [UnityEngine.Scripting.Preserve]
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-        static void RunWhenAsked()
+#if UNITY_EDITOR
+        public const string Backend = "editor";
+#elif ENABLE_IL2CPP
+        public const string Backend = "il2cpp";
+#else
+        public const string Backend = "coreclr";
+#endif
+
+        public static int RunFromCommandLine()
         {
+            UnityEngine.Debug.Log($"pybench entry point reached, backend {Backend}");
             string[] commandLine = Environment.GetCommandLineArgs();
             string? resultsPath = Argument(commandLine, "-pybench");
-            if (resultsPath == null) return;
+            if (resultsPath == null)
+            {
+                UnityEngine.Debug.LogError("pybench needs -pybench <results.csv>");
+                return 2;
+            }
             UnityEngine.Debug.Log($"pybench writing to {resultsPath}");
             int rounds = int.Parse(Argument(commandLine, "-pybench-rounds") ?? "3", CultureInfo.InvariantCulture);
             Run(resultsPath, rounds, Argument(commandLine, "-pybench-only"));
-            Application.Quit(0);
+            UnityEngine.Debug.Log($"pybench done, results in {resultsPath}");
+            return 0;
         }
 
         public static void Run(string resultsPath, int rounds, string? onlyScene)
@@ -51,7 +63,7 @@ namespace Py.Unity.Bench
         {
             int defaultWorkers = JobsUtility.JobWorkerCount;
             UnityEngine.Debug.Log($"pybench job workers {defaultWorkers}");
-            report.Add($"env,{SystemInfo.processorType.Replace(',', ' ')},{SystemInfo.processorCount} logical,{Application.unityVersion},burst {BurstCompiler.IsEnabled},default job workers {defaultWorkers},max job workers {JobsUtility.JobWorkerMaximumCount}");
+            report.Add($"env,{SystemInfo.processorType.Replace(',', ' ')},{SystemInfo.processorCount} logical,{Application.unityVersion},burst {BurstCompiler.IsEnabled},default job workers {defaultWorkers},max job workers {JobsUtility.JobWorkerMaximumCount},backend {Backend}");
             report.Add("scene,engine,threads,round,dynamic bodies,ticks,first 30 ms,last 60 ms,median ms,p95 ms,max ms,check 1,value 1,check 2,value 2,check 3,value 3");
             int[] threadCounts = { 1, 4, defaultWorkers + 1 };
             var scenes = new[]

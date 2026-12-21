@@ -1,4 +1,0 @@
-<linker>
-    <assembly fullname="Py.Unity.Bench" preserve="all" />
-    <assembly fullname="Py.Unity.Entities" preserve="all" />
-</linker>
