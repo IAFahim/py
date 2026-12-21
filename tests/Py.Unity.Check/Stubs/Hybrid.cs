@@ -4,6 +4,35 @@ using UnityEngine;
 
 namespace Unity.Entities
 {
+    [AttributeUsage(AttributeTargets.Struct)]
+    public sealed class BakingTypeAttribute : Attribute
+    {
+    }
+
+    [Flags]
+    public enum WorldSystemFilterFlags
+    {
+        BakingSystem = 1
+    }
+
+    [AttributeUsage(AttributeTargets.Struct)]
+    public sealed class WorldSystemFilterAttribute : Attribute
+    {
+        public WorldSystemFilterAttribute(WorldSystemFilterFlags flags)
+        {
+        }
+    }
+
+    public struct UnityObjectRef<T> where T : UnityEngine.Object
+    {
+        int instanceId;
+
+        public readonly bool IsValid() => instanceId != 0;
+        public readonly T Value => null;
+
+        public static implicit operator UnityObjectRef<T>(T instance) => new UnityObjectRef<T> { instanceId = instance == null ? 0 : 1 };
+    }
+
     [Flags]
     public enum TransformUsageFlags
     {

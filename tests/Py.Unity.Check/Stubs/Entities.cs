@@ -153,6 +153,7 @@ namespace Unity.Entities
     public enum EntityQueryOptions
     {
         Default = 0,
+        IncludePrefab = 1,
         IncludeDisabledEntities = 2
     }
 
