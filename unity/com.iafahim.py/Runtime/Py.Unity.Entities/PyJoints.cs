@@ -19,6 +19,7 @@ namespace Py.Unity
         Entity previousB;
         int lifetime;
         long nextTick;
+        public ulong StableId;
 
         static bool Same(Entity a, Entity b) => a.Index == b.Index && a.Version == b.Version;
 
@@ -65,15 +66,41 @@ namespace Py.Unity
         }
     }
 
+    public readonly struct PyJointOrder : IComparable<PyJointOrder>
+    {
+        readonly ulong stableId;
+        readonly int order;
+        public readonly int BodyA;
+        public readonly int BodyB;
+
+        public PyJointOrder(in PyJoint joint, int bodyA, int bodyB)
+        {
+            stableId = joint.StableId;
+            order = joint.Order;
+            BodyA = bodyA;
+            BodyB = bodyB;
+        }
+
+        public int CompareTo(PyJointOrder other)
+        {
+            int result = order.CompareTo(other.order);
+            if (result != 0) return result;
+            result = BodyA.CompareTo(other.BodyA);
+            if (result != 0) return result;
+            result = BodyB.CompareTo(other.BodyB);
+            return result != 0 ? result : stableId.CompareTo(other.stableId);
+        }
+    }
+
     struct PyJointEntry : IComparable<PyJointEntry>
     {
         public Entity Owner;
-        public int Order;
+        public PyJointOrder Key;
         public int Slot;
 
         public readonly int CompareTo(PyJointEntry other)
         {
-            int order = Order.CompareTo(other.Order);
+            int order = Key.CompareTo(other.Key);
             if (order != 0) return order;
             int index = Owner.Index.CompareTo(other.Owner.Index);
             return index != 0 ? index : Owner.Version.CompareTo(other.Owner.Version);
@@ -85,6 +112,8 @@ namespace Py.Unity
     {
         [ReadOnly] public EntityTypeHandle Entities;
         [ReadOnly] public ComponentTypeHandle<PyJoint> Joints;
+        [ReadOnly] public ComponentLookup<PyBody> Bodies;
+        [ReadOnly] public ComponentLookup<Disabled> DisabledEntities;
         public NativeList<PyJointEntry> Entries;
 
         public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask)
@@ -92,7 +121,15 @@ namespace Py.Unity
             var owners = chunk.GetNativeArray(Entities);
             var joints = chunk.GetComponentDataPtrRO(ref Joints);
             for (int i = 0; i < chunk.Count; i++)
-                Entries.Add(new PyJointEntry { Owner = owners[i], Order = joints[i].Order, Slot = -1 });
+            {
+                ref readonly var joint = ref joints[i];
+                var key = !DisabledEntities.HasComponent(owners[i]) &&
+                    Bodies.TryGetComponent(joint.BodyA, out var a) && Bodies.TryGetComponent(joint.BodyB, out var b) &&
+                    !DisabledEntities.HasComponent(joint.BodyA) && !DisabledEntities.HasComponent(joint.BodyB)
+                    ? new PyJointOrder(joint, a.Id, b.Id)
+                    : new PyJointOrder(joint, -1, -1);
+                Entries.Add(new PyJointEntry { Owner = owners[i], Key = key, Slot = -1 });
+            }
         }
     }
 
@@ -101,8 +138,6 @@ namespace Py.Unity
     {
         [NativeDisableUnsafePtrRestriction] public World* World;
         public int Lifetime;
-        [ReadOnly] public ComponentLookup<PyBody> Bodies;
-        [ReadOnly] public ComponentLookup<Disabled> DisabledEntities;
         [ReadOnly] public ComponentLookup<PyJoint> Joints;
         public NativeList<PyJointEntry> Entries;
 
@@ -112,11 +147,9 @@ namespace Py.Unity
             for (int i = 0; i < Entries.Length; i++)
             {
                 var entry = Entries[i];
-                if (DisabledEntities.HasComponent(entry.Owner)) continue;
+                if (entry.Key.BodyA < 0) continue;
                 var joint = Joints[entry.Owner];
-                if (!Bodies.TryGetComponent(joint.BodyA, out var a) || !Bodies.TryGetComponent(joint.BodyB, out var b) ||
-                    DisabledEntities.HasComponent(joint.BodyA) || DisabledEntities.HasComponent(joint.BodyB)) continue;
-                entry.Slot = joint.Attach(ref *World, Lifetime, a.Id, b.Id);
+                entry.Slot = joint.Attach(ref *World, Lifetime, entry.Key.BodyA, entry.Key.BodyB);
                 Entries[i] = entry;
             }
         }
@@ -198,14 +231,14 @@ namespace Py.Unity
             {
                 Entities = owners,
                 Joints = read,
+                Bodies = bodies,
+                DisabledEntities = disabled,
                 Entries = entries
             }.Schedule(query, dependency);
             return new PyAttachJointsJob
             {
                 World = py.Value,
                 Lifetime = py.Lifetime,
-                Bodies = bodies,
-                DisabledEntities = disabled,
                 Joints = constraints,
                 Entries = entries
             }.Schedule(gathered);

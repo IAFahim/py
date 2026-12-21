@@ -2,16 +2,6 @@ using System;
 
 namespace Unity.Entities
 {
-    public struct UnityObjectRef<T> where T : UnityEngine.Object
-    {
-        int instanceId;
-
-        public readonly bool IsValid() => instanceId != 0;
-        public readonly T Value => null;
-
-        public static implicit operator UnityObjectRef<T>(T instance) => new UnityObjectRef<T> { instanceId = instance == null ? 0 : 1 };
-    }
-
     public class InitializationSystemGroup : ComponentSystemGroup
     {
     }

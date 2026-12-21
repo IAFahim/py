@@ -6,6 +6,47 @@ BenchmarkSwitcher.FromAssembly(typeof(VehicleBufferBench).Assembly).Run(args);
 
 [MemoryDiagnoser]
 [DisassemblyDiagnoser(maxDepth: 2)]
+public class JointOrderBench
+{
+    const int Joints = 128;
+    readonly PyJoint[] definitions = new PyJoint[Joints];
+    readonly PyJointOrder[] keys = new PyJointOrder[Joints];
+    readonly int[] actors = new int[Joints];
+
+    [GlobalSetup]
+    public void Setup()
+    {
+        for (int i = 0; i < Joints; i++)
+        {
+            definitions[i] = new PyJoint { StableId = (ulong)i + 1 };
+            actors[i] = (37 * i) % Joints;
+        }
+        Gather();
+    }
+
+    [Benchmark(OperationsPerInvoke = Joints)]
+    public int Gather()
+    {
+        for (int i = 0; i < Joints; i++)
+        {
+            int first = actors[i] / 2;
+            keys[i] = new PyJointOrder(definitions[i], first, first + 1);
+        }
+        return keys[Joints - 1].BodyB;
+    }
+
+    [Benchmark(OperationsPerInvoke = Joints)]
+    public int Compare()
+    {
+        int score = 0;
+        for (int i = 0; i < Joints; i++)
+            score += keys[i].CompareTo(keys[(i + 45) % Joints]);
+        return score;
+    }
+}
+
+[MemoryDiagnoser]
+[DisassemblyDiagnoser(maxDepth: 2)]
 public unsafe class VehicleBufferBench
 {
     const int Cars = 48;

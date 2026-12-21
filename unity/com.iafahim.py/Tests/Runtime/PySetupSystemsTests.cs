@@ -1028,6 +1028,138 @@ namespace Py.Unity
             Assert.AreEqual(V3.Zero, constraint.LinearImpulse);
         }
 
+#if UNITY_EDITOR
+        static GameObject Child(GameObject root)
+        {
+            var go = new GameObject("Joint");
+            go.transform.SetParent(root.transform, false);
+            return go;
+        }
+
+        static SystemHandle BakeJoints(global::Unity.Entities.World world, System.IDisposable blobs, params GameObject[] roots)
+        {
+            var utility = System.Type.GetType("Unity.Entities.BakingUtility, Unity.Entities.Hybrid", true)!;
+            const System.Reflection.BindingFlags hidden = System.Reflection.BindingFlags.NonPublic;
+            var flags = System.Enum.Parse(utility.GetNestedType("BakingFlags", hidden | System.Reflection.BindingFlags.Public)!, "AssignName");
+            var settings = System.Activator.CreateInstance(utility.Assembly.GetType("Unity.Entities.BakingSettings", true)!, flags, blobs)!;
+            utility.GetMethod("BakeGameObjects", hidden | System.Reflection.BindingFlags.Static)!.Invoke(null, new object[] { world, roots, settings });
+            var system = System.Type.GetType("Py.Unity.PyJointOrderBakingSystem, Py.Unity.Bakers", true)!;
+            return world.GetExistingSystem(TypeManager.GetSystemTypeIndex(system));
+        }
+
+        static System.IDisposable JointBlobs() => (System.IDisposable)System.Activator.CreateInstance(
+            System.Type.GetType("Unity.Entities.BlobAssetStore, Unity.Entities.Hybrid", true)!, 128)!;
+
+        static ulong JointHierarchyRank(PyJointAuthoring owner)
+        {
+            var root = owner.transform.root;
+            var ordered = root.GetComponentsInChildren<PyJointAuthoring>(true);
+            return ((ulong)(uint)root.GetSiblingIndex() << 32) | (uint)(System.Array.IndexOf(ordered, owner) + 1);
+        }
+
+        [TestCase(1)]
+        [TestCase(16)]
+        [TestCase(256)]
+        public void JointBakeTracksHierarchyWithoutRebakingEachOwner(int count)
+        {
+            var left = new GameObject("Root");
+            var right = new GameObject("Root");
+            var asset = ScriptableObject.CreateInstance<PyBodyAsset>();
+            try
+            {
+                var first = Child(left).AddComponent<PyBodyAuthoring>();
+                var second = Child(left).AddComponent<PyBodyAuthoring>();
+                first.Body = second.Body = asset;
+                var group = Child(left);
+                var owners = new PyJointAuthoring[count];
+                for (int i = 0; i < count; i++)
+                {
+                    var owner = Child(i % 2 == 0 ? group : left).AddComponent<PyJointAuthoring>();
+                    owner.BodyA = first;
+                    owner.BodyB = second;
+                    owner.Order = i % 3 == 0 ? -8 : 0;
+                    owner.BreakImpulse = i + 1;
+                    owners[i] = owner;
+                }
+                group.SetActive(false);
+                using var blobs = JointBlobs();
+                using var world = new global::Unity.Entities.World("py joint ordering", WorldFlags.Editor);
+                long start = System.Diagnostics.Stopwatch.GetTimestamp();
+                long allocated = System.GC.GetAllocatedBytesForCurrentThread();
+                var handle = BakeJoints(world, blobs, right, left);
+                long bytes = System.GC.GetAllocatedBytesForCurrentThread() - allocated;
+                double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000d / System.Diagnostics.Stopwatch.Frequency;
+                var manager = world.EntityManager;
+                using var query = manager.CreateEntityQuery(new EntityQueryDesc
+                {
+                    All = new[] { ComponentType.ReadOnly<PyJoint>() },
+                    Options = EntityQueryOptions.IncludeDisabledEntities | EntityQueryOptions.IncludePrefab
+                });
+                void CheckRanks()
+                {
+                    using var links = query.ToComponentDataArray<PyJoint>(global::Unity.Collections.Allocator.Temp);
+                    Assert.AreEqual(count, links.Length);
+                    var seen = new bool[count];
+                    for (int i = 0; i < links.Length; i++)
+                    {
+                        var joint = links[i];
+                        int index = (int)joint.Constraint.BreakImpulse - 1;
+                        Assert.IsFalse(seen[index]);
+                        seen[index] = true;
+                        Assert.AreEqual(owners[index].Order, joint.Order);
+                        Assert.AreEqual(JointHierarchyRank(owners[index]), joint.StableId);
+                        Assert.AreNotEqual(joint.BodyA, joint.BodyB);
+                    }
+                }
+                CheckRanks();
+                void Refresh() => handle.Update(world.Unmanaged);
+                void Previous()
+                {
+                    ulong sum = 0;
+                    foreach (var owner in owners) sum += JointHierarchyRank(owner);
+                    if (sum == 0) Assert.Fail();
+                }
+                var previous = PassCost(Previous);
+                var unchanged = PassCost(Refresh);
+                Debug.Log($"PY_JOINT_ORDER count={count} initial_full_bake={ms:F2}ms/{bytes}B previous_scan={previous} unchanged_system={unchanged}");
+                CheckRanks();
+                group.transform.SetAsLastSibling();
+                if (count > 1) owners[count - 1].transform.SetAsFirstSibling();
+                Refresh();
+                CheckRanks();
+                group.transform.SetParent(right.transform, false);
+                Refresh();
+                CheckRanks();
+                right.transform.SetSiblingIndex(left.transform.GetSiblingIndex());
+                Refresh();
+                CheckRanks();
+            }
+            finally
+            {
+                Object.DestroyImmediate(right);
+                Object.DestroyImmediate(left);
+                Object.DestroyImmediate(asset);
+            }
+        }
+
+        static string PassCost(System.Action pass)
+        {
+            pass();
+            const int samples = 9;
+            var ticks = new long[samples];
+            long start = System.GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < samples; i++)
+            {
+                long before = System.Diagnostics.Stopwatch.GetTimestamp();
+                pass();
+                ticks[i] = System.Diagnostics.Stopwatch.GetTimestamp() - before;
+            }
+            long bytes = (System.GC.GetAllocatedBytesForCurrentThread() - start) / samples;
+            System.Array.Sort(ticks);
+            return $"{ticks[samples / 2] * 1000000d / System.Diagnostics.Stopwatch.Frequency:F1}us/{bytes}B";
+        }
+#endif
+
         [TestCase(1)]
         [TestCase(4)]
         public void MotorsRespectActorAndJointLifetimesWithoutOwningNativeSlots(int workers)

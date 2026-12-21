@@ -307,3 +307,5 @@ Next, from the gaps the first twelve left:
 30. [x] Release stale contacts and platform attachments before reusing a body slot. Save and restore character and platform rosters alongside the world. [Usage and measurements](docs/MECHANICS.md#change-decks-ropes-or-the-player-roster).
 31. [x] [Unity designer tools](docs/UNITY.md#fit-a-collider-and-change-its-response) for fitting shapes, changing colliders, moving platforms and optional platformer abilities.
 32. [x] End stale contacts and detach retired joints before recycling body IDs. Recheck trigger transitions, queued inputs, forces and the [updated x64 replay references](docs/PERF.md#replay-compatibility).
+
+- [x] Order tied Unity joints by body IDs and hierarchy. Refresh ranks in one scan per root when baking and cover reordered or reparented joints in Unity.

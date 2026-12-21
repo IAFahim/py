@@ -1,5 +1,7 @@
 #if PY_ENTITIES
+using Unity.Collections;
 using Unity.Entities;
+using UnityEngine.Pool;
 using UnityEngine;
 
 namespace Py.Unity
@@ -50,7 +52,65 @@ namespace Py.Unity
             var second = GetEntity(b, TransformUsageFlags.None);
             var scaleA = GetComponent<Transform>(a).lossyScale;
             var scaleB = GetComponent<Transform>(b).lossyScale;
-            AddComponent(GetEntity(TransformUsageFlags.None), authoring.ToDefinition(first, second, scaleA, scaleB));
+            var link = authoring.ToDefinition(first, second, scaleA, scaleB);
+            var entity = GetEntity(TransformUsageFlags.None);
+            AddComponent(entity, link);
+            AddComponent(entity, new PyJointSource { Owner = authoring });
+        }
+    }
+
+    [BakingType]
+    struct PyJointSource : IComponentData
+    {
+        public UnityObjectRef<PyJointAuthoring> Owner;
+    }
+
+    [WorldSystemFilter(WorldSystemFilterFlags.BakingSystem)]
+    public partial struct PyJointOrderBakingSystem : ISystem
+    {
+        EntityQuery joints;
+        ComponentLookup<PyJointSource> sources;
+        ComponentLookup<PyJoint> definitions;
+
+        public void OnCreate(ref SystemState state)
+        {
+            joints = state.GetEntityQuery(new EntityQueryDesc
+            {
+                All = new[] { ComponentType.ReadOnly<PyJointSource>(), ComponentType.ReadWrite<PyJoint>() },
+                Options = EntityQueryOptions.IncludeDisabledEntities | EntityQueryOptions.IncludePrefab
+            });
+            state.RequireForUpdate(joints);
+            sources = state.GetComponentLookup<PyJointSource>(true);
+            definitions = state.GetComponentLookup<PyJoint>();
+        }
+
+        public void OnUpdate(ref SystemState state)
+        {
+            state.CompleteDependency();
+            sources.Update(ref state);
+            definitions.Update(ref state);
+            using var map = DictionaryPool<UnityObjectRef<PyJointAuthoring>, ulong>.Get(out var order);
+            using var list = ListPool<PyJointAuthoring>.Get(out var links);
+            using var entities = joints.ToEntityArray(Allocator.Temp);
+            for (int i = 0; i < entities.Length; i++)
+            {
+                var entity = entities[i];
+                var source = sources[entity].Owner;
+                if (!order.TryGetValue(source, out var rank))
+                {
+                    var owner = source.Value;
+                    if (owner == null) continue;
+                    var root = owner.transform.root;
+                    root.GetComponentsInChildren(true, links);
+                    ulong prefix = (ulong)(uint)root.GetSiblingIndex() << 32;
+                    for (int j = 0; j < links.Count; j++) order[links[j]] = prefix | (uint)(j + 1);
+                    rank = order[source];
+                }
+                var joint = definitions[entity];
+                if (joint.StableId == rank) continue;
+                joint.StableId = rank;
+                definitions[entity] = joint;
+            }
         }
     }
 

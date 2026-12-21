@@ -1,5 +1,27 @@
 #nullable disable
 using System;
+using System.Collections.Generic;
+
+namespace UnityEngine.Pool
+{
+    public static class DictionaryPool<TKey, TValue>
+    {
+        public static IDisposable Get(out Dictionary<TKey, TValue> value)
+        {
+            value = new Dictionary<TKey, TValue>();
+            return null;
+        }
+    }
+
+    public static class ListPool<T>
+    {
+        public static IDisposable Get(out List<T> value)
+        {
+            value = new List<T>();
+            return null;
+        }
+    }
+}
 
 namespace UnityEngine
 {
@@ -32,6 +54,9 @@ namespace UnityEngine
     public class Component : Object
     {
         public Transform transform => null;
+        public void GetComponentsInChildren<T>(bool includeInactive, List<T> results) where T : Component
+        {
+        }
     }
 
     public class Behaviour : Component
@@ -49,6 +74,8 @@ namespace UnityEngine
 
     public class Transform : Component
     {
+        public Transform root => this;
+        public int GetSiblingIndex() => 0;
         public Vector3 position { get; set; }
         public Quaternion rotation { get; set; }
         public Vector3 lossyScale => Vector3.one;
