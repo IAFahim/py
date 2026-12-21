@@ -4,7 +4,7 @@ py is a deterministic physics library for games, written in plain C#. It has rig
 
 py is at version `0.1.0-alpha.1`. Expect API changes.
 
-- [Install](#install)
+- [Install](#install), [one source in .NET and Unity](#one-source-two-hosts), [with Gi in Unity](#with-gi-in-unity)
 - [Quick start in plain .NET](#quick-start-in-plain-net)
 - [Using py in Unity](#using-py-in-unity)
 - [Characters](#characters), [vehicles](#vehicles), [multiplayer and rollback](#multiplayer-and-rollback)
@@ -66,6 +66,28 @@ What the package needs, from its `package.json` and [docs/UNITY.md](docs/UNITY.m
 The Editor runs recorded in [docs/UNITY.md](docs/UNITY.md) used Unity 7000.0.0a22 and 7000.0.0a23 on Linux with Entities 7.0.0, Unity Physics 7.0.0 and Burst 2.0.0. The repository's own gate compiles the package against stubs of Unity's APIs in plain .NET. No Editor run on Unity 2022.3 or 6000.x is recorded, so treat those versions as untested.
 
 The package adds the assemblies `Py`, `Py.Character` and `Py.Vehicles`, plus `Py.Unity`, `Py.Unity.Entities`, `Py.Unity.Authoring` and `Py.Unity.Physics`. They are auto-referenced, so scripts in `Assembly-CSharp` see them. If your code has its own assembly definition, add `Py` (and `Py.Character`, `Py.Vehicles`, `Py.Unity.Entities` as needed) to its references.
+
+### One source, two hosts
+
+py is both a normal .NET project and a Unity package, and the physics code is the same in both.
+
+- **One source.** `src/Py`, `src/Py.Character` and `src/Py.Vehicles` are the only copy you edit. They target `net10.0` and `netstandard2.1` and reference nothing from Unity, so `dotnet build`, `dotnet test` and a game server use them directly.
+- **The Unity package holds a synced copy.** `tools/sync-unity.sh` copies every `.cs` file from those three folders into `unity/com.iafahim.py/Runtime/`, one `.asmdef` per .NET assembly, and writes `.meta` files with fixed GUIDs so a git URL install works. Run it after any change under `src/`. `SyncTests` in the test suite fails if a copy differs from `src` by one byte.
+- **Two files are written per host.** `Host/PyMemory.cs` (allocation) and `Host/StepPool.cs` (worker threads) differ: .NET uses native memory and py's own threads, Unity uses Unity's allocator and Burst job threads. Everything else is shared, and both hosts give the same bits.
+- **Unity-only code lives only in the package.** `Py.Unity` (math types), `Py.Unity.Entities`, `Py.Unity.Authoring` and `Py.Unity.Physics` are not in `src/`, so a .NET user never carries them.
+
+[docs/UNITY.md](docs/UNITY.md) explains the sync, the asmdefs and the Burst step in full.
+
+### With Gi in Unity
+
+[Gi](https://github.com/IAFahim/grid-influence) (influence fields) is also engine-free and ships its own Unity package, `com.gi.entities`. It works differently from py: the package holds prebuilt `Gi.dll` files that `unity/build-plugins.sh` builds from Gi's source, not a copy of the source. Its package needs Unity 7000.0.0a22 and Entities, so a project that uses both needs that Unity version. Add both to `Packages/manifest.json`:
+
+```json
+"com.iafahim.py": "https://github.com/IAFahim/py.git?path=/unity/com.iafahim.py",
+"com.gi.entities": "https://github.com/IAFahim/grid-influence.git?path=/unity/com.gi.entities"
+```
+
+Neither package references the other. [docs/SYNERGY.md](docs/SYNERGY.md) shows how py and Gi pass data to each other through bond.
 
 ## Quick start in plain .NET
 
