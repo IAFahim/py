@@ -81,6 +81,9 @@ namespace Py
         public const int RebuildTree = 32;
         public const int DampMovedBounds = 33;
         public const int Bullets = 34;
+        public const int JointWarmStart = 35;
+        public const int JointSolve = 36;
+        public const int JointRelax = 37;
     }
 
     [StructLayout(LayoutKind.Explicit, Size = 128)]
@@ -142,6 +145,8 @@ namespace Py
         public int IdCount;
         public World* Owner;
         public BulletJob Bullet;
+        internal JointJob Joint;
+        internal int* JointSplit;
 
         public static void Run(StepShared* s, int phase, int id)
         {
@@ -294,6 +299,13 @@ namespace Py
                         for (int j = 0; j < PyHash.Lanes; j++) acc[j] = 0;
                         World.HashRange(s->Snapshot, lo, hi, acc);
                     }
+                    break;
+                case StepPhase.JointWarmStart:
+                    World.WarmStartJointRange(s->Joint, s->JointSplit[id], s->JointSplit[id + 1]);
+                    break;
+                case StepPhase.JointSolve:
+                case StepPhase.JointRelax:
+                    World.SolveJointRange(s->Joint, s->JointSplit[id], s->JointSplit[id + 1], phase == StepPhase.JointSolve);
                     break;
                 case StepPhase.WarmStart:
                 case StepPhase.Solve:
