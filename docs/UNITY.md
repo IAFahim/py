@@ -11,7 +11,7 @@ unity/com.iafahim.py/
   package.json                 name com.iafahim.py, version = PyVersion, unity 2022.3
   README.md
   Runtime/
-    Py/                        synced copy of src/Py           + Py.asmdef            (noEngineReferences)
+    Py/                        synced copy of src/Py           + Py.asmdef            (engine references on, for Host/)
     Py.Character/              synced copy of src/Py.Character + Py.Character.asmdef  (references Py)
     Py.Vehicles/               synced copy of src/Py.Vehicles  + Py.Vehicles.asmdef   (references Py)
     Py.Unity/                  PyUnity bridge, PyUnityLayout check (Py, Unity.Mathematics, Collections, Burst; sees the engine's math module)
@@ -57,7 +57,7 @@ Why copies and not a DLL or symlinks:
 
 ## What Unity compiles
 
-Unity 7 compiles against the .NET 10 class library, and each package assembly's `csc.rsp` defines `NET`, `NET10_0` and `NET5_0_OR_GREATER` to `NET10_0_OR_GREATER`. So Unity compiles the same SIMD paths as the .NET 10 build, with two exceptions in `PyHash` that Burst cannot compile (AVX-512, and `AdvSimd`, which breaks x64 Burst builds): they sit behind `#if !UNITY_5_3_OR_NEWER`, and the digest is the same without them. The netstandard2.1 check below still covers the scalar paths.
+Each package assembly's `csc.rsp` holds only `-nullable:enable` (`SyncTests` checks that); it defines no symbols. The SIMD paths of `src/` sit behind `#if NET`, so Unity compiles them only where its own compiler defines `NET`, and otherwise compiles the netstandard2.1 scalar paths. Where `NET` is defined, two paths in `PyHash` that Burst cannot compile (AVX-512, and `AdvSimd`, which breaks x64 Burst builds) still drop out: they sit behind `#if !UNITY_5_3_OR_NEWER`, and the digest is the same without them. The netstandard2.1 check below covers the scalar paths.
 
 `tests/Py.Unity.Check/` mirrors the package's assemblies as netstandard2.1 projects with `LangVersion 9`, nullable on and warnings as errors, compiled from the files under `unity/` (not from `src/`):
 
