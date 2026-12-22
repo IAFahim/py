@@ -31,8 +31,35 @@ namespace Py.Unity
         public void Execute(int index) => Py.World.Join(World);
     }
 
+    [BurstCompile(FloatPrecision.High, FloatMode.Strict)]
+    public unsafe struct PyRaycastJob : IJobParallelFor
+    {
+        [NativeDisableUnsafePtrRestriction] public World* World;
+        [NativeDisableUnsafePtrRestriction] public RayCastInput* Inputs;
+        [NativeDisableUnsafePtrRestriction] public RayCastHit* Hits;
+        public int Count;
+        public int Batch;
+
+        public void Execute(int index)
+        {
+            int start = index * Batch;
+            int end = Count - start > Batch ? start + Batch : Count;
+            World->CastRays(Inputs, Hits, start, end - start);
+        }
+    }
+
     public static unsafe class PyJobs
     {
+        public const int RayBatch = 64;
+
+        public static JobHandle ScheduleRaycasts(World* world, RayCastInput* inputs, RayCastHit* hits, int count, int batch = RayBatch, JobHandle dependsOn = default)
+        {
+            if (count <= 0) return dependsOn;
+            if (batch < 1) batch = RayBatch;
+            int jobs = (int)(((long)count + batch - 1) / batch);
+            return new PyRaycastJob { World = world, Inputs = inputs, Hits = hits, Count = count, Batch = batch }.Schedule(jobs, 1, dependsOn);
+        }
+
         public static int Workers
         {
             get
