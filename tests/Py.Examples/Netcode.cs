@@ -180,19 +180,20 @@ public static unsafe class Deltas
     {
         var server = DeterministicLoop.Build();
         var client = DeterministicLoop.Build();
-        int room = 2 * server.SnapshotSize + 64 * 1024;
+        for (int t = 0; t < 120; t++) server.Step();
+        int room = 2 * server.SnapshotSize;
+        int deltaRoom = SnapshotDelta.MaxEncodedSize(room);
         byte* baseline = (byte*)NativeMemory.Alloc((nuint)room);
         byte* scratch = (byte*)NativeMemory.Alloc((nuint)room);
-        byte* delta = (byte*)NativeMemory.Alloc((nuint)SnapshotDelta.MaxEncodedSize(room));
+        byte* delta = (byte*)NativeMemory.Alloc((nuint)deltaRoom);
         try
         {
-            for (int t = 0; t < 120; t++) server.Step();
             int baselineLength = server.SnapshotSize;
             server.Capture(baseline);
             client.Restore(baseline);
             for (int t = 0; t < 10; t++) server.Step();
-            int n = server.CaptureDelta(baseline, baselineLength, scratch, delta);
-            bool ok = client.RestoreDelta(baseline, baselineLength, delta, n, scratch, room) > 0;
+            int n = server.CaptureDelta(baseline, baselineLength, scratch, room, delta, deltaRoom);
+            bool ok = n > 0 && client.RestoreDelta(baseline, baselineLength, delta, n, scratch, room) > 0;
             return (ok && client.Digest() == server.Digest(), n, server.SnapshotSize);
         }
         finally

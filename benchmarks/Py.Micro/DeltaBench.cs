@@ -19,7 +19,7 @@ namespace Py.Micro
         byte* delta;
         byte* full;
         byte* sink;
-        int baseLen, curLen, deltaLen, fullLen, room;
+        int baseLen, curLen, deltaLen, fullLen, room, sinkRoom;
 
         [GlobalSetup]
         public void Setup()
@@ -32,7 +32,8 @@ namespace Py.Micro
             scratch = (byte*)NativeMemory.AlignedAlloc((nuint)room, 64);
             delta = (byte*)NativeMemory.AlignedAlloc((nuint)SnapshotDelta.MaxEncodedSize(room), 64);
             full = (byte*)NativeMemory.AlignedAlloc((nuint)SnapshotDelta.MaxEncodedSize(room), 64);
-            sink = (byte*)NativeMemory.AlignedAlloc((nuint)SnapshotDelta.MaxEncodedSize(room), 64);
+            sinkRoom = SnapshotDelta.MaxEncodedSize(room);
+            sink = (byte*)NativeMemory.AlignedAlloc((nuint)sinkRoom, 64);
             baseLen = w.SnapshotSize;
             w.Capture(baseline);
             for (int i = 0; i < Gap; i++) w.Step(4);
@@ -80,6 +81,9 @@ namespace Py.Micro
 
         [Benchmark]
         public int CaptureDelta() => w.CaptureDelta(baseline, baseLen, scratch, sink);
+
+        [Benchmark]
+        public int CaptureDeltaBounded() => w.CaptureDelta(baseline, baseLen, scratch, room, sink, sinkRoom);
 
         [Benchmark]
         public int RestoreDelta() => w.RestoreDelta(baseline, baseLen, delta, deltaLen, scratch, room);
