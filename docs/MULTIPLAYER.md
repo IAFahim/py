@@ -224,14 +224,15 @@ Two ways to make state small, depending on what the client needs.
 **Whole-world deltas** (`SnapshotDelta`, `World.CaptureDelta`/`RestoreDelta`) encode a snapshot against one the client already acknowledged and decode it back bit for bit. Use them when the client must hold the exact world (rollback, joining, spectating a replay). The vehicle loop's default mode sends these.
 
 ```csharp
-for (int t = 0; t < 120; t++) server.Step();
 int baselineLength = server.SnapshotSize;
 server.Capture(baseline);
 client.Restore(baseline);
 for (int t = 0; t < 10; t++) server.Step();
-int n = server.CaptureDelta(baseline, baselineLength, scratch, delta);
-bool ok = client.RestoreDelta(baseline, baselineLength, delta, n, scratch, room) > 0;
+int n = server.CaptureDelta(baseline, baselineLength, scratch, room, delta, deltaRoom);
+bool ok = n > 0 && client.RestoreDelta(baseline, baselineLength, delta, n, scratch, room) > 0;
 ```
+
+Snapshots grow as bodies come into contact, so size `scratch` from `SnapshotSize` when you capture, with headroom, and `delta` from `SnapshotDelta.MaxEncodedSize` of that. Pass both lengths, as above: `CaptureDelta` then returns -1 instead of writing past a buffer that has become too small. The overload without lengths trusts the caller and writes `SnapshotSize` bytes to `scratch`.
 
 **Quantised body state with relevancy** (`BodyStates`, `StatePacket`, `StateSender`/`StateReceiver`) sends only poses and velocities, rounded to a grid (positions to 2^-10 m, rotations as 15-bit smallest-three, velocities to 2^-8), only for bodies that changed, and only those the `StateView` picks: near the player, within a byte budget, most important first with starvation-free priorities. The trick that keeps prediction exact: the server quantises its own bodies every send tick (`QuantiseWorldBodies`), so what it simulates is exactly what clients receive, and the client quantises its prediction the same way.
 

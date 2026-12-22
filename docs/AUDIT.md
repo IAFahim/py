@@ -14,10 +14,10 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Module | Types | Methods | Kernels | Wrappers | Benchmarked | Missing | Alloc yes | Alloc no | Alloc measured | Alloc unknown | SIMD |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Py | 76 | 602 | 343 | 66 | 602 | 0 | 448 | 0 | 153 | 1 | 184 |
+| Py | 76 | 603 | 343 | 67 | 603 | 0 | 449 | 0 | 153 | 1 | 185 |
 | Py.Character | 34 | 243 | 109 | 37 | 243 | 0 | 107 | 0 | 136 | 0 | 49 |
 | Py.Vehicles | 23 | 117 | 69 | 20 | 117 | 0 | 94 | 0 | 20 | 3 | 18 |
-| all | 133 | 962 | 521 | 123 | 962 | 0 | 649 | 0 | 309 | 4 | 251 |
+| all | 133 | 963 | 521 | 124 | 963 | 0 | 650 | 0 | 309 | 4 | 252 |
 
 ## Py
 
@@ -758,7 +758,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `SnapshotDelta.MaxEncodedSize(int)` | kernel | Py.Micro: DeltaBench.MaxEncodedSize; Py.Bench: SoakBench.Run; +1 more | yes: Py.Tests: SnapshotDeltaTests.WarmDeltasAllocateNothing | no |
+| `SnapshotDelta.MaxEncodedSize(int)` | kernel | Py.Micro: DeltaBench.MaxEncodedSize; Py.Bench: SoakBench.Run; +1 more | yes: Py.Tests: SnapshotDeltaTests.WarmDeltasAllocateNothing via World.CaptureDelta | no |
 | `SnapshotDelta.DecodedLength(byte*, int)` | kernel | Py.Micro: DeltaBench.DecodedLength | yes: Py.Tests: SnapshotDeltaTests.WarmDeltasAllocateNothing via SnapshotDelta.Decode | no |
 | `SnapshotDelta.Encode(byte*, int, byte*, int, byte*)` | kernel | Py.Micro: DeltaBench.Encode; Py.Micro: DeltaBench.EncodeFromEmpty; +2 more | yes: Py.Tests: SnapshotDeltaTests.WarmDeltasAllocateNothing via World.CaptureDelta | via SnapshotDelta.Pack |
 | `SnapshotDelta.EncodeScalar(byte*, int, byte*, int, byte*)` | kernel | Py.Micro: DeltaBench.EncodeScalar | yes: Py.Tests: SnapshotDeltaTests.WarmDeltasAllocateNothing | via SnapshotDelta.Pack |
@@ -958,6 +958,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `World.Join(World*)` | kernel | Py.Micro: StepStageBench.OpenAndJoin | yes: Py.Tests: StepTeamTests.JoinedStepsAllocateNothingWarm | via M.Max |
 | `World.TrySetCollider(int, int, ushort, in Filter)` | instance | Py.Micro: ColliderEditBench.Unchanged; Py.Micro: ColliderEditBench.Static; +2 more | yes: Py.Tests: WorldScratchTests.WarmColliderTracksAllocateNothingForEditsOrSimulation | via Wide.OverlapMask |
 | `World.CaptureDelta(byte*, int, byte*, byte*)` | wrapper -> SnapshotDelta.Encode | Py.Micro: DeltaBench.CaptureDelta | yes: Py.Tests: SnapshotDeltaTests.WarmDeltasAllocateNothing | via SnapshotDelta.Pack |
+| `World.CaptureDelta(byte*, int, byte*, int, byte*, int)` | wrapper -> SnapshotDelta.MaxEncodedSize | Py.Micro: DeltaBench.CaptureDeltaBounded | yes: Py.Tests: SnapshotDeltaTests.WarmDeltasAllocateNothing | via SnapshotDelta.Pack |
 | `World.RestoreDelta(byte*, int, byte*, int, byte*, int)` | wrapper -> SnapshotDelta.Decode | Py.Micro: DeltaBench.RestoreDelta | yes: Py.Tests: SnapshotDeltaTests.WarmDeltasAllocateNothing (allocates in StepPool.Grow on another path) | via M.Min |
 | `World.SetMassDirty(int)` | instance | Py.Micro: MassBench.RefreshOnePercent; Py.Micro: MassBench.SetMassDirty | measured | no |
 | `World.RefreshMasses()` | wrapper -> WorldKernels.RefreshMasses | Py.Micro: MassBench.RefreshNoneDirty; Py.Micro: MassBench.RefreshOnePercent | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |

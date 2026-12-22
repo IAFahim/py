@@ -430,6 +430,61 @@ public unsafe class SnapshotDeltaTests
     }
 
     [Fact]
+    public void BoundedCaptureDeltaRefusesBuffersSizedBeforeTheWorldGrew()
+    {
+        var w = SnapshotTests.Pile(120, 0);
+        byte* a = null, scratch = null, d = null, exact = null;
+        try
+        {
+            int fresh = w.SnapshotSize;
+            a = Alloc(fresh);
+            w.Capture(a);
+            for (int i = 0; i < 60; i++) w.Step();
+            int grown = w.SnapshotSize;
+            Assert.True(grown > fresh, grown + " vs " + fresh);
+            int small = fresh;
+            int big = SnapshotDelta.MaxEncodedSize(grown);
+            scratch = Alloc(grown + 64);
+            d = Alloc(big + 64);
+            exact = Alloc(big);
+            for (int i = 0; i < grown + 64; i++) scratch[i] = 0xA5;
+            for (int i = 0; i < big + 64; i++) d[i] = 0x5A;
+            Assert.Equal(-1, w.CaptureDelta(a, fresh, scratch, small, d, big));
+            Assert.Equal(-1, w.CaptureDelta(a, fresh, scratch, grown, d, big - 1));
+            Assert.Equal(-1, w.CaptureDelta(a, fresh, null, grown, d, big));
+            Assert.Equal(-1, w.CaptureDelta(a, fresh, scratch, grown, null, big));
+            for (int i = 0; i < grown + 64; i++) Assert.Equal(0xA5, scratch[i]);
+            for (int i = 0; i < big + 64; i++) Assert.Equal(0x5A, d[i]);
+            int n = w.CaptureDelta(a, fresh, scratch, grown, d, big);
+            int m = w.CaptureDelta(a, fresh, scratch, exact);
+            Assert.True(n > 0);
+            Assert.Equal(m, n);
+            Assert.True(Same(d, exact, n));
+            for (int i = grown; i < grown + 64; i++) Assert.Equal(0xA5, scratch[i]);
+            for (int i = big; i < big + 64; i++) Assert.Equal(0x5A, d[i]);
+            var client = SnapshotTests.Pile(120, 0);
+            try
+            {
+                client.Restore(a);
+                Assert.Equal(grown, client.RestoreDelta(a, fresh, d, n, scratch, grown));
+                Assert.Equal(w.Digest(), client.Digest());
+            }
+            finally
+            {
+                client.Dispose();
+            }
+        }
+        finally
+        {
+            NativeMemory.Free(a);
+            NativeMemory.Free(scratch);
+            NativeMemory.Free(d);
+            NativeMemory.Free(exact);
+            w.Dispose();
+        }
+    }
+
+    [Fact]
     public void WarmDeltasAllocateNothing()
     {
         var w = SnapshotTests.Pile(120, 0);
@@ -455,6 +510,7 @@ public unsafe class SnapshotDeltaTests
             for (int i = 0; i < 10; i++)
             {
                 n = w.CaptureDelta(a, sa, scratch, d);
+                if (w.CaptureDelta(a, sa, scratch, room, d, SnapshotDelta.MaxEncodedSize(room)) != n) bad++;
                 if (SnapshotDelta.Decode(a, sa, d, n, scratch, room) != size) bad++;
                 if (SnapshotDelta.DecodeScalar(a, sa, d, n, scratch, room) != size) bad++;
                 if (SnapshotDelta.EncodeScalar(a, sa, scratch, size, d) != n) bad++;
