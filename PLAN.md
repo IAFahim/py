@@ -196,6 +196,7 @@ Also: determinism across .NET JIT, NativeAOT and the netstandard2.1 build (same 
 - [x] `benchmarks/Py.Bench`: verifies every output, then times ray, capsule distance and capsule cast against a 1M-triangle terrain, capsule-triangle closed form against GJK, sphere-sphere, and a long heightfield ray; all report 0 B allocated.
 
 - [x] Contact solve against C (`perf/c-solve`): `benchmarks/c-baseline/solve.c` is bit-identical to the 8-wide C# solve; C# is 7 to 15 % behind gcc and clang on it ([PERF.md](docs/PERF.md#contact-solve-against-a-c-baseline-22-december-2026)).
+- [x] 8-wide contact solve inlines fully (`perf/solve-registers`): the old `SolveWide` hit the JIT inlining budget and kept three velocity vectors on the stack; one method per block with plain vector locals is about 5 % faster in the solve phase, same bits ([PERF.md](docs/PERF.md#contact-solve-without-spilled-velocities-22-december-2026)). Found: the solve's time is bimodal from process to process (about 0.15 or 0.23 ms at 1,000 boxes) on main too; cause not pinned down.
 
 ## 8. Unity adapter (later)
 

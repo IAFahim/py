@@ -15,6 +15,30 @@ Every run printed `bits equal to C#` for gcc 13 and clang 18 at 1,000 and 10,000
 - The C# process lands in one of two modes, about 0.15 or about 0.22 ms at 1,000 boxes, and stays there; gcc and clang do not. What makes the bad mode is not pinned down (stack padding of 0 to 48 bytes in front of the call did not decide it); it costs C# more than the JIT's code quality does. Compare C# runs over several processes.
 - At 1,000 boxes everything is in L2 and the C build is the floor for this code, about 50 ns per manifold for the three passes; a bigger speedup needs less work per point (or fewer passes), not better code generation.
 
+## Contact solve without spilled velocities, 22 December 2026
+
+`SolveWide` (the 8-wide AVX contact solve, the hottest kernel of a rigid step) ran out of the JIT's inlining budget: its Tier1 code called `ScatterY` and `Vector128.Store` as functions, and because `ScatterY` takes the velocities by reference, `wA`, `vB` and `wB` lived on the stack for the whole block, so every point loaded and stored nine vectors (`DOTNET_JitDisasm`: a 1,352-byte frame, three `ScatterY` calls and two `Vector128.Store` calls per block). It is now one method per block, `SolveBlockWide`, written with plain vector locals and no small helpers, so everything inlines. Three more things keep the friction loop free of stack traffic: the inverse inertia and the first tangent are read from the block at each use (memory operands), the second tangent, the angular positions and the soft rates sit in a 32-byte aligned scratch, and the anchors are loaded again after the impulse stores. The friction clamp tests `l2 > mf` once as `GreaterThan` and once as `LessThan`, because with one shared mask the JIT spilled `mf` to the stack to feed a VEX compare from a register above 15. Every lane does the scalar code's operations in the same order, no FMA.
+
+Bits: all seven goldens are byte-identical to main at `-w 1`, `-w 4` and with `DOTNET_EnableHWIntrinsic=0`; `EightWideFourWideAndScalarContactSolversGiveTheSameBits` passes; two worlds stepped side by side with the old and the new kernel print the same digests (`65CA2907805109A8` for 10,000 boxes without sleeping, `9E5B3C9D419AFCC3` with persistent contacts).
+
+Speed, one worker pinned to one core on the shared 4-core VM (load 4 to 11 from other agents), the old and the new kernel alternated inside one process on the same world (`stages N nosleep`, warm start plus solve plus relax, median of 21, new/old):
+
+| boxes | new / old, rounds |
+|---|---|
+| 1,000 | 0.877, 0.892, 0.935, 0.937 |
+| 10,000 | 0.934, 0.943, 0.965, 0.947 |
+| 50,000 | 0.969, 0.938 |
+
+Whole steps, two worlds stepped alternately in one process, settled (last 60 of 300 ticks), 10,000 boxes: 0.977 and 0.986 with persistent contacts and sleeping off (solve is 38 % of that step), 1.000 and 1.020 with persistent contacts off. So about 5 % off the solve phase and 1 to 2 % off a step.
+
+Found on the way: the same binary lands at about 0.15 or about 0.23 ms for the 1,000-box solve from one process to the next (main and this branch alike; a gcc build of the same kernel stays near 0.13 ms), and it moved when unrelated code changed its stack frame. Stack padding of 0 to 48 bytes in front of the solver did not decide it, so it is not just the frame's alignment; layout effects (4K aliasing between stack slots and block stores, code placement) are the suspects. Bench numbers for this kernel need several processes.
+
+Tried and dropped (bit-identical, slower):
+
+- Two blocks at once as `Vector512` (16 lanes, pairs of blocks with the same point count): 5 to 40 % slower. The solve is not latency-bound on one block's chain as expected; every field needs a 256-to-512 insert, and 512-bit math has two ports against three for 256-bit.
+- Skipping the friction square root and divide when no lane clamps: 80 % of friction points in the sliding pile have a clamped lane, and the branch made the loop slower.
+- Splitting the block into separate friction and normal methods that hand the velocities over by reference: everything inlined, but the hand-over cost more than it saved.
+
 ## Ball joints four at a time, 22 December 2026
 
 Plain ball joints (no cone-twist limit, no drive) are now solved four at a time with `Vector128`, one joint from each of four joint groups per lane, in `JointLanes`. A lane that finishes its group takes the next group of the worker's range, and any step where one of the four joints is of another type runs those four on the scalar path. Each group still meets its joints in index order, every lane does the scalar code's operations in the same order with no FMA (negation flips the sign bit, the inverse keeps the `|det| < 1e-30` cut), and static, sleeping and kinematic sides are never written, so the bits are those of the scalar path and of main. With lanes on (`net10.0` with SSE or AdvSimd) the groups are planned on one worker too, once there are 64 active joints in at least four groups; the netstandard2.1 build keeps the scalar loop.
