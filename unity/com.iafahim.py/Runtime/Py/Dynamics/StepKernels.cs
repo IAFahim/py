@@ -56,6 +56,8 @@ namespace Py
         public Material* Materials;
         public WarmContact* Warm;
         public int WarmCount;
+        public V3 Up;
+        public float StackScale;
     }
 
     public unsafe struct SweepJob
@@ -865,8 +867,20 @@ namespace Py
                     c->T1x[l] = t1.x;
                     c->T1y[l] = t1.y;
                     c->T1z[l] = t1.z;
-                    StoreSym(c->IA, l, A.InvI);
-                    StoreSym(c->IB, l, B.InvI);
+                    float scaleA = 1f, scaleB = 1f;
+                    if (job.StackScale < 1f && SA.InvMass > 0f && SB.InvMass > 0f)
+                    {
+                        float up = M.Dot(n, job.Up);
+                        if (up > StackCos) scaleB = job.StackScale;
+                        else if (up < -StackCos) scaleA = job.StackScale;
+                    }
+                    c->ScaleA[l] = scaleA;
+                    c->ScaleB[l] = scaleB;
+                    float invMassA = A.InvMass * scaleA, invMassB = B.InvMass * scaleB;
+                    var invIA = scaleA == 1f ? A.InvI : new M3(A.InvI.c0 * scaleA, A.InvI.c1 * scaleA, A.InvI.c2 * scaleA);
+                    var invIB = scaleB == 1f ? B.InvI : new M3(B.InvI.c0 * scaleB, B.InvI.c1 * scaleB, B.InvI.c2 * scaleB);
+                    StoreSym(c->IA, l, invIA);
+                    StoreSym(c->IB, l, invIB);
                     c->Friction[l] = friction;
                     c->Count[l] = m.Count;
                     rv[ContactBlock.Slots + l] = restitution;
@@ -900,9 +914,9 @@ namespace Py
                         c->P[ContactBlock.At(s) + ContactBlock.Sep] = cp.Distance;
                         var angA = M.Cross(rA, n);
                         var angB = M.Cross(rB, n);
-                        c->P[ContactBlock.At(s) + ContactBlock.NMass] = InvK(A, B, angA, angB);
-                        c->P[ContactBlock.At(s) + ContactBlock.T1Mass] = InvK(A, B, M.Cross(rA, t1), M.Cross(rB, t1));
-                        c->P[ContactBlock.At(s) + ContactBlock.T2Mass] = InvK(A, B, M.Cross(rA, t2), M.Cross(rB, t2));
+                        c->P[ContactBlock.At(s) + ContactBlock.NMass] = InvK(invMassA, invIA, invMassB, invIB, angA, angB);
+                        c->P[ContactBlock.At(s) + ContactBlock.T1Mass] = InvK(invMassA, invIA, invMassB, invIB, M.Cross(rA, t1), M.Cross(rB, t1));
+                        c->P[ContactBlock.At(s) + ContactBlock.T2Mass] = InvK(invMassA, invIA, invMassB, invIB, M.Cross(rA, t2), M.Cross(rB, t2));
                         rv[s] = M.Dot(n, SA.V - SB.V) + M.Dot(SA.W, angA) - M.Dot(SB.W, angB);
                         float ni = 0f, f1 = 0f, f2 = 0f;
                         for (int w = cursor; w < warmEnd; w++)
@@ -935,10 +949,12 @@ namespace Py
             i[40 + l] = m.c2.z;
         }
 
+        const float StackCos = 0.70710677f;
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static float InvK(in SolverBody A, in SolverBody B, V3 angA, V3 angB)
+        static float InvK(float invMassA, in M3 invIA, float invMassB, in M3 invIB, V3 angA, V3 angB)
         {
-            float k = A.InvMass + B.InvMass + M.Dot(angA, A.InvI * angA) + M.Dot(angB, B.InvI * angB);
+            float k = invMassA + invMassB + M.Dot(angA, invIA * angA) + M.Dot(angB, invIB * angB);
             return k > 0f ? 1f / k : 0f;
         }
 

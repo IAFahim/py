@@ -180,6 +180,7 @@ namespace Py
         public float PersistentDistance;
         public float PersistentAngle;
         public int PersistentFrames;
+        public float StackMassScale;
         public bool DisablePersistentContacts;
 
         public bool PersistentContacts
@@ -198,6 +199,7 @@ namespace Py
         public readonly float SleepVelocityOr => SleepVelocity > 0f ? SleepVelocity : 0.05f;
         public readonly float SleepTimeOr => SleepTime > 0f ? SleepTime : 0.5f;
         public readonly bool SleepEnabled => SleepVelocity >= 0f;
+        public readonly float StackMassScaleOr => StackMassScale > 0f && StackMassScale < 1f ? StackMassScale : 1f;
         public readonly float PersistentDistanceOr => PersistentDistance > 0f ? PersistentDistance : 0.001f;
         public readonly float PersistentAngleOr => PersistentAngle > 0f ? PersistentAngle : 0.001f;
         public readonly int PersistentFramesOr => PersistentFrames > 0 ? PersistentFrames : 32;

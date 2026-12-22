@@ -176,7 +176,9 @@ namespace Py
                 Bodies = Bodies.Ptr,
                 Materials = Materials.Ptr,
                 Warm = WarmContacts.Ptr,
-                WarmCount = WarmContacts.Length
+                WarmCount = WarmContacts.Length,
+                Up = M.LengthSq(Gravity) > 0f ? M.Normalize(-Gravity) : default,
+                StackScale = Solver.StackMassScaleOr
             };
             s->Count = dyn.PairInfos.Length;
             StepTeam.Phase(s, StepPhase.Prepare);

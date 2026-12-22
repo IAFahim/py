@@ -120,6 +120,27 @@ Not done: a 4-lane SIMD block for ball joints. Lanes would have to be four group
 dotnet run -c Release --project benchmarks/Py.Bench -- chains w=1,2,3,4
 ```
 
+### Stack mass scaling (opt-in), 22 December 2026
+
+`Solver.StackMassScale` in (0, 1) scales the inverse mass and inertia of the lower body of a dynamic-dynamic contact whose normal is within 45 degrees of up (against gravity), in that contact only, as PhysX's and Unity Physics' stacking stabilisation do. The upper body then leans on a body that answers as if it were heavier, so the column's tilt mode is stiffer without stiffer springs. 0 or anything outside (0, 1) turns it off, which is the default and gives main's bits (goldens unchanged). The scale is stored per contact lane in prepare and used by the scalar, 4-wide and 8-wide solvers, which give the same bits; 1 and 4 workers give the same bits; snapshots carry the setting in the header's spare word.
+
+600 ticks, 4 iterations, sleeping on unless noted:
+
+| Scene | off (main) | 0.8 |
+| --- | ---: | ---: |
+| Tower of 20, sleeping off, top sideways / lower | 4.51 m / 0.72 m | 0.002 m / 0.038 m |
+| Tower of 30, sleeping off | 7.8 m / 2.2 m | 0.006 m / 0.062 m |
+| Tower of 40, sleeping off | fell | 0.016 m / 0.087 m |
+| Pyramids of 120, 325, 465, 630: top box moved | 0.017, 0.050, 0.075, 0.108 m | 0.009, 0.019, 0.026, 0.030 m |
+| Piles of 1,000 / 4,000 / 8,000: all asleep at tick | 106 / 142 / 176 | 84 / 93 / 110 |
+| Pile of 2,000: all asleep at tick | 113 | 137 |
+
+0.5 and 0.6 also hold the towers but leave the 630 box pyramid jittering; 0.4 and 0.7 leave the 465 box pyramid awake; 0.8 kept every pyramid and pile tried asleep.
+
+Why it is off by default: `SleepTests.FallingBodyWakesASleepingStack` drops a box 0.3 m off centre onto a sleeping stack of two. With 0.8 the impact leaves the dropped box spinning at about 1 rad/s and it rolls off the stack (main: it stays on). The impulses no longer balance (the lower box takes 80 %), so an impact on a resting stack can add energy. Gating the scale on low relative speed at prepare time fixed it with sleeping off but not with sleeping on, because the stack's own resting contacts are still scaled when the impact arrives.
+
+Cost with it off: the solve stage of 10,000 settled boxes on 4 workers (`Py.Bench stages 10000 solve`, three alternating rounds) took 2.40 to 2.59 ms before and 1.90 to 2.55 ms after on this noisy shared VM; `solver 1000 10000` digests are unchanged. The block grows by 64 bytes (two floats per lane), 2,368 to 2,432 bytes.
+
 ## Ray batches, world storage and vehicle prediction, 21 December 2026
 
 The ray batch reuses the transformed convex shape when one static collider passes the common filter and the dynamic tree cannot contribute. A mixed batch still visits dynamic bodies. A lone static item goes through the same bounds, response and shape tests without a tree walk. Shape data, collision transitions, contacts, forces and vehicle columns reserve space as needed. Initial body columns round up to a multiple of 64 and can still grow.

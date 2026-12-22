@@ -36,7 +36,7 @@ namespace Py
             public float SleepVelocity;
             public float SleepTime;
             public int Persistent;
-            public int Reserved;
+            public float StackMassScale;
         }
 
         internal struct PersistentState
@@ -92,6 +92,7 @@ namespace Py
             h.TouchDistance = Solver.TouchDistance;
             h.SleepVelocity = Solver.SleepVelocity;
             h.SleepTime = Solver.SleepTime;
+            h.StackMassScale = Solver.StackMassScale;
             h.Persistent = Persistent ? 1 : 0;
             return h;
         }
@@ -323,6 +324,7 @@ namespace Py
             Solver.TouchDistance = h->TouchDistance;
             Solver.SleepVelocity = h->SleepVelocity;
             Solver.SleepTime = h->SleepTime;
+            Solver.StackMassScale = h->StackMassScale;
             bool persistent = h->Persistent != 0;
             Size(ref Bodies, n);
             Size(ref Motions, n);

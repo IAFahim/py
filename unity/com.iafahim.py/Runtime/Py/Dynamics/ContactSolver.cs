@@ -22,7 +22,7 @@ namespace Py
         public float Pad2;
     }
 
-    [StructLayout(LayoutKind.Sequential, Size = 2368)]
+    [StructLayout(LayoutKind.Sequential, Size = 2432)]
     public unsafe struct ContactBlock
     {
         public const int Lanes = 8;
@@ -57,6 +57,8 @@ namespace Py
         public fixed float IB[48];
         public fixed float Friction[8];
         public fixed int Count[8];
+        public fixed float ScaleA[8];
+        public fixed float ScaleB[8];
         public fixed float P[416];
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -106,6 +108,8 @@ namespace Py
             }
             c->Friction[l] = 0f;
             c->Count[l] = 0;
+            c->ScaleA[l] = 0f;
+            c->ScaleB[l] = 0f;
             for (int q = 0; q < ContactBlock.Points; q++) ZeroPoint(c, q * ContactBlock.Lanes + l);
         }
 
@@ -153,7 +157,7 @@ namespace Py
             var wA = SA.W;
             var vB = SB.V;
             var wB = SB.W;
-            float mA = SA.InvMass, mB = SB.InvMass;
+            float mA = SA.InvMass * c->ScaleA[l], mB = SB.InvMass * c->ScaleB[l];
             var n = new V3(c->Nx[l], c->Ny[l], c->Nz[l]);
             var t1 = new V3(c->T1x[l], c->T1y[l], c->T1z[l]);
             var t2 = M.Cross(n, t1);
@@ -191,7 +195,7 @@ namespace Py
             var wA = SA.W;
             var vB = SB.V;
             var wB = SB.W;
-            float mA = SA.InvMass, mB = SB.InvMass;
+            float mA = SA.InvMass * c->ScaleA[l], mB = SB.InvMass * c->ScaleB[l];
             var n = new V3(c->Nx[l], c->Ny[l], c->Nz[l]);
             var t1 = new V3(c->T1x[l], c->T1y[l], c->T1z[l]);
             var t2 = M.Cross(n, t1);
@@ -278,7 +282,7 @@ namespace Py
             if (e <= 0f) return;
             ref var SA = ref st[c->A[l]];
             ref var SB = ref st[c->B[l]];
-            float mA = SA.InvMass, mB = SB.InvMass;
+            float mA = SA.InvMass * c->ScaleA[l], mB = SB.InvMass * c->ScaleB[l];
             var n = new V3(c->Nx[l], c->Ny[l], c->Nz[l]);
             var vA = SA.V;
             var wA = SA.W;
@@ -459,6 +463,8 @@ namespace Py
             var vA = Gather(st, ia, 0, out var mA);
             var wA = Gather(st, ia, 4);
             var vB = Gather(st, ib, 0, out var mB);
+            var kA = mA * L(c->ScaleA + h);
+            var kB = mB * L(c->ScaleB + h);
             var wB = Gather(st, ib, 4);
             var n = LoadW3(c->Nx + h, c->Ny + h, c->Nz + h);
             var t1 = LoadW3(c->T1x + h, c->T1y + h, c->T1z + h);
@@ -473,9 +479,9 @@ namespace Py
                 var rA = LoadW3(r + ContactBlock.RAx, r + ContactBlock.RAy, r + ContactBlock.RAz);
                 var rB = LoadW3(r + ContactBlock.RBx, r + ContactBlock.RBy, r + ContactBlock.RBz);
                 var P = n * L(r + ContactBlock.Nimp) + t1 * L(r + ContactBlock.T1imp) + t2 * L(r + ContactBlock.T2imp);
-                vA += P * mA;
+                vA += P * kA;
                 wA += Sym(ia6, Cross(rA, P));
-                vB -= P * mB;
+                vB -= P * kB;
                 wB -= Sym(ib6, Cross(rB, P));
             }
             var zero = Vector128<float>.Zero;
@@ -500,6 +506,8 @@ namespace Py
             var vA = Gather(st, ia, 0, out var mA);
             var wA = Gather(st, ia, 4);
             var vB = Gather(st, ib, 0, out var mB);
+            var kA = mA * L(c->ScaleA + h);
+            var kB = mB * L(c->ScaleB + h);
             var wB = Gather(st, ib, 4);
             var dpA = Gather(st, ia, 8);
             var dpB = Gather(st, ib, 8);
@@ -540,9 +548,9 @@ namespace Py
                 n1.Store(r + ContactBlock.T1imp);
                 n2.Store(r + ContactBlock.T2imp);
                 var P = t1 * d1 + t2 * d2;
-                vA += P * mA;
+                vA += P * kA;
                 wA += Sym(ia6, Cross(rA, P));
-                vB -= P * mB;
+                vB -= P * kB;
                 wB -= Sym(ib6, Cross(rB, P));
             }
             for (int q = h; q < qe; q += ContactBlock.Lanes)
@@ -575,9 +583,9 @@ namespace Py
                 next.Store(r + ContactBlock.Nimp);
                 if (max) Max(L(t->MaxN + q), imp).Store(t->MaxN + q);
                 if (total) (L(t->TotalN + q) + next).Store(t->TotalN + q);
-                vA += n * (imp * mA);
+                vA += n * (imp * kA);
                 wA += Sym(ia6, angA) * imp;
-                vB -= n * (imp * mB);
+                vB -= n * (imp * kB);
                 wB -= Sym(ib6, angB) * imp;
             }
             uint wa = Vector128.ExtractMostSignificantBits(Vector128.GreaterThan(mA, zero));
@@ -691,6 +699,8 @@ namespace Py
                 var vA = GatherY(st, ia, 0, out var mA);
                 var wA = GatherY(st, ia, 4);
                 var vB = GatherY(st, ib, 0, out var mB);
+                var kA = mA * Y(c->ScaleA);
+                var kB = mB * Y(c->ScaleB);
                 var wB = GatherY(st, ib, 4);
                 var n = LoadY3(c->Nx, c->Ny, c->Nz);
                 var t1 = LoadY3(c->T1x, c->T1y, c->T1z);
@@ -703,9 +713,9 @@ namespace Py
                     var rA = LoadY3(r + ContactBlock.RAx, r + ContactBlock.RAy, r + ContactBlock.RAz);
                     var rB = LoadY3(r + ContactBlock.RBx, r + ContactBlock.RBy, r + ContactBlock.RBz);
                     var P = n * Y(r + ContactBlock.Nimp) + t1 * Y(r + ContactBlock.T1imp) + t2 * Y(r + ContactBlock.T2imp);
-                    vA += P * mA;
+                    vA += P * kA;
                     wA += SymY(c->IA, Cross(rA, P));
-                    vB -= P * mB;
+                    vB -= P * kB;
                     wB -= SymY(c->IB, Cross(rB, P));
                 }
                 uint wa = Vector256.ExtractMostSignificantBits(Vector256.GreaterThan(mA, zero));
@@ -740,6 +750,8 @@ namespace Py
                 var vA = GatherY(st, ia, 0, out var mA);
                 var wA = GatherY(st, ia, 4);
                 var vB = GatherY(st, ib, 0, out var mB);
+                var kA = mA * Y(c->ScaleA);
+                var kB = mB * Y(c->ScaleB);
                 var wB = GatherY(st, ib, 4);
                 var dpA = GatherY(st, ia, 8);
                 var dpB = GatherY(st, ib, 8);
@@ -778,9 +790,9 @@ namespace Py
                     n1.Store(r + ContactBlock.T1imp);
                     n2.Store(r + ContactBlock.T2imp);
                     var P = t1 * d1 + t2 * d2;
-                    vA += P * mA;
+                    vA += P * kA;
                     wA += SymY(c->IA, Cross(rA, P));
-                    vB -= P * mB;
+                    vB -= P * kB;
                     wB -= SymY(c->IB, Cross(rB, P));
                 }
                 for (int q = 0; q < qe; q += ContactBlock.Lanes)
@@ -813,9 +825,9 @@ namespace Py
                     next.Store(r + ContactBlock.Nimp);
                     if (max) Max(Y(t->MaxN + q), imp).Store(t->MaxN + q);
                     if (total) (Y(t->TotalN + q) + next).Store(t->TotalN + q);
-                    vA += n * (imp * mA);
+                    vA += n * (imp * kA);
                     wA += SymY(c->IA, angA) * imp;
-                    vB -= n * (imp * mB);
+                    vB -= n * (imp * kB);
                     wB -= SymY(c->IB, angB) * imp;
                 }
                 uint wa = Vector256.ExtractMostSignificantBits(Vector256.GreaterThan(mA, zero));
