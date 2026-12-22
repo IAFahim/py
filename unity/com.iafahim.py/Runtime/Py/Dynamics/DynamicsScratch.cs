@@ -58,6 +58,8 @@ namespace Py
         public Buf<int> JointOrder;
         public Buf<int> JointCount;
         public Buf<int> JointSplit;
+        public Buf<int> JointGroups;
+        public bool ScalarJoints;
         public Buf<int> JointSlotStamp;
         public Buf<int> JointSlotFirst;
         public int JointStamp;
@@ -107,6 +109,7 @@ namespace Py
             JointOrder.Dispose();
             JointCount.Dispose();
             JointSplit.Dispose();
+            JointGroups.Dispose();
             JointSlotStamp.Dispose();
             JointSlotFirst.Dispose();
             for (int i = 0; i < Workers.Length; i++) Workers.Ptr[i].Dispose();

@@ -36,6 +36,86 @@ The longest gap is the serial work before `Prepare`, and it grows with the body 
 
 Four pieces were faster in all 12 pairs: 4–27% with a busy core, 9–27% without (the VM's other jobs make every core a little busy). Eight pieces per worker were about the same as four (4.00 and 3.87 ms idle, 6.90 and 4.56 ms busy). The digest is the same for 1 worker, 4 workers with 1 piece and 4 workers with 4 pieces (`a2273ac260f6876a` at 3,000 characters).
 
+## Contact solve against a C baseline, 22 December 2026
+
+`benchmarks/c-baseline/solve.c` is the 8-wide contact solve (`ContactSolver.WarmStartWide` and `SolveWide`: gathers, 4x4 transposes, friction, normal, masked scatters) written in C with AVX intrinsics, operation for operation in the C# order, no FMA (`-ffp-contract=off`). `dotnet run -c Release --project benchmarks/Py.Bench -- solve-corpus N file` drops N boxes (sleeping off, library defaults otherwise), steps 240 ticks, writes the colour table, the soft parameters, the 64-byte body states and the contact blocks, runs one warm start, solve and relax over the regular colours in C#, writes the result, then times that trio (median of 21 after 250 warm-up runs). `benchmarks/c-baseline/solve.sh file` builds the C file with gcc and clang (`-O3 -march=native -ffp-contract=off -fno-math-errno`), runs the same trio from the same input, checks that every state and block byte equals the C# output, and times it the same way.
+
+Every run printed `bits equal to C#` for gcc 13 and clang 18 at 1,000 and 10,000 boxes. Times, one core (`taskset -c 2`) of the shared 4-core Xeon VM with a load of 4 to 5 from other agents, processes alternated C#, C# with the `perf/solve-registers` kernel, gcc, clang; ms for one warm start plus solve plus relax:
+
+| boxes (manifolds) | C# main | C# `perf/solve-registers` | gcc | clang |
+|---|---|---|---|---|
+| 1,000 (2,626), 8 rounds | 0.151 to 0.235 (four near 0.16, four near 0.22) | 0.145 to 0.222 (five near 0.15) | 0.134 to 0.191 (six at 0.134 to 0.138) | 0.129 to 0.217 (five at 0.129 to 0.134) |
+| 10,000 (27,275), 4 rounds | 2.265 to 2.491 | 2.263 to 2.787 | 2.169 to 2.381 | 2.107 to 2.287 |
+
+- Best against best, C# is 13 % behind clang at 1,000 boxes (57 against 50 ns per manifold for the three passes) and 7 % behind at 10,000 (83 against 77 ns), where the 8 MB of blocks stream from L3 and both are memory-bound. The JIT is not the 5x gap; it is a 7 to 15 % gap on this kernel, like the cast kernels (5 to 19 %).
+- The C# process lands in one of two modes, about 0.15 or about 0.22 ms at 1,000 boxes, and stays there; gcc and clang do not. What makes the bad mode is not pinned down (stack padding of 0 to 48 bytes in front of the call did not decide it); it costs C# more than the JIT's code quality does. Compare C# runs over several processes.
+- At 1,000 boxes everything is in L2 and the C build is the floor for this code, about 50 ns per manifold for the three passes; a bigger speedup needs less work per point (or fewer passes), not better code generation.
+
+## Contact solve without spilled velocities, 22 December 2026
+
+`SolveWide` (the 8-wide AVX contact solve, the hottest kernel of a rigid step) ran out of the JIT's inlining budget: its Tier1 code called `ScatterY` and `Vector128.Store` as functions, and because `ScatterY` takes the velocities by reference, `wA`, `vB` and `wB` lived on the stack for the whole block, so every point loaded and stored nine vectors (`DOTNET_JitDisasm`: a 1,352-byte frame, three `ScatterY` calls and two `Vector128.Store` calls per block). It is now one method per block, `SolveBlockWide`, written with plain vector locals and no small helpers, so everything inlines. Three more things keep the friction loop free of stack traffic: the inverse inertia and the first tangent are read from the block at each use (memory operands), the second tangent, the angular positions and the soft rates sit in a 32-byte aligned scratch, and the anchors are loaded again after the impulse stores. The friction clamp tests `l2 > mf` once as `GreaterThan` and once as `LessThan`, because with one shared mask the JIT spilled `mf` to the stack to feed a VEX compare from a register above 15. Every lane does the scalar code's operations in the same order, no FMA.
+
+Bits: all seven goldens are byte-identical to main at `-w 1`, `-w 4` and with `DOTNET_EnableHWIntrinsic=0`; `EightWideFourWideAndScalarContactSolversGiveTheSameBits` passes; two worlds stepped side by side with the old and the new kernel print the same digests (`65CA2907805109A8` for 10,000 boxes without sleeping, `9E5B3C9D419AFCC3` with persistent contacts).
+
+Speed, one worker pinned to one core on the shared 4-core VM (load 4 to 11 from other agents), the old and the new kernel alternated inside one process on the same world (`stages N nosleep`, warm start plus solve plus relax, median of 21, new/old):
+
+| boxes | new / old, rounds |
+|---|---|
+| 1,000 | 0.877, 0.892, 0.935, 0.937 |
+| 10,000 | 0.934, 0.943, 0.965, 0.947 |
+| 50,000 | 0.969, 0.938 |
+
+Whole steps, two worlds stepped alternately in one process, settled (last 60 of 300 ticks), 10,000 boxes: 0.977 and 0.986 with persistent contacts and sleeping off (solve is 38 % of that step), 1.000 and 1.020 with persistent contacts off. So about 5 % off the solve phase and 1 to 2 % off a step.
+
+Found on the way: the same binary lands at about 0.15 or about 0.23 ms for the 1,000-box solve from one process to the next (main and this branch alike; a gcc build of the same kernel stays near 0.13 ms), and it moved when unrelated code changed its stack frame. Stack padding of 0 to 48 bytes in front of the solver did not decide it, so it is not just the frame's alignment; layout effects (4K aliasing between stack slots and block stores, code placement) are the suspects. Bench numbers for this kernel need several processes.
+
+Tried and dropped (bit-identical, slower):
+
+- Two blocks at once as `Vector512` (16 lanes, pairs of blocks with the same point count): 5 to 40 % slower. The solve is not latency-bound on one block's chain as expected; every field needs a 256-to-512 insert, and 512-bit math has two ports against three for 256-bit.
+- Skipping the friction square root and divide when no lane clamps: 80 % of friction points in the sliding pile have a clamped lane, and the branch made the loop slower.
+- Splitting the block into separate friction and normal methods that hand the velocities over by reference: everything inlined, but the hand-over cost more than it saved.
+
+## Ball joints four at a time, 22 December 2026
+
+Plain ball joints (no cone-twist limit, no drive) are now solved four at a time with `Vector128`, one joint from each of four joint groups per lane, in `JointLanes`. A lane that finishes its group takes the next group of the worker's range, and any step where one of the four joints is of another type runs those four on the scalar path. Each group still meets its joints in index order, every lane does the scalar code's operations in the same order with no FMA (negation flips the sign bit, the inverse keeps the `|det| < 1e-30` cut), and static, sleeping and kinematic sides are never written, so the bits are those of the scalar path and of main. With lanes on (`net10.0` with SSE or AdvSimd) the groups are planned on one worker too, once there are 64 active joints in at least four groups; the netstandard2.1 build keeps the scalar loop.
+
+`ParallelJointTests.BallLanesGiveTheScalarBits` compares lanes against the scalar path (`World.ScalarJoints`) every tick on 1 and 4 workers, on 23 three-dimensional chains of 3 to 21 links (one hung from a moving kinematic body) and on the mixed rigs; reversing the sum order inside the lanes' matrix product makes it fail. The rigs still end on main's digest on 1 and 4 workers, the goldens are byte-identical on 1 and 4 workers, and the chain bench prints main's digest on every worker count.
+
+Chain bench, same VM and method as in "Joints on the workers" below, `98b1ab3` (main with the groups) against this branch, three alternating rounds, median ms:
+
+| Workers | before (3 rounds) | after (3 rounds) | median |
+|---|---|---|---|
+| 1 | 2.329, 2.337, 2.456 | 1.111, 1.051, 1.157 | 2.34 to 1.11 (−53 %) |
+| 2 | 1.403, 1.382, 1.397 | 0.749, 0.775, 0.803 | 1.40 to 0.78 (−45 %) |
+| 3 | 1.049, 1.018, 1.058 | 0.611, 0.616, 0.624 | 1.05 to 0.62 (−41 %) |
+| 4 | 0.887, 0.864, 0.878 | 0.570, 0.543, 0.561 | 0.88 to 0.56 (−36 %) |
+
+From the first measurement in this file (`e6faa30`, 3.13 ms on 1 worker and 3.47 ms on 4) that is about 2.8x on one worker and 6.2x on four, measured in different windows. Before the lanes, stopwatches around the joint passes put them at 69 % of a one-worker chain step (warm start 0.14 ms, solve 0.74, relax 0.75 of 2.35). 0 B warm.
+## Tall stacks, 22 December 2026
+
+Without sleeping, a tower of 20 unit boxes (1 kg) on a static ground ended with its top box 4.5 m to the side and 0.72 m lower after 600 ticks; with sleeping on it stood (13 mm). Friction and persistent contacts are not the cause (persistent contacts off is worse, 6.9 m).
+
+Cause: a soft contact point is a spring of stiffness `m_n * omega^2`, where `m_n` is the point's effective mass (0.125 kg for a corner of two unit boxes) and omega comes from `ContactHertz` (30 Hz). Its steady sag is load over that stiffness, about 10 mm per interface at the bottom of the tower, and its tilt stiffness does not grow with the load. A column of such springs is an Euler buckling problem: a 20 box column is unstable at 30 Hz, marginal at 45 Hz and stable at 60 Hz; 30 boxes are unstable even at 60 Hz. The measured runs match this model at every point tried.
+
+Contacts cannot simply be stiffer at 4 substeps: at 60 Hz (the quarter-rate cap) the 20 box tower stands but the 465 box pyramid and the 1,000 box pile keep jittering at 0.1 to 0.4 m/s and never sleep. Scaling each contact's stiffness by its warm-started load, capped at the same rate, has the same result. Stiffness works only when the substep rate rises with it, so `ContactHertz` at 0 now means 30 Hz or an eighth of the substep rate, whichever is higher (60 Hz at 8 substeps), still capped at a quarter of it. Every substep count up to 4 gives the same bits as before. An explicit `ContactHertz` is kept as set.
+
+600 ticks at 60 Hz, sleeping off unless noted, 1 worker (1 and 4 workers give the same bits):
+
+| Scene | 4 iterations (default, unchanged) | 8 iterations |
+| --- | ---: | ---: |
+| Tower of 20, top box sideways / lower | 4.51 m / 0.72 m | 0.004 m / 0.027 m |
+| Tower of 25 | 0.31 m / 0.17 m | 0.015 m / 0.042 m |
+| Tower of 20, sleeping on | 0.013 m / 0.106 m | 0.003 m / 0.028 m |
+| Pyramid of 465, sleeping on, top box moved | 0.075 m, asleep | 0.016 m, asleep |
+| Pile of 1,000 boxes, sleeping on, all asleep at tick | 106 | 119 |
+| 10 kg box on two 1 kg boxes, lower interface sag | 56 mm | 14 mm |
+
+Before this change 8 iterations alone left the 20 box tower 1.6 m to the side, because contacts stayed at 30 Hz.
+
+Cost of 8 iterations on a shared 4-core Linux box (.NET 10), 300 ticks of the falling pile, sleeping off, settled step: 10,000 boxes 30.4 against 39.6 ms on 1 worker and 12.6 against 17.1 ms on 4. Sleeping scenes cost the same once asleep. The default stays at 4 iterations; set `SolverIterations = 8` for tall stacks.
+
+The change itself adds one `M.Max` per step. `solver 1000 10000` (default settings) gave the same digests on main and this branch, and settled medians within run-to-run noise (1,000 boxes 2.87 to 3.36 ms main against 2.91 to 2.92 ms branch on 1 worker; 10,000 boxes 34.5 to 39.6 against 35.9 to 36.7 ms).
+
 ## Character casts against a C baseline, 22 December 2026
 
 The question was whether py runs several times slower than the same code written in C. For the hottest kernel, the capsule sweep against boxes and against other capsules, it does not. The C# code and a C port of the same math take about the same time and return the same bits.
@@ -112,7 +192,7 @@ Joints used to be solved on the calling thread in index order, three passes per 
 
 The results are main's bits on any worker count. Every moving body meets its joints in the same order as before, and no two workers touch the same moving body. Static, sleeping and kinematic sides are read from a private copy and never written: main wrote `V - p * 0` back to them, which changes at most the sign of a zero. The goldens (`pile`, `pile-persist`, `crowd`, `town`, `town-rest`, `cars`, `soak`) are byte-identical on 1 and 4 workers, the chain bench prints main's digest on 1 to 4 workers, and `ParallelJointTests` checks 240 ticks of every joint type (ball, ball drive, cone-twist, hinge with limits, motor and servo, fixed, prismatic with limits, motor and drive, distance, rope, DOF), anchored to the world, a static body and a moving kinematic body, with contacts, breaking joints, a removed body, a joint added between two chains and a disabled joint. Those runs give the same digest every tick on 1, 2, 3, 4 and a changing worker count, with and without sleeping, and end on the digest main gives.
 
-Fewer than 64 active joints, one group only, or one worker keep the old single-thread loop. One long rope is one group, so it stays on one worker.
+Fewer than 64 active joints or one group keep the old single-thread loop, and so does one worker unless the ball-joint lanes apply (see the section above). One long rope is one group, so it stays on one worker.
 
 Same shared 4-core Xeon VM (2.10 GHz, AVX-512, .NET 10, load 2 to 4). Main is `e6faa30` built in a separate worktree with the same bench source; main and the branch ran alternately, three rounds each of three 600-tick runs. Median step, ms:
 
@@ -124,8 +204,6 @@ Same shared 4-core Xeon VM (2.10 GHz, AVX-512, .NET 10, load 2 to 4). Main is `e
 | 4 | 3.344, 3.647, 3.469 | 0.928, 1.045, 0.909 | 3.47 to 0.93 (−73 %) |
 
 Worst joint gap 4.12 cm and mean gap at the end 3.2 mm in every run, as on main (the Unity bench measured the same 4.1 cm and 3 mm). 0 B allocated in warm steps. The one-worker gain comes from the joint passes becoming static kernels over raw pointers (`World.WarmStartJointRange`, `World.SolveJointRange`) instead of instance loops that reload the world's buffers, and from folding the per-substep joint impulse totals into the relax pass. `perf` is not available on this VM (kernel 6.18 without matching tools), so there is no profile here.
-
-Not done: a 4-lane SIMD block for ball joints. Lanes would have to be four groups solved in lockstep to keep each body's order; it is the next step if chains on one worker matter.
 
 ```sh
 dotnet run -c Release --project benchmarks/Py.Bench -- chains w=1,2,3,4
