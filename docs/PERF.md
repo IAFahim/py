@@ -1,5 +1,75 @@
 # Py performance
 
+## Character casts against a C baseline, 22 December 2026
+
+The question was whether py runs several times slower than the same code written in C. For the hottest kernel, the capsule sweep against boxes and against other capsules, it does not. The C# code and a C port of the same math take about the same time and return the same bits.
+
+### What was built
+
+- `Py.Character.Bench cast-corpus [characters] [frames] [file]` runs the character scene, then for each character casts its capsule down by its snap distance and along its velocity against every sphere, capsule and box within reach. It times `Narrow.CastConvex` on those casts and writes inputs and outputs to a file.
+- `benchmarks/c-baseline` holds a C port of `CastRoundBox`, `CastRoundRound` and every helper they call (`SweptMissesBox`, `CapsuleBoxLocal`, `SphereBoxLocal`, `ClipSegmentBox`, `SegmentBoxClosest`, `BoxEdges`, `SegmentSegment`, `CapsuleBoxDeep` and the closed forms). It keeps the operation order and uses `-ffp-contract=off`, so it has no FMA. `run.sh file` builds it with gcc and clang at `-O3 -march=native`, checks every output bit against the C# result and times the same loop.
+
+Both programs replay the casts five times per round and keep the best of 15 rounds. Rounds alternated C#, gcc and clang on one pinned core (`taskset -c 2`) of the shared 4-core Xeon VM at 2.3 GHz, .NET 10.0.16, gcc 13.3 and clang 18.1.
+
+### Results
+
+56,205 scene casts from 10,000 characters after 60 frames: 24,999 against boxes, 31,206 round against round and 12,438 hits. No output bit differed between C# and either C build.
+
+| Round | C#, all | gcc, all | clang, all | C#, capsule–box | gcc, capsule–box | clang, capsule–box | C#, round–round | gcc, round–round | clang, round–round |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 47.3 | 45.4 | 47.8 | 87.2 | 80.6 | 78.0 | 37.6 | 36.9 | 47.6 |
+| 2 | 54.1 | 47.8 | 47.2 | 93.9 | 84.6 | 79.9 | 42.5 | 43.0 | 41.1 |
+| 3 | 46.8 | 44.7 | 43.7 | 81.9 | 76.5 | 68.8 | 31.7 | 32.5 | 37.7 |
+
+Times are ns per cast. The capsule–box sweep in C# takes 5 to 19% longer than in C. The round–round sweep takes the same time. A second corpus of 400,000 casts was recorded from inside the update with a temporary hook. That hook is not in this change. On it, all three builds agreed bit for bit. They took 89 to 130 ns per cast, depending on the round, with no consistent leader.
+
+The JIT emits similar amounts of code. Tier-1 `CastRoundBox` is 4,321 bytes and `CapsuleBoxLocal` is 772 bytes. gcc emits 6,368 bytes for `cast_round_box` with those helpers inlined. `SegmentBoxClosest` is 3,725 bytes in C# and 3,008 bytes in C.
+
+The casts also do little redundant work. On the recorded corpus, a capsule–box hit makes 2.04 distance calls on average, and a round–round hit makes 2.22. Of the 73,005 capsule–box misses, 56,964 are rejected before any distance call. Exact time of impact would save at most about one distance call per hit, and it would change the output bits.
+
+### Where a character update goes
+
+`phases 10000 120` on one core, uninstrumented `UpdateCharacter` 990 ns:
+
+| Stage | ns per character | Share |
+|---|---:|---:|
+| Grounding: region gather, down cast, ground test | 444 | 40% |
+| Movement and decollision: collide-and-slide casts, overlap fix, hit dynamics | 414 | 37% |
+| Future slope rays | 85 | 8% |
+| Stateful hits | 77 | 7% |
+| Control velocity | 51 | 5% |
+| Everything else | 46 | 4% |
+
+A temporary counter build of the same scene gave the work inside the queries. Its numbers carry timer error of a few ns each:
+
+| Work per update | Calls | ns per call | ns per update | C floor |
+|---|---:|---:|---:|---|
+| Region gather: cached static region | 1.19 | 43 | 51 | not ported |
+| Region gather: dynamic grid, 2.4 candidates | 1.19 | 108 | 129 | not ported |
+| Candidate sort and SoA pack | 1.19 | 28 | 33 | not ported |
+| Capsule–box sweep kernel | 1.44 | 70 to 120 | 100 to 170 | 69 to 85 ns per call |
+| Round–round sweep kernel | 0.64 | 32 to 70 | 20 to 45 | 33 to 48 ns per call |
+| Ray kernel | 1.06 | 37 | 39 | not ported |
+
+The kernels and gathers account for about half of the update. The remaining half is character logic spread over many small functions, and no single function exceeds 8% of the update. The JIT code is close to C where C could be measured, so a whole C rewrite should not make the update five times faster. That conclusion extends the kernel measurements to code that was not ported.
+
+### Memory per character
+
+Columns in `CharacterSystem` hold 920 bytes per character with the default 8 stateful hits: `CharacterState` 156, `CharacterProperties` 32, `CharacterCollider` 16, `StoredCharacterData` 32, `CharacterRestState` 48, 8 × `StatefulHit` 68 = 544, `StaticRegion` 32 plus 32 bytes of ids, `DeferredRange` 12, and 16 bytes of body indexes and hit counts. Its world body adds `Body` 80, `Aabb` 24 and `Motion` 96 plus force and grid columns. That puts a character at about 1.2 KB, or about 120 MB for 100,000 characters. Stateful hits are the largest part. `CharacterSystem.Create(capacity, statefulCapacity)` already takes a smaller capacity. A character that touches more bodies than the capacity reports only the first ones, so changing it can change hit events.
+
+### Rigid bodies
+
+On the same VM, `Py.Bench solver 10000` settled at 29.9 ms per step on one worker (digest `74228CCD738E91B2`, 0 B allocated). The per-phase split and the limits are in the solver passes below. This pass made no rigid-body change.
+
+### Reproduce
+
+```sh
+dotnet build py.slnx -c Release
+taskset -c 2 dotnet benchmarks/Py.Character.Bench/bin/Release/net10.0/Py.Character.Bench.dll cast-corpus 10000 60 /tmp/cast-corpus.bin
+taskset -c 2 benchmarks/c-baseline/run.sh /tmp/cast-corpus.bin
+taskset -c 2 dotnet benchmarks/Py.Character.Bench/bin/Release/net10.0/Py.Character.Bench.dll phases 10000 120
+```
+
 ## Ray batches, world storage and vehicle prediction, 21 December 2026
 
 The ray batch reuses the transformed convex shape when one static collider passes the common filter and the dynamic tree cannot contribute. A mixed batch still visits dynamic bodies. A lone static item goes through the same bounds, response and shape tests without a tree walk. Shape data, collision transitions, contacts, forces and vehicle columns reserve space as needed. Initial body columns round up to a multiple of 64 and can still grow.
