@@ -102,6 +102,8 @@ Four ideas cover most of the API:
 - `world.Step()` advances one fixed tick of `world.FixedDelta` seconds (1/60 by default).
 - You read results straight from the world, for example `world.Bodies[id].Pose`.
 
+The defaults (4 solver iterations per tick, sleeping on) hold piles, pyramids and short stacks. A tall stack that must stay awake, such as a 20 box tower, wants `world.SolverIterations = 8`: contacts then get stiffer with the substep rate and the tower stands within a few millimetres, at about a third more step time while bodies are awake ([docs/PERF.md](docs/PERF.md), "Tall stacks").
+
 ### Drop a ball on a floor
 
 ```csharp
