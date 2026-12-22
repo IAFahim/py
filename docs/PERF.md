@@ -1,5 +1,20 @@
 # Py performance
 
+## Contact solve against a C baseline, 22 December 2026
+
+`benchmarks/c-baseline/solve.c` is the 8-wide contact solve (`ContactSolver.WarmStartWide` and `SolveWide`: gathers, 4x4 transposes, friction, normal, masked scatters) written in C with AVX intrinsics, operation for operation in the C# order, no FMA (`-ffp-contract=off`). `dotnet run -c Release --project benchmarks/Py.Bench -- solve-corpus N file` drops N boxes (sleeping off, library defaults otherwise), steps 240 ticks, writes the colour table, the soft parameters, the 64-byte body states and the contact blocks, runs one warm start, solve and relax over the regular colours in C#, writes the result, then times that trio (median of 21 after 250 warm-up runs). `benchmarks/c-baseline/solve.sh file` builds the C file with gcc and clang (`-O3 -march=native -ffp-contract=off -fno-math-errno`), runs the same trio from the same input, checks that every state and block byte equals the C# output, and times it the same way.
+
+Every run printed `bits equal to C#` for gcc 13 and clang 18 at 1,000 and 10,000 boxes. Times, one core (`taskset -c 2`) of the shared 4-core Xeon VM with a load of 4 to 5 from other agents, processes alternated C#, C# with the `perf/solve-registers` kernel, gcc, clang; ms for one warm start plus solve plus relax:
+
+| boxes (manifolds) | C# main | C# `perf/solve-registers` | gcc | clang |
+|---|---|---|---|---|
+| 1,000 (2,626), 8 rounds | 0.151 to 0.235 (four near 0.16, four near 0.22) | 0.145 to 0.222 (five near 0.15) | 0.134 to 0.191 (six at 0.134 to 0.138) | 0.129 to 0.217 (five at 0.129 to 0.134) |
+| 10,000 (27,275), 4 rounds | 2.265 to 2.491 | 2.263 to 2.787 | 2.169 to 2.381 | 2.107 to 2.287 |
+
+- Best against best, C# is 13 % behind clang at 1,000 boxes (57 against 50 ns per manifold for the three passes) and 7 % behind at 10,000 (83 against 77 ns), where the 8 MB of blocks stream from L3 and both are memory-bound. The JIT is not the 5x gap; it is a 7 to 15 % gap on this kernel, like the cast kernels (5 to 19 %).
+- The C# process lands in one of two modes, about 0.15 or about 0.22 ms at 1,000 boxes, and stays there; gcc and clang do not. What makes the bad mode is not pinned down (stack padding of 0 to 48 bytes in front of the call did not decide it); it costs C# more than the JIT's code quality does. Compare C# runs over several processes.
+- At 1,000 boxes everything is in L2 and the C build is the floor for this code, about 50 ns per manifold for the three passes; a bigger speedup needs less work per point (or fewer passes), not better code generation.
+
 ## Ball joints four at a time, 22 December 2026
 
 Plain ball joints (no cone-twist limit, no drive) are now solved four at a time with `Vector128`, one joint from each of four joint groups per lane, in `JointLanes`. A lane that finishes its group takes the next group of the worker's range, and any step where one of the four joints is of another type runs those four on the scalar path. Each group still meets its joints in index order, every lane does the scalar code's operations in the same order with no FMA (negation flips the sign bit, the inverse keeps the `|det| < 1e-30` cut), and static, sleeping and kinematic sides are never written, so the bits are those of the scalar path and of main. With lanes on (`net10.0` with SSE or AdvSimd) the groups are planned on one worker too, once there are 64 active joints in at least four groups; the netstandard2.1 build keeps the scalar loop.

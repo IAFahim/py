@@ -195,6 +195,8 @@ Also: determinism across .NET JIT, NativeAOT and the netstandard2.1 build (same 
 - [x] Query fuzzer (`tests/Py.Tests/QueryFuzzTests.cs`, own xorshift): world rays against brute force over every body (closest, any, all collectors), closed forms against GJK and EPA (70,000 pairs, penetrations checked by moving along the reported normal), shape casts against a stepped and bisected brute force (4,000 casts over spheres, capsules, boxes, cylinders, hulls, meshes, heightfields) and world casts against per-body casts. Runs in about 2 s.
 - [x] `benchmarks/Py.Bench`: verifies every output, then times ray, capsule distance and capsule cast against a 1M-triangle terrain, capsule-triangle closed form against GJK, sphere-sphere, and a long heightfield ray; all report 0 B allocated.
 
+- [x] Contact solve against C (`perf/c-solve`): `benchmarks/c-baseline/solve.c` is bit-identical to the 8-wide C# solve; C# is 7 to 15 % behind gcc and clang on it ([PERF.md](docs/PERF.md#contact-solve-against-a-c-baseline-22-december-2026)).
+
 ## 8. Unity adapter (later)
 
 A thin package that maps py's types to Unity.Mathematics by layout, reads and writes ECS components, can run py's world on Burst, and can swap py's query backend for Unity Physics' `CollisionWorld` behind the same collector interfaces. No logic lives there.
