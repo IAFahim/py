@@ -183,7 +183,7 @@ namespace Py
             GatherBodies();
             Lap(5);
             BuildManifolds(dt);
-            float hz = M.Min(Solver.ContactHertzOr, 0.25f / h);
+            float hz = M.Min(Solver.ContactHertz > 0f ? Solver.ContactHertz : M.Max(Solver.ContactHertzOr, 0.125f / h), 0.25f / h);
             var contactSoft = Soft.Make(hz, Solver.ContactDampingOr, h);
             var staticSoft = Soft.Make(2f * hz, Solver.ContactDampingOr, h);
             var jointSoft = Soft.Make(M.Min(Solver.JointHertzOr, 0.25f / h), Solver.JointDampingOr, h);
@@ -194,7 +194,7 @@ namespace Py
             for (int s = 0; s < subs; s++)
             {
                 IntegrateGravity(h);
-                WarmStartJoints();
+                WarmStartJoints(h, jointSoft);
                 WarmStartContacts();
                 SolveJoints(h, jointSoft, true);
                 SolveContacts(sp, true);
@@ -203,7 +203,6 @@ namespace Py
                 Lap(11);
                 SolveJoints(h, jointSoft, false);
                 SolveContacts(sp, false);
-                AccumulateJointTotals();
                 Lap(10);
             }
             ApplyRestitution(Solver.RestitutionThresholdOr);

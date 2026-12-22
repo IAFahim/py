@@ -224,14 +224,15 @@ Two ways to make state small, depending on what the client needs.
 **Whole-world deltas** (`SnapshotDelta`, `World.CaptureDelta`/`RestoreDelta`) encode a snapshot against one the client already acknowledged and decode it back bit for bit. Use them when the client must hold the exact world (rollback, joining, spectating a replay). The vehicle loop's default mode sends these.
 
 ```csharp
-for (int t = 0; t < 120; t++) server.Step();
 int baselineLength = server.SnapshotSize;
 server.Capture(baseline);
 client.Restore(baseline);
 for (int t = 0; t < 10; t++) server.Step();
-int n = server.CaptureDelta(baseline, baselineLength, scratch, delta);
-bool ok = client.RestoreDelta(baseline, baselineLength, delta, n, scratch, room) > 0;
+int n = server.CaptureDelta(baseline, baselineLength, scratch, room, delta, deltaRoom);
+bool ok = n > 0 && client.RestoreDelta(baseline, baselineLength, delta, n, scratch, room) > 0;
 ```
+
+Snapshots grow as bodies come into contact, so size `scratch` from `SnapshotSize` when you capture, with headroom, and `delta` from `SnapshotDelta.MaxEncodedSize` of that. Pass both lengths, as above: `CaptureDelta` then returns -1 instead of writing past a buffer that has become too small. The overload without lengths trusts the caller and writes `SnapshotSize` bytes to `scratch`.
 
 **Quantised body state with relevancy** (`BodyStates`, `StatePacket`, `StateSender`/`StateReceiver`) sends only poses and velocities, rounded to a grid (positions to 2^-10 m, rotations as 15-bit smallest-three, velocities to 2^-8), only for bodies that changed, and only those the `StateView` picks: near the player, within a byte budget, most important first with starvation-free priorities. The trick that keeps prediction exact: the server quantises its own bodies every send tick (`QuantiseWorldBodies`), so what it simulates is exactly what clients receive, and the client quantises its prediction the same way.
 
@@ -686,7 +687,7 @@ Netcode:
 Physics:
 
 - Joint chains (ball, hinge, prismatic, fixed) that hang still or carry a bending moment are stable at 1 x 4 substeps since PLAN item 15 was fixed; long hinge or slider cantilevers sag a few centimetres.
-- Ragdoll limits can be exceeded by about 0.17 rad for a tick or two on hard impacts at the default 4 iterations (0.05 at 8). Joints are solved on one thread. There is no ball-joint motor (use the ball drive).
+- Ragdoll limits can be exceeded by about 0.17 rad for a tick or two on hard impacts at the default 4 iterations (0.05 at 8). Joints are spread over the workers by group (a chain, a ragdoll); one long rope is one group and stays on one worker. There is no ball-joint motor (use the ball drive).
 - Bullets: mesh and heightfield bullets and non-convex compound children are not swept; a slow round that spins very fast can clip a target; a moving target is tested at its end pose only. Setting the flag through `BodyRef(..).Flags` needs `RecountBullets()`; use `SetBullet`.
 - Projectiles: at most 4 hits per projectile per tick; a projectile that starts inside a shape gets whatever the cast reports for that case.
 - Meshes: heightfield against heightfield does not collide; no edge-edge axes; a body pair stops after 4,096 touching triangle pairs; mesh contacts are one-sided; `AddMesh` gives no mass, so dynamic meshes need `AddClosedMesh`.

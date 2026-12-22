@@ -54,6 +54,15 @@ namespace Py
         public Buf<WarmContact> WarmKept;
         public Buf<TouchPair> TouchingNext;
         public Buf<JointPrep> JointPreps;
+        public Buf<int> JointRoot;
+        public Buf<int> JointOrder;
+        public Buf<int> JointCount;
+        public Buf<int> JointSplit;
+        public Buf<int> JointGroups;
+        public bool ScalarJoints;
+        public Buf<int> JointSlotStamp;
+        public Buf<int> JointSlotFirst;
+        public int JointStamp;
         public long LapStart;
         public fixed long LapTicks[18];
 
@@ -96,6 +105,13 @@ namespace Py
             WarmKept.Dispose();
             TouchingNext.Dispose();
             JointPreps.Dispose();
+            JointRoot.Dispose();
+            JointOrder.Dispose();
+            JointCount.Dispose();
+            JointSplit.Dispose();
+            JointGroups.Dispose();
+            JointSlotStamp.Dispose();
+            JointSlotFirst.Dispose();
             for (int i = 0; i < Workers.Length; i++) Workers.Ptr[i].Dispose();
             Workers.Dispose();
             if (Shared != null) StepPool.Forget(Shared);

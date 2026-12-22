@@ -101,14 +101,20 @@ namespace Py.Bench
 
         static World Build(int count)
         {
-            int layers = 4;
-            int side = (int)MathF.Ceiling(MathF.Sqrt(count / (float)layers));
             var w = World.Create(count + 16);
             if (!sleep) w.Solver.SleepVelocity = -1f;
             w.Solver.PersistentContacts = persist;
             w.Solver.PersistentDistance = persistDistance;
             w.Solver.PersistentAngle = persistAngle;
             w.Solver.PersistentFrames = persistFrames;
+            Fill(ref w, count);
+            return w;
+        }
+
+        internal static void Fill(ref World w, int count)
+        {
+            int layers = 4;
+            int side = (int)MathF.Ceiling(MathF.Sqrt(count / (float)layers));
             float extent = side * 0.6f + 10f;
             int g = w.Shapes.AddBox(new V3(0f, -0.5f, 0f), new V3(extent, 0.5f, extent), Q.Identity);
             w.AddStatic(g, Pose.Identity, Filter.Default);
@@ -128,7 +134,6 @@ namespace Py.Bench
                 var rot = M.Normalize(M.EulerXyz(new V3(j0 * 0.5f, j1 * 3f, j1 * 0.5f)));
                 w.AddDynamic(box, new Pose(rot, pos), 1f, Filter.Default);
             }
-            return w;
         }
 
         static int Scene(ref World w, int count, int ticks)
