@@ -687,7 +687,7 @@ Netcode:
 Physics:
 
 - Joint chains (ball, hinge, prismatic, fixed) that hang still or carry a bending moment are stable at 1 x 4 substeps since PLAN item 15 was fixed; long hinge or slider cantilevers sag a few centimetres.
-- Ragdoll limits can be exceeded by about 0.17 rad for a tick or two on hard impacts at the default 4 iterations (0.05 at 8). Joints are solved on one thread. There is no ball-joint motor (use the ball drive).
+- Ragdoll limits can be exceeded by about 0.17 rad for a tick or two on hard impacts at the default 4 iterations (0.05 at 8). Joints are spread over the workers by group (a chain, a ragdoll); one long rope is one group and stays on one worker. There is no ball-joint motor (use the ball drive).
 - Bullets: mesh and heightfield bullets and non-convex compound children are not swept; a slow round that spins very fast can clip a target; a moving target is tested at its end pose only. Setting the flag through `BodyRef(..).Flags` needs `RecountBullets()`; use `SetBullet`.
 - Projectiles: at most 4 hits per projectile per tick; a projectile that starts inside a shape gets whatever the cast reports for that case.
 - Meshes: heightfield against heightfield does not collide; no edge-edge axes; a body pair stops after 4,096 touching triangle pairs; mesh contacts are one-sided; `AddMesh` gives no mass, so dynamic meshes need `AddClosedMesh`.

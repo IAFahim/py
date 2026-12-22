@@ -108,6 +108,19 @@ namespace Py
         public Q QA;
         public Q QB;
         public byte Active;
+        public byte WriteA;
+        public byte WriteB;
+    }
+
+    unsafe struct JointJob
+    {
+        public Joint* Joints;
+        public JointPrep* Preps;
+        public SolverBody* Bodies;
+        public BodyState* States;
+        public int* Order;
+        public float H;
+        public Soft Soft;
     }
 
     struct Soft
