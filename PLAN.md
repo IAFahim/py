@@ -313,3 +313,5 @@ Next, from the gaps the first twelve left:
 32. [x] End stale contacts and detach retired joints before recycling body IDs. Recheck trigger transitions, queued inputs, forces and the [updated x64 replay references](docs/PERF.md#replay-compatibility).
 
 - [x] Order tied Unity joints by body IDs and hierarchy. Refresh ranks in one scan per root when baking and cover reordered or reparented joints in Unity.
+- [x] Timeline building blocks ([docs/TIMELINE.md](docs/TIMELINE.md)): `Scopes` (keyed, ordered, held overrides of filter, mode, material, gravity, damping, speed cap, mass and character settings, with base capture, restore in any end order, lapse when not held, cancel, `CopyTo` and `Digest` for rollback), `World.ResolveScopes`, `CharacterSystem.ResolveScopes`, `World.SetVelocityAlong`, `AddForce`, `AddAcceleration` and `Kicks`. The tl clips and kinds that drive them belong in bond's `Py.Bond`.
+- [ ] Batch `ForgetContacts` for many collision-slot changes in one tick (today one scan of the warm contacts per changed body).

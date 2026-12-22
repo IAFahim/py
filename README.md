@@ -341,6 +341,19 @@ In this mode Unity Physics steps its own bodies; py supplies the queries, the ch
 
 `Py.Vehicles` has wheel casts, suspension, tyre friction, an engine and a gearbox, after Unity Vehicles. `VehicleSim` holds a world and its cars; set `sim.Inputs[car]` and call `sim.Step()`. [Cars.Build and Cars.Drive](tests/Py.Examples/Netcode.cs) set up and drive a car with the `VehiclePresets.Car` preset. Tuning is in [docs/vehicles.md](docs/vehicles.md).
 
+## Timelines
+
+Games built on timelines drive py with four blocks: one-tick impulses and jumps (`SetVelocityAlong`, `Kicks`), forces and accelerations held while a clip plays (`AddForce`, `AddAcceleration`), held velocities, and scoped overrides (`Scopes`) that change a layer, mask, mode, gravity, damping, material, mass or character setting and restore it when the clip ends, is stopped, is seeked past or is rolled back. Overlapping overrides stack in a fixed order and restore the right value in any end order. A clip holds its override every tick, so it lapses one tick after the clip stops:
+
+```csharp
+public static void Ghost(ref Scopes scopes, ulong clip, int body, long tick)
+{
+    scopes.Begin(clip, body, ScopeSlots.CollidesWith, ScopeOp.AndNot, Wall, until: tick + 1);
+}
+```
+
+py does not reference tl; the clips and kinds that drive these blocks live in bond. [docs/TIMELINE.md](docs/TIMELINE.md) has the semantics, the slots, rollback and costs.
+
 ## Multiplayer and rollback
 
 The whole world fits in one byte buffer. These two blocks are all a rollback needs:
@@ -428,5 +441,6 @@ The README examples alone: `dotnet test tests/Py.Examples -c Release`.
 - [docs/UNITY.md](docs/UNITY.md): how the Unity package is built, synced, tested and verified.
 - [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md): netcode models and gameplay physics with compiled examples.
 - [docs/MECHANICS.md](docs/MECHANICS.md): pick building blocks by player action.
+- [docs/TIMELINE.md](docs/TIMELINE.md): physics building blocks for timelines: impulses, forces, held velocities and scoped overrides with restore and rollback.
 - [docs/PERF.md](docs/PERF.md) and [docs/ARM.md](docs/ARM.md): performance and cross-platform determinism runs.
 - [PLAN.md](PLAN.md): the plan to production readiness. [docs/ref](docs/ref): write-ups of the Unity packages py follows.
