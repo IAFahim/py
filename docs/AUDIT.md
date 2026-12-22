@@ -545,7 +545,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `Narrow.CastConvex(in Convex, in V3, in Convex, float, out float, out V3, out V3)` | kernel | Py.Micro: QueryBench.CastConvexSphereBox; Py.Micro: QueryBench.CastConvexCapsuleBox; +1 more | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | via M.Min |
+| `Narrow.CastConvex(in Convex, in V3, in Convex, float, out float, out V3, out V3)` | kernel | Py.Micro: QueryBench.CastConvexSphereBox; Py.Micro: QueryBench.CastConvexCapsuleBox; +2 more | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | via M.Min |
 | `Narrow.RayConvex(in V3, in V3, in Convex, float, out float, out V3)` | kernel | Py.Micro: QueryBench.RayConvexBox; Py.Micro: QueryBench.RayConvexHull | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | via M.Min |
 | `Narrow.RaySphere(V3, V3, V3, float, float, out float, out V3)` | kernel | Py.Micro: QueryBench.RaySphere | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | via M.Max |
 | `Narrow.RayCapsule(V3, V3, V3, V3, float, float, out float, out V3)` | kernel | Py.Micro: QueryBench.RayCapsule | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | via M.Max |
