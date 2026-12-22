@@ -108,7 +108,7 @@ C# has no `static_assert` on struct sizes, so the checks are `PyUnityLayout.Chec
 - py's tick is still py's: `World.FixedDelta` is not touched. Set the group's timestep and `FixedDelta` to the same value.
 - Keep exactly one enabled `PyWorld` per Entities world. No world or several worlds pause the systems. A temporary gap preserves the character host. Replacing a simulation retires its old bindings before the next copy job. Rebind any manual `PyBody` links after a replacement. Create with `PyWorld.Create` so a reused address still identifies a new allocation. Complete jobs before disposing caller-owned worlds. Avoid wrapping a reused pointer manually, since it has no allocation ID.
 - Disabling an authored entity removes its native simulation body. Re-enabling it starts from the current transform and reuses an unchanged shape. Disabling a control system pauses input consumption.
-- `PyWorld.Workers` is the worker count of the step; 0 (the default) picks one worker per 250 awake bodies, up to the number of job threads (`World.WorkersFor`).
+- `PyWorld.Workers` is the worker count of the step. A positive number is used as given. 0 (the default) leaves one job thread free for other systems: py takes `JobsUtility.JobWorkerCount - 1` job threads at most, and one worker per 250 awake bodies below that (`World.WorkersFor`). A negative number `-n` leaves `n` job threads free. `PyJobs.Team(workers)` gives the number a setting resolves to.
 
 ## Unity Physics backend (`PY_UNITY_PHYSICS`)
 
@@ -176,9 +176,9 @@ The [moving deck tests](../unity/com.iafahim.py/Tests/Runtime/PySetupSystemsTest
 
 The fixed-step group orders `PyCharacterSystem`, `PyVehicleSystem` and `PyStepSystem`. They declare write access to `PyWorld` and publish their scheduled handles through `state.Dependency`. Input jobs should run before their controller. Presentation jobs should run after the step and declare the components they read. Creating bodies, changing settings or releasing a simulation may have to wait for outstanding jobs.
 
-The character and vehicle systems gather inputs and publish results in strict Burst `IJobChunk` jobs. With one chunk and one range a single job handles both directions. Larger groups gather every chunk first. With multiple workers, the systems partition actors into contiguous ranges of up to 64 characters or 16 vehicles when enough workers are available. Each character range has separate query scratch. The last pass applies deferred impulses in character order, stores vehicle motions and wheel reactions in order, and writes results to the original entities.
+The character and vehicle systems gather inputs and publish results in strict Burst `IJobChunk` jobs. With one chunk and one range a single job handles both directions. Larger groups gather every chunk first. With multiple workers (one per 64 characters or 16 vehicles, up to the job thread count), the systems split the actors into four contiguous pieces per worker, with at least 16 characters or 4 vehicles in a piece (`PyBodies.PiecesFor`). Unity hands the pieces to whichever job threads are free, so a thread that is busy with another system's job delays one small piece, not a quarter of the pass. Each character piece has its own query scratch. The pieces never change results: deferred impulses are applied in character order whichever piece or thread made them (`ShareWorkersTests.CharacterPiecesInAnyOrderGiveTheSameBits`). The last pass applies deferred impulses in character order, stores vehicle motions and wheel reactions in order, and writes results to the original entities.
 
-`PyWorld.Workers = 0` uses the job worker count plus one, capped by `World.MaxWorkers`. Set it to 1 to force one range. The number of jobs is an upper bound on concurrency. The main thread can execute a job when it waits for completion.
+For the character and vehicle passes `PyWorld.Workers = 0` uses the job worker count plus one, capped by `World.MaxWorkers`; these passes are ordinary jobs that end when their pieces are done, so they hold no thread idle. Set it to 1 to force one range. The number of jobs is an upper bound on concurrency. The main thread can execute a job when it waits for completion.
 
 **Access from game code.** An ECS component holding a pointer cannot protect the pointed-to world by itself. A system scheduling custom jobs must register its read or write dependency on `PyWorld`, pass `state.Dependency` into its job chain and assign the last handle back. Before dereferencing a caller-owned pointer on the main thread, replacing it or disposing it, call `entityManager.CompleteDependencyBeforeRW<PyWorld>()` and complete any jobs scheduled outside that chain. Reading a singleton alone does not finish the jobs.
 
@@ -219,7 +219,7 @@ One step, two hosts. Everything under `src/` is shared byte for byte except `Hos
 
 `sync-unity.sh` leaves `Host/` alone on both sides. `SyncTests` checks that both have the same files and that no other file of the core names Unity.
 
-How workers share a step (`Threading/StepTeam.cs`): the leader publishes a phase by clearing a 64-bit mask of worker ids. Any thread claims an id with one compare-exchange and runs that id's range. The leader then runs every id nobody claimed, and waits only for the ids that were claimed. There is no barrier, so a step finishes whether one thread shows up or sixty-four, and late or missing job threads cannot deadlock it.
+How workers share a step (`Threading/StepTeam.cs`): the leader publishes a phase by clearing a 64-bit mask of worker ids. Any thread claims an id with one compare-exchange and runs that id's range. The leader then runs every id nobody claimed, and waits only for the ids that were claimed. There is no barrier, so a step finishes whether one thread shows up or sixty-four, and late or missing job threads cannot deadlock it. A helper with nothing to claim asks its host whether to keep waiting (`StepPool.Wait`): .NET's threads park and are woken by the next phase, Unity's job threads spin for `StepHelpers.IdleSpins` pauses and then return to the job system.
 
 Ways to step:
 
@@ -231,9 +231,24 @@ If a step throws because memory ran out, every worker is let go and other worlds
 
 Rules:
 
-- Job threads that help a step spin between phases, so a step with every worker leaves nothing for other jobs while it runs. Give `PyWorld.Workers` a lower number to keep some free.
+- Job threads that help a step spin between phases. Two limits keep them from starving other systems: `PyWorld.Workers = 0` (the default) takes at most `JobsUtility.JobWorkerCount - 1` job threads, and a helper that finds nothing to claim for `StepHelpers.IdleSpins` spins (`Common.Pause`, default 16,384) leaves the step and gives its thread back to the job system. Leaving is safe at any point, because the leader runs every id nobody claimed, and it never changes results. A helper that leaves does not come back for the rest of that step, so the remaining phases run on fewer threads: keep the budget longer than py's longest serial gap (measured in .NET on 4 workers of a 2.1 GHz Xeon: 0.06 ms at 1,000 boxes, 0.27 ms at 4,000 and 0.78 ms at 10,000; it grows with the body count). How long one `pause` takes depends on the processor (16,384 of them took 0.7 ms on that Xeon), and ARM's is much shorter, so the same count is a shorter time on a phone: measure it there (see Measure the shared step below). `StepHelpers.IdleSpins = -1` restores the old behaviour (helpers stay until the step ends), `0` makes them leave at the first idle moment.
 - Compile your own jobs that step or query py with `[BurstCompile(FloatPrecision.High, FloatMode.Strict)]`. `Fast` and `Deterministic` change results (`Deterministic` flushes tiny numbers to zero, .NET does not).
 - Burst compiles `~v` on a `Vector128`/`Vector256` to all ones, without an error. Use `Wide.Not`. `BurstTrapTests` scans the built assemblies for it and for the other vector calls Burst gets wrong.
+
+### Measure the shared step
+
+Nothing in this repository runs Unity, so these numbers have to come from the Editor or a player. The question is how busy the job threads are while py steps next to other systems, and what the step costs.
+
+1. In a project with `com.iafahim.py` and Entities, build a scene with a 10,000 box pile (or the Playground with more crates) and a few hundred characters. Add one more `ISystem` in `FixedStepSimulationSystemGroup` that does not touch `PyWorld` and schedules a Burst `IJobParallelFor` of 64 items, each about 30 µs of arithmetic (about 2 ms of work in all), on its own `state.Dependency`. It stands in for Gi, tl or SA. If bond is set up, use the real Gi `ProcessPiece` and tl jobs instead.
+2. Make a Development player (or stay in the Editor with Burst on, safety checks off, leak detection off). Open Window > Analysis > Profiler, CPU Usage, Timeline view, and record 300 fixed steps.
+3. Record three runs, changing only these settings before the first fixed step:
+   - old: `PyWorld.Workers = JobsUtility.JobWorkerCount + 1` and `StepHelpers.IdleSpins = -1`;
+   - new default: `PyWorld.Workers = 0`, `StepHelpers.IdleSpins` untouched (16,384);
+   - eager leaving: `PyWorld.Workers = 0`, `StepHelpers.IdleSpins = 0`.
+4. For each run read from the Timeline: the time from the first `PyOpenJob` to the end of the last `PyJoinJob` (py's step), the time from the start of the first item of the stand-in job to the end of its last item, and on each worker lane how much of py's step is covered by a `PyJoinJob` block. A `PyJoinJob` block on a helper lane that ends well before the leader's block is a helper that left. Hold Ctrl and select a range to get the summed time per marker.
+5. Expected: with the old settings the stand-in job's items wait until py's step ends; with the default they run on the free thread during the step; with eager leaving they also run in py's serial gaps, and py's step gets longer. Report the three step times and the stand-in job's finish time.
+6. Repeat on a phone (Development build, Autoconnect Profiler). There `Common.Pause` is much shorter, so also try `StepHelpers.IdleSpins = 65536` and `262144`, and pick the smallest value at which py's step time stops improving.
+7. Check that nothing changed in the results: `PySetupSystemsTests.WorkerRangesReplayEveryTickIncludingSharedContacts` and the `BurstWorkersGiveTheManagedBits` cases pass in PlayMode with Burst on.
 
 ## What Unity 7 needs
 

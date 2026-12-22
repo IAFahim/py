@@ -64,7 +64,7 @@ namespace Py
                 int id = Claim(s, want);
                 if (id < 0)
                 {
-                    StepPool.Wait(s, spins++);
+                    if (!StepPool.Wait(s, spins++)) return;
                     continue;
                 }
                 bool ran = false;

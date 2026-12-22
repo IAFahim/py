@@ -42,12 +42,21 @@ namespace Py.Unity
             }
         }
 
+        public static int Team(int workers) => Team(workers, JobsUtility.JobWorkerCount);
+
+        public static int Team(int workers, int jobWorkers)
+        {
+            if (workers > 0) return workers > World.MaxWorkers ? World.MaxWorkers : workers;
+            int spare = workers == 0 ? 1 : workers == int.MinValue ? int.MaxValue : -workers;
+            int team = spare >= jobWorkers ? 1 : jobWorkers - spare;
+            return team > World.MaxWorkers ? World.MaxWorkers : team;
+        }
+
         public static JobHandle ScheduleStep(World* world, int workers = 0, JobHandle dependsOn = default)
         {
-            if (workers > World.MaxWorkers) workers = World.MaxWorkers;
-            int most = workers > 0 ? workers : Workers;
+            int most = Team(workers);
             if (most < 2) return new PyStepJob { World = world }.Schedule(dependsOn);
-            dependsOn = new PyOpenJob { World = world, Workers = workers, Most = most }.Schedule(dependsOn);
+            dependsOn = new PyOpenJob { World = world, Workers = workers > 0 ? most : 0, Most = most }.Schedule(dependsOn);
             return new PyJoinJob { World = world }.Schedule(most, 1, dependsOn);
         }
     }
