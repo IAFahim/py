@@ -24,6 +24,7 @@
     <Project Path="tools/Py.Showcase/Py.Showcase.csproj" />
     <Project Path="tools/Py.Replay/Py.Replay.csproj" />
     <Project Path="tools/Py.Audit/Py.Audit.csproj" />
+    <Project Path="tools/Py.Tour/Py.Tour.csproj" />
   </Folder>
   <Folder Name="/benchmarks/">
     <Project Path="benchmarks/Py.Adapter.Bench/Py.Adapter.Bench.csproj" />

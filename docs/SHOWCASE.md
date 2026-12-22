@@ -1,5 +1,7 @@
 # Py physics lab and arcade
 
+For a terminal-only tour that needs no browser or npm, see [TOUR.md](TOUR.md).
+
 The lab plays back fixed-step C# recordings. The arcade runs Py in WebAssembly for every shot. The same HTML file contains both, including the runtime, geometry, recordings and renderer. It works from disk with networking disabled. The Unity tab explains how to reproduce a related scene in the Editor.
 
 ## Multiplayer replay
