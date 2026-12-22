@@ -149,6 +149,20 @@ public static void Load(ref World world, ref Scopes scopes, byte* worldBytes, in
 
 Unused, the blocks cost nothing: `World.Step` does not look at scopes, and the world snapshot and digest are unchanged. Warm use allocates 0 B ([ScopeTests](../tests/Py.Tests/ScopeTests.cs)). `ScopeBench` in `benchmarks/Py.Micro` measures each block per body.
 
+Measured with `ScopeBench` (BenchmarkDotNet short job, shared 4-core Linux VM, one thread, 0 B allocated in every row), per body per tick:
+
+| Block | 1,000 bodies | 10,000 bodies |
+|---|---:|---:|
+| scope held, value unchanged (`Begin` with `until: tick + 1`, then `ResolveScopes`) | 3.9 ns | 4.8 ns |
+| scope held, float value changes every tick (write and wake) | 75 ns | 135 ns |
+| collision scope begun on one tick, ended on the next (collider refresh, wake, contacts dropped) | 98 ns | 130 ns |
+| `ResolveScopes` with nothing touched | 0.5 ns per call | 1.4 ns per call |
+| `SetVelocityAlong` | 3.3 ns | 2.8 ns |
+| `AddAcceleration` | 2.5 ns | 2.6 ns |
+| `AddForce` | 1.0 ns | 1.2 ns |
+
+A collision scope drops the body's cached contacts with one scan of the world's warm contacts, so its cost grows with contact count.
+
 ## The tl side
 
 bond's `Py.Bond` defines the clips (`ForceClip`, `ImpulseClip`, `VelocityClip`, `OverrideClip`), their tracks and kinds, the `[TlState]` columns (`PhysicsPush`, `PhysicsKick`, `PhysicsDrive`, `PhysicsOverride`) and `TimelinePhysics`, which applies the columns to a world, characters and scopes. Overlapping override clips on one entity combine inside tl (masks are joined, gravity scales multiply, the higher priority material wins) and reach py as one held scope per entity and slot, so the stack in py resolves timeline overrides against grants, rules and stats. A designer makes a jump from an `ImpulseClip` (set speed 6 along up) and a half-second ghost from an `OverrideClip` (remove the wall layer from `CollidesWith`) 30 ticks long.
