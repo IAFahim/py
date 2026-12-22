@@ -6,7 +6,7 @@ One command shows what py can do and proves each claim with a check. It needs on
 dotnet run -c Release --project tools/Py.Tour
 ```
 
-It runs eleven stops in under ten seconds on a 4-core machine and prints numbers you can compare with your own machine. Each stop ends with PASS or FAIL lines, and the program exits with code 1 if any check fails. Add `-- --quick` for a two-second version with smaller crowds, or `-- --only <stop>` to run one stop (`determinism`, `rollback`, `speed`, `shapes`, `queries`, `events`, `joints`, `gameplay`, `characters`, `netcode`, `vehicles`). The gate runs the quick tour in `tests/Py.Examples/TourTests.cs`, so every check stays true as py changes.
+It runs twelve stops in under ten seconds on a 4-core machine and prints numbers you can compare with your own machine. Each stop ends with PASS or FAIL lines, and the program exits with code 1 if any check fails. Add `-- --quick` for a two-second version with smaller crowds, or `-- --only <stop>` to run one stop (`determinism`, `rollback`, `speed`, `shapes`, `queries`, `events`, `joints`, `gameplay`, `characters`, `platformer`, `netcode`, `vehicles`). The gate runs the quick tour in `tests/Py.Examples/TourTests.cs`, so every check stays true as py changes.
 
 | Stop | What you see | Read more |
 |---|---|---|
@@ -19,8 +19,9 @@ It runs eleven stops in under ten seconds on a 4-core machine and prints numbers
 | 7. Joints and ragdolls | A door on a limited hinge, a hinge motor, a 2 m rope, a prismatic elevator with a motor, a weld that snaps, and a 12-bone ragdoll down eight stairs. | [GETTING_STARTED.md](GETTING_STARTED.md#5-joints) |
 | 8. Gameplay physics | Explosion falloff, inverse-square planet gravity, buoyancy, a projectile with drag, a bullet body against a 1 cm plate, a wall that breaks into bricks and a particle rope that carries a crate. | [MULTIPLAYER.md](MULTIPLAYER.md), [MECHANICS.md](MECHANICS.md) |
 | 9. Crowds of characters | 1,000 collide-and-slide characters walk, jump, step onto a ledge and push a crate, with the frame time for all of them. | [GETTING_STARTED.md](GETTING_STARTED.md#7-characters-built-from-blocks) |
-| 10. Multiplayer | A client predicts its car over a 100 ms link with jitter and 5% loss and rewinds on every snapshot, 64 bodies sync as quantised state with the client's digest matching the server's, and lag compensation confirms a shot against where the target was. | [MULTIPLAYER.md](MULTIPLAYER.md), [vehicles.md](vehicles.md) |
-| 11. Fleets of cars | One car's launch and braking distance, then 1,000 cars with raycast wheels, suspension, tyres and engines on one thread. | [vehicles.md](vehicles.md) |
+| 10. Platformer moves | Tap, held and air jumps, a dash, a wall run and wall jump, a ledge grab and climb, a jump pad and a rope swing that keeps its momentum on release. | [MECHANICS.md](MECHANICS.md) |
+| 11. Multiplayer | A client predicts its car over a 100 ms link with jitter and 5% loss and rewinds on every snapshot, 64 bodies sync as quantised state with the client's digest matching the server's, and lag compensation confirms a shot against where the target was. | [MULTIPLAYER.md](MULTIPLAYER.md), [vehicles.md](vehicles.md) |
+| 12. Fleets of cars | One car's launch and braking distance, then 1,000 cars with raycast wheels, suspension, tyres and engines on one thread. | [vehicles.md](vehicles.md) |
 
 The tour's source in [tools/Py.Tour](../tools/Py.Tour) is plain py code, one file per stop, so each stop is also a small example of the API. For a visual version of many of the same mechanics, build the [offline lab and arcade](SHOWCASE.md). For the Unity side, import the Playground sample ([UNITY.md](UNITY.md)).
 
@@ -42,7 +43,7 @@ py tour: .NET 10.0.16, Ubuntu 24.04.5 LTS X64, 4 cores
 
 2. Save, rewind and replay
    The world is saved mid-run, run on, rewound and replayed; a client is synced from a delta.
-   snapshot of 256 crates: 215.6 KB, captured in 0.39 ms, restored in 2.38 ms
+   snapshot of 256 crates: 215.6 KB, captured in 0.44 ms, restored in 2.29 ms
    replayed 300 ticks after the rewind: 0 ticks differ from the first run
    the pile settles, one crate is knocked, 6 ticks pass: the client catches up from a 3,057 byte delta instead of a 121,920 byte snapshot
    PASS  a rewind and replay gives the same bits on every tick
@@ -50,9 +51,9 @@ py tour: .NET 10.0.16, Ubuntu 24.04.5 LTS X64, 4 cores
 
 3. Speed at scale
    1,000 crates tumble into a heap on one thread, then settle and sleep; then 100,000 rays hit the heap.
-   1,000 tumbling crates landing in a heap: 3.37 ms per step (median of ticks 30 to 240), up to 3,533 touching pairs and 8,322 contact points
-   the heap fell asleep 12.0 s in; a sleeping step then costs 77 µs
-   100,000 rays into the heap: 48.47 ms as one batch (2.1 million rays per second), 56.65 ms one at a time
+   1,000 tumbling crates landing in a heap: 3.27 ms per step (median of ticks 30 to 240), up to 3,533 touching pairs and 8,322 contact points
+   the heap fell asleep 12.0 s in; a sleeping step then costs 68 µs
+   100,000 rays into the heap: 46.70 ms as one batch (2.1 million rays per second), 56.33 ms one at a time
    98,170 rays hit a crate, the rest hit the ground
    PASS  no managed memory allocated by warm steps (0 bytes over 120 steps)
    PASS  every crate in the settled heap is asleep
@@ -125,7 +126,7 @@ py tour: .NET 10.0.16, Ubuntu 24.04.5 LTS X64, 4 cores
 
 9. Crowds of characters
    A crowd walks forward, half of it jumps, the front row steps onto a ledge, and one pushes a crate.
-   1,000 capsule characters, collide-and-slide on one thread: 0.85 ms per frame for all of them
+   1,000 capsule characters, collide-and-slide on one thread: 0.81 ms per frame for all of them
    after 4 s: 1,000 walked forward (the slowest 30.6 m), 1,000 are grounded, 48 of the 48 front-row characters facing a 30 cm ledge stepped up onto it
    half of them jumped on tick 20 (peak 1.76 m); the first one shoved a 20 kg crate 6.2 m ahead of it
    PASS  every character walked forward and ended on the ground
@@ -133,7 +134,22 @@ py tour: .NET 10.0.16, Ubuntu 24.04.5 LTS X64, 4 cores
    PASS  jumping characters left the ground
    PASS  a character pushes a dynamic crate out of its way
 
-10. Multiplayer
+10. Platformer moves
+   Tap, held and double jumps, a dash, a wall run and wall jump, a ledge grab, a jump pad and a rope swing.
+   jumps: a tap rises 1.76 m, holding the button 3.91 m, a second jump in the air 3.14 m
+   dash: 3.75 m in 11 ticks from a standstill (set to 25 m/s for 0.15 s), then back to 0.0 m/s
+   wall run: ran along a wall for 35 ticks at up to 1.5 m, then a wall jump threw the character 1.4 m away from it
+   ledge: jumped at a 3 m wall, caught its edge after 15 ticks, hung with feet at 1.20 m, then climbed onto the top (3.01 m)
+   jump pad launching at 15 m/s up and 5 m/s forward: peak 3.89 m (3.75 m is the ballistic height under the characters' 30 m/s² game gravity), landed 5.4 m ahead
+   rope: grabbed an anchor 10 m up, swung out to x = 5.2 m, let go at 3.87 m/s and left the rope at 3.87 m/s, flying 1.9 m in half a second
+   PASS  holding jump goes higher than a tap, and the air jump adds height
+   PASS  the dash covers its set distance in a straight line
+   PASS  the character runs along the wall and jumps off it
+   PASS  the character grabs the ledge, hangs still and climbs up onto it
+   PASS  the pad launches along its velocity to the height physics predicts
+   PASS  the swing keeps its momentum when the character lets go
+
+11. Multiplayer
    A client predicts its car over a lossy link, 64 bodies sync as quantised state, and the server rewinds a target to check a shot.
    predicted car over a 100 ms link with jitter and 5% loss each way, 15 s: the client rewound and replayed on each of 540 snapshots (7,391 ticks resimulated), and its prediction was off by 0.0 mm at worst
    bandwidth: 24.0 KB/s server to client (whole-world deltas), 13.99 KB/s client to server; 95 packets lost
@@ -144,12 +160,12 @@ py tour: .NET 10.0.16, Ubuntu 24.04.5 LTS X64, 4 cores
    PASS  the server simulates the same quantised state it sends, so the client matches it bit for bit
    PASS  the server rewinds the target to what the shooter saw and confirms the hit
 
-11. Fleets of cars
+12. Fleets of cars
    Cars launch from rest, one brakes to a stop, and a fleet drives on one thread.
    one car, full throttle for 5 s: 64 m covered, 93 km/h; then full brakes: down to walking pace in 36.4 m and 2.8 s, 0.00 m off its line
-   1,000 cars with 4 raycast wheels, suspension, tyres and an engine each, on one thread: 2.31 ms per frame for the whole fleet
+   1,000 cars with 4 raycast wheels, suspension, tyres and an engine each, on one thread: 2.22 ms per frame for the whole fleet
    PASS  the car accelerates through its gears and brakes to a straight stop
    PASS  every car drove off upright (1,000 of 1,000)
 
-All 40 checks passed.
+All 46 checks passed.
 ```
