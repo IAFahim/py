@@ -1,5 +1,30 @@
 # Py performance
 
+## Tall stacks, 22 December 2026
+
+Without sleeping, a tower of 20 unit boxes (1 kg) on a static ground ended with its top box 4.5 m to the side and 0.72 m lower after 600 ticks; with sleeping on it stood (13 mm). Friction and persistent contacts are not the cause (persistent contacts off is worse, 6.9 m).
+
+Cause: a soft contact point is a spring of stiffness `m_n * omega^2`, where `m_n` is the point's effective mass (0.125 kg for a corner of two unit boxes) and omega comes from `ContactHertz` (30 Hz). Its steady sag is load over that stiffness, about 10 mm per interface at the bottom of the tower, and its tilt stiffness does not grow with the load. A column of such springs is an Euler buckling problem: a 20 box column is unstable at 30 Hz, marginal at 45 Hz and stable at 60 Hz; 30 boxes are unstable even at 60 Hz. The measured runs match this model at every point tried.
+
+Contacts cannot simply be stiffer at 4 substeps: at 60 Hz (the quarter-rate cap) the 20 box tower stands but the 465 box pyramid and the 1,000 box pile keep jittering at 0.1 to 0.4 m/s and never sleep. Scaling each contact's stiffness by its warm-started load, capped at the same rate, has the same result. Stiffness works only when the substep rate rises with it, so `ContactHertz` at 0 now means 30 Hz or an eighth of the substep rate, whichever is higher (60 Hz at 8 substeps), still capped at a quarter of it. Every substep count up to 4 gives the same bits as before. An explicit `ContactHertz` is kept as set.
+
+600 ticks at 60 Hz, sleeping off unless noted, 1 worker (1 and 4 workers give the same bits):
+
+| Scene | 4 iterations (default, unchanged) | 8 iterations |
+| --- | ---: | ---: |
+| Tower of 20, top box sideways / lower | 4.51 m / 0.72 m | 0.004 m / 0.027 m |
+| Tower of 25 | 0.31 m / 0.17 m | 0.015 m / 0.042 m |
+| Tower of 20, sleeping on | 0.013 m / 0.106 m | 0.003 m / 0.028 m |
+| Pyramid of 465, sleeping on, top box moved | 0.075 m, asleep | 0.016 m, asleep |
+| Pile of 1,000 boxes, sleeping on, all asleep at tick | 106 | 119 |
+| 10 kg box on two 1 kg boxes, lower interface sag | 56 mm | 14 mm |
+
+Before this change 8 iterations alone left the 20 box tower 1.6 m to the side, because contacts stayed at 30 Hz.
+
+Cost of 8 iterations on a shared 4-core Linux box (.NET 10), 300 ticks of the falling pile, sleeping off, settled step: 10,000 boxes 30.4 against 39.6 ms on 1 worker and 12.6 against 17.1 ms on 4. Sleeping scenes cost the same once asleep. The default stays at 4 iterations; set `SolverIterations = 8` for tall stacks.
+
+The change itself adds one `M.Max` per step. `solver 1000 10000` (default settings) gave the same digests on main and this branch, and settled medians within run-to-run noise (1,000 boxes 2.87 to 3.36 ms main against 2.91 to 2.92 ms branch on 1 worker; 10,000 boxes 34.5 to 39.6 against 35.9 to 36.7 ms).
+
 ## Character casts against a C baseline, 22 December 2026
 
 The question was whether py runs several times slower than the same code written in C. For the hottest kernel, the capsule sweep against boxes and against other capsules, it does not. The C# code and a C port of the same math take about the same time and return the same bits.
