@@ -26,7 +26,7 @@ This is not a reuse of last frame's hit. It needs no per-character state, nothin
 | 10,000, 60 frames per round, another run | 6 | 1,354 to 1,562 | 1,264 to 1,455 | 0.919, 0.925, 0.931, 0.931, 0.931, 0.934 |
 | 100,000, 20 frames per round | 3 | 1,147 to 1,281 | 1,071 to 1,239 | 0.918, 0.933, 0.967 |
 
-An A/A run (both off) gave 0.990 to 1.005. In the bench scene, the closed form answers 86% of ground-probe box tests, almost all of them hits. The other 13% fall back, mostly on ramps and touching starts. The default path is unchanged: processes alternating main and this branch, `Py.Character.Bench 10000 120 1`, gave 9.98, 9.98, 10.01, 9.94 and 11.44 ms on main, against 10.16, 9.91, 10.05, 10.73 and 11.76 ms on the branch.
+An A/A run (both off) gave 0.990 to 1.005. In the bench scene, the closed form answers 86% of ground-probe box tests, almost all of them hits. The other 13% fall back to the sweep. The default path is unchanged: processes alternating main and this branch, `Py.Character.Bench 10000 120 1`, gave 9.98, 9.98, 10.01, 9.94 and 11.44 ms on main, against 10.16, 9.91, 10.05, 10.73 and 11.76 ms on the branch.
 
 The earlier estimate of 20 to 30% assumed the probe also skipped a region gather. It cannot, because the movement casts need the same region in the same update. A temporary build that cast against the floor twice measured the floor sweep at 107 to 120 ns per update (0.93 floor sweeps per update), so 7% is close to the most this saves.
 
