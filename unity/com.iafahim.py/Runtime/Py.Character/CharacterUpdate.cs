@@ -147,7 +147,10 @@ namespace Py.Character
             distance = 0f;
             ref var b = ref *s.State;
             var castDir = -b.GroundingUp;
+            bool planar = s.System->PlanarGround;
+            s.Context->PlanarCast = planar;
             CharacterQueries.CastAll(ref world, ref s, b.Pose, castDir, probeLength);
+            if (planar) s.Context->PlanarCast = false;
             ref var hits = ref s.Context->CastHits;
             bool ignoreDynamic = s.Props->ShouldIgnoreDynamicBodies;
             int w = 0;

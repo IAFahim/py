@@ -21,6 +21,7 @@ namespace Py.Character
         internal Aabb Region;
         internal bool HasRegion;
         public bool UseWorldQueries;
+        public bool PlanarCast;
         public float QueryMargin;
         public long RegionGathers;
         public long Rests;

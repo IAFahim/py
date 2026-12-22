@@ -1,5 +1,41 @@
 # Py performance
 
+## Closed-form ground probe on boxes (opt-in), 22 December 2026
+
+`CharacterSystem.PlanarGround` is off by default. When it is on, the ground probe in `GroundDetection` computes its hit on a box in closed form instead of running the capsule–box sweep. Nothing else changes: every other body the probe meets, and every other query of the update, goes through the same path as before. With the setting off, every golden and digest is unchanged.
+
+### What it computes
+
+`PlanarBoxCast.Cast` takes the moving capsule or sphere, the sweep and one box at its current pose (static, kinematic or dynamic). It answers only when the whole capsule segment lies outside exactly one face slab of the box and inside the other two slabs, which means the closest feature is that face. Then the first contact is where the lowest end of the segment reaches the face plane plus both radii. The fraction uses the same step as the sweep, `(gap − tolerance / 2) / closing speed`, and the lowest end must still be over the face at that fraction. A sweep that moves away from the face, or stops short of it while staying over it, is a miss. In every other case it returns "unknown" and the full sweep runs. Those cases include touching or penetrating starts, a level capsule, leaving the face during the sweep, and two or more outside slabs.
+
+This is not a reuse of last frame's hit. It needs no per-character state, nothing in snapshots and no invalidation. The probe still gathers its region, so the gather happens no matter what. The full sweep needed about 2 distance calls per ground hit, and the closed form replaces them with three quaternion rotations and a few multiplies.
+
+### Correctness bounds
+
+- Over 20,000 random box, capsule and sphere sweeps, 14,067 were decided: 8,944 hits and 5,123 misses. Every decided case agreed with `Narrow.CastShape` on hit or miss. The largest differences were 5.2e-7 m along the sweep, 1.4e-6 in `1 − n·n'` and 2.2e-5 m in the contact point. The boxes include rotated, bevelled, axis-aligned and very flat ones, up to 200 m from the origin.
+- One update from the same saved state, done 20 times in `Town` (100 characters), with the setting on and off: no character changed its grounded flag, and the largest position difference was 0. Snapping rounds both results to the same position. The runs do diverge over hundreds of frames, because the ground normal differs in its last bits, so `town-planar` has its own golden.
+- Determinism: `town-planar` gives the same digests at 1 and 4 workers and with `DOTNET_EnableHWIntrinsic=0`. `PlanarGroundTests` checks shuffled batches on 4 contexts, a 4-thread update, rollback and resimulation, and 0 B on warm ticks.
+
+### Results
+
+`Py.Character.Bench ab N F planar` runs two worlds in one process, one with the setting off (A) and one with it on (B). Their frames alternate. It was pinned to one core (`taskset -c 2`) of the shared 4-core Xeon, with other workers busy, and the bench reports ns per character update.
+
+| Characters | Rounds | A ns | B ns | B/A |
+|---|---|---|---|---|
+| 10,000, 60 frames per round | 5 | 1,056 to 1,101 | 981 to 1,029 | 0.912, 0.929, 0.935, 0.937, 0.941 |
+| 10,000, 60 frames per round, another run | 6 | 1,354 to 1,562 | 1,264 to 1,455 | 0.919, 0.925, 0.931, 0.931, 0.931, 0.934 |
+| 100,000, 20 frames per round | 3 | 1,147 to 1,281 | 1,071 to 1,239 | 0.918, 0.933, 0.967 |
+
+An A/A run (both off) gave 0.990 to 1.005. In the bench scene, the closed form answers 86% of ground-probe box tests, almost all of them hits. The other 13% fall back, mostly on ramps and touching starts. The default path is unchanged: processes alternating main and this branch, `Py.Character.Bench 10000 120 1`, gave 9.98, 9.98, 10.01, 9.94 and 11.44 ms on main, against 10.16, 9.91, 10.05, 10.73 and 11.76 ms on the branch.
+
+The earlier estimate of 20 to 30% assumed the probe also skipped a region gather. It cannot, because the movement casts need the same region in the same update. A temporary build that cast against the floor twice measured the floor sweep at 107 to 120 ns per update (0.93 floor sweeps per update), so 7% is close to the most this saves.
+
+```sh
+dotnet build py.slnx -c Release
+taskset -c 2 dotnet benchmarks/Py.Character.Bench/bin/Release/net10.0/Py.Character.Bench.dll ab 10000 60 planar 1 6
+taskset -c 2 dotnet benchmarks/Py.Character.Bench/bin/Release/net10.0/Py.Character.Bench.dll ab 100000 20 planar 1 3
+```
+
 ## Character casts against a C baseline, 22 December 2026
 
 The question was whether py runs several times slower than the same code written in C. For the hottest kernel, the capsule sweep against boxes and against other capsules, it does not. The C# code and a C port of the same math take about the same time and return the same bits.

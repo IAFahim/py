@@ -237,6 +237,13 @@ namespace Py.Character
             ref var cast = ref w.Shapes.Shapes.Ptr[input.Shape];
             bool round = SweepFilter.IsRound(cast.Type);
             var moving = round ? SweepFilter.From(cast, input.Start) : default;
+            bool planar = round && ctx.PlanarCast;
+            V3 ma = default, mb = default;
+            if (planar)
+            {
+                ma = input.Start.Apply(cast.A);
+                mb = cast.Type == ShapeType.Capsule ? input.Start.Apply(cast.B) : ma;
+            }
             int n = ctx.Candidates.Length;
             int* bodies = ctx.Candidates.Ptr;
             float* q = ctx.CandidateBounds.Ptr;
@@ -252,6 +259,16 @@ namespace Py.Character
                     {
                         ref var target = ref w.Shapes.Shapes.Ptr[other.Shape];
                         if (SweepFilter.IsRound(target.Type) && !SweepFilter.MayHit(moving, input.Translation, SweepFilter.From(target, other.Pose))) continue;
+                        if (planar && target.Type == ShapeType.Box)
+                        {
+                            int r = PlanarBoxCast.Cast(ma, mb, cast.Type == ShapeType.Capsule, cast.Radius, input.Translation, target, other.Pose, 1f, out float pf, out var pp, out var pn);
+                            if (r == 0) continue;
+                            if (r > 0)
+                            {
+                                c.Add(new CastHit { Fraction = pf, Position = pp, Normal = pn, Body = body, SubKey = 0, Material = other.Material });
+                                continue;
+                            }
+                        }
                     }
                     if (!Narrow.CastShape(w.Shapes, input.Shape, input.Start, input.Translation, other.Shape, other.Pose, 1f, out float f, out var p, out var nrm, out int sk)) continue;
                     c.Add(new CastHit { Fraction = f, Position = p, Normal = nrm, Body = body, SubKey = sk, Material = other.Material });
