@@ -16,5 +16,6 @@
     <ProjectReference Include="..\..\src\Py\Py.csproj" />
     <ProjectReference Include="..\..\src\Py.Character\Py.Character.csproj" />
     <ProjectReference Include="..\..\src\Py.Vehicles\Py.Vehicles.csproj" />
+    <ProjectReference Include="..\..\tools\Py.Tour\Py.Tour.csproj" />
   </ItemGroup>
 </Project>

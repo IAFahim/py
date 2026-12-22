@@ -194,7 +194,7 @@ namespace Py
             for (int s = 0; s < subs; s++)
             {
                 IntegrateGravity(h);
-                WarmStartJoints();
+                WarmStartJoints(h, jointSoft);
                 WarmStartContacts();
                 SolveJoints(h, jointSoft, true);
                 SolveContacts(sp, true);
@@ -203,7 +203,6 @@ namespace Py
                 Lap(11);
                 SolveJoints(h, jointSoft, false);
                 SolveContacts(sp, false);
-                AccumulateJointTotals();
                 Lap(10);
             }
             ApplyRestitution(Solver.RestitutionThresholdOr);
