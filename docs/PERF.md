@@ -1,5 +1,24 @@
 # Py performance
 
+## Long ropes in blocks, 22 December 2026
+
+A joint group is solved in index order on one worker, so one long rope used to stay on one worker. Now a group of 128 joints or more is cut into blocks of 32 consecutive joints. The blocks are coloured greedily so that no two blocks of a colour write the same body (a rope gets two colours), and each colour is one stage: stage 0 holds every small group and the first colour's blocks, stage 1 the next colour's, with a barrier between stages. Blocks of a stage are spread over the workers and fed to the ball-joint lanes like groups. The block plan depends only on the scene, and it is used on every worker count, one included (also on netstandard2.1), so a long rope gives the same bits on any worker count.
+
+This changes the results of groups of 128 joints or more against main: their joints are no longer solved strictly in index order (inside a block they are). Groups under 128 joints keep main's bits, and so do all goldens (byte-identical on 1 and 4 workers) and the 50-chain bench (`7E4B866A7FC20468`). How well a rope holds is unchanged within the printed precision: a free-hanging rope of 1,000 links after 600 ticks has a worst gap of 26.15 cm and a mean gap of 10.57 cm on both main and the branch, 200 links 5.06 and 1.86 cm on both, two ropes of 400 links 10.34 and 4.09 cm on both. Up to 8 colours are tried; a group that needs more stays one unit, in index order.
+
+`ParallelJointTests` runs a 300-link rope with a hinge weight and six short fixed chains on 1, 2, 4 and a changing worker count, lanes and scalar, and gets the same digest every tick; putting all blocks in one stage makes it fail. `AHangingRopeOfAThousandLinksHolds` checks the gaps above.
+
+`dotnet run -c Release --project benchmarks/Py.Bench -- chains hang free chains=<n> links=<n>` (new options: `hang` starts the links straight down, `free` drops the ground). Same VM, main `9811e99` (groups and ball-joint lanes) against this branch, two alternating rounds of one run each, median ms:
+
+| Scene | main 1 worker | branch 1 worker | main 4 workers | branch 4 workers |
+|---|---|---|---|---|
+| 1 rope of 1,000 links | 2.069, 2.067 | 0.892, 0.834 | 2.318, 2.361 | 0.518, 0.503 |
+| 1 rope of 200 links | 0.410, 0.429 | 0.439, 0.415 | 0.502, 0.508 | 0.240, 0.250 |
+| 2 ropes of 400 links | 1.636, 1.644 | 0.613, 0.588 | 1.147, 1.151 | 0.607, 0.597 |
+| 50 chains of 20 (unchanged path) | 1.160, 1.198 | 1.158, 1.189 | 0.576, 0.578 | 0.561, 0.580 |
+
+On one worker the gain is the ball-joint lanes, which can now take four blocks of one rope at a time (on main a single rope is one group, so the lanes never fill). Four workers add the rest. Two ropes of 400 links stay at about 0.6 ms on four workers: each of the two stages has only 13 blocks, and there are two barriers per pass.
+
 ## Ball joints four at a time, 22 December 2026
 
 Plain ball joints (no cone-twist limit, no drive) are now solved four at a time with `Vector128`, one joint from each of four joint groups per lane, in `JointLanes`. A lane that finishes its group takes the next group of the worker's range, and any step where one of the four joints is of another type runs those four on the scalar path. Each group still meets its joints in index order, every lane does the scalar code's operations in the same order with no FMA (negation flips the sign bit, the inverse keeps the `|det| < 1e-30` cut), and static, sleeping and kinematic sides are never written, so the bits are those of the scalar path and of main. With lanes on (`net10.0` with SSE or AdvSimd) the groups are planned on one worker too, once there are 64 active joints in at least four groups; the netstandard2.1 build keeps the scalar loop.
@@ -117,7 +136,7 @@ Joints used to be solved on the calling thread in index order, three passes per 
 
 The results are main's bits on any worker count. Every moving body meets its joints in the same order as before, and no two workers touch the same moving body. Static, sleeping and kinematic sides are read from a private copy and never written: main wrote `V - p * 0` back to them, which changes at most the sign of a zero. The goldens (`pile`, `pile-persist`, `crowd`, `town`, `town-rest`, `cars`, `soak`) are byte-identical on 1 and 4 workers, the chain bench prints main's digest on 1 to 4 workers, and `ParallelJointTests` checks 240 ticks of every joint type (ball, ball drive, cone-twist, hinge with limits, motor and servo, fixed, prismatic with limits, motor and drive, distance, rope, DOF), anchored to the world, a static body and a moving kinematic body, with contacts, breaking joints, a removed body, a joint added between two chains and a disabled joint. Those runs give the same digest every tick on 1, 2, 3, 4 and a changing worker count, with and without sleeping, and end on the digest main gives.
 
-Fewer than 64 active joints or one group keep the old single-thread loop, and so does one worker unless the ball-joint lanes apply (see the section above). One long rope is one group, so it stays on one worker.
+Fewer than 64 active joints or one group keep the old single-thread loop, and so does one worker unless the ball-joint lanes apply or a group has 128 joints or more (see the sections above).
 
 Same shared 4-core Xeon VM (2.10 GHz, AVX-512, .NET 10, load 2 to 4). Main is `e6faa30` built in a separate worktree with the same bench source; main and the branch ran alternately, three rounds each of three 600-tick runs. Median step, ms:
 
