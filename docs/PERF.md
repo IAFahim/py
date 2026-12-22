@@ -1,5 +1,21 @@
 # Py performance
 
+## Ball joints four at a time, 22 December 2026
+
+Plain ball joints (no cone-twist limit, no drive) are now solved four at a time with `Vector128`, one joint from each of four joint groups per lane, in `JointLanes`. A lane that finishes its group takes the next group of the worker's range, and any step where one of the four joints is of another type runs those four on the scalar path. Each group still meets its joints in index order, every lane does the scalar code's operations in the same order with no FMA (negation flips the sign bit, the inverse keeps the `|det| < 1e-30` cut), and static, sleeping and kinematic sides are never written, so the bits are those of the scalar path and of main. With lanes on (`net10.0` with SSE or AdvSimd) the groups are planned on one worker too, once there are 64 active joints in at least four groups; the netstandard2.1 build keeps the scalar loop.
+
+`ParallelJointTests.BallLanesGiveTheScalarBits` compares lanes against the scalar path (`World.ScalarJoints`) every tick on 1 and 4 workers, on 23 three-dimensional chains of 3 to 21 links (one hung from a moving kinematic body) and on the mixed rigs; reversing the sum order inside the lanes' matrix product makes it fail. The rigs still end on main's digest on 1 and 4 workers, the goldens are byte-identical on 1 and 4 workers, and the chain bench prints main's digest on every worker count.
+
+Chain bench, same VM and method as in "Joints on the workers" below, `98b1ab3` (main with the groups) against this branch, three alternating rounds, median ms:
+
+| Workers | before (3 rounds) | after (3 rounds) | median |
+|---|---|---|---|
+| 1 | 2.329, 2.337, 2.456 | 1.111, 1.051, 1.157 | 2.34 to 1.11 (−53 %) |
+| 2 | 1.403, 1.382, 1.397 | 0.749, 0.775, 0.803 | 1.40 to 0.78 (−45 %) |
+| 3 | 1.049, 1.018, 1.058 | 0.611, 0.616, 0.624 | 1.05 to 0.62 (−41 %) |
+| 4 | 0.887, 0.864, 0.878 | 0.570, 0.543, 0.561 | 0.88 to 0.56 (−36 %) |
+
+From the first measurement in this file (`e6faa30`, 3.13 ms on 1 worker and 3.47 ms on 4) that is about 2.8x on one worker and 6.2x on four, measured in different windows. Before the lanes, stopwatches around the joint passes put them at 69 % of a one-worker chain step (warm start 0.14 ms, solve 0.74, relax 0.75 of 2.35). 0 B warm.
 ## Tall stacks, 22 December 2026
 
 Without sleeping, a tower of 20 unit boxes (1 kg) on a static ground ended with its top box 4.5 m to the side and 0.72 m lower after 600 ticks; with sleeping on it stood (13 mm). Friction and persistent contacts are not the cause (persistent contacts off is worse, 6.9 m).
@@ -101,7 +117,7 @@ Joints used to be solved on the calling thread in index order, three passes per 
 
 The results are main's bits on any worker count. Every moving body meets its joints in the same order as before, and no two workers touch the same moving body. Static, sleeping and kinematic sides are read from a private copy and never written: main wrote `V - p * 0` back to them, which changes at most the sign of a zero. The goldens (`pile`, `pile-persist`, `crowd`, `town`, `town-rest`, `cars`, `soak`) are byte-identical on 1 and 4 workers, the chain bench prints main's digest on 1 to 4 workers, and `ParallelJointTests` checks 240 ticks of every joint type (ball, ball drive, cone-twist, hinge with limits, motor and servo, fixed, prismatic with limits, motor and drive, distance, rope, DOF), anchored to the world, a static body and a moving kinematic body, with contacts, breaking joints, a removed body, a joint added between two chains and a disabled joint. Those runs give the same digest every tick on 1, 2, 3, 4 and a changing worker count, with and without sleeping, and end on the digest main gives.
 
-Fewer than 64 active joints, one group only, or one worker keep the old single-thread loop. One long rope is one group, so it stays on one worker.
+Fewer than 64 active joints or one group keep the old single-thread loop, and so does one worker unless the ball-joint lanes apply (see the section above). One long rope is one group, so it stays on one worker.
 
 Same shared 4-core Xeon VM (2.10 GHz, AVX-512, .NET 10, load 2 to 4). Main is `e6faa30` built in a separate worktree with the same bench source; main and the branch ran alternately, three rounds each of three 600-tick runs. Median step, ms:
 
@@ -113,8 +129,6 @@ Same shared 4-core Xeon VM (2.10 GHz, AVX-512, .NET 10, load 2 to 4). Main is `e
 | 4 | 3.344, 3.647, 3.469 | 0.928, 1.045, 0.909 | 3.47 to 0.93 (−73 %) |
 
 Worst joint gap 4.12 cm and mean gap at the end 3.2 mm in every run, as on main (the Unity bench measured the same 4.1 cm and 3 mm). 0 B allocated in warm steps. The one-worker gain comes from the joint passes becoming static kernels over raw pointers (`World.WarmStartJointRange`, `World.SolveJointRange`) instead of instance loops that reload the world's buffers, and from folding the per-substep joint impulse totals into the relax pass. `perf` is not available on this VM (kernel 6.18 without matching tools), so there is no profile here.
-
-Not done: a 4-lane SIMD block for ball joints. Lanes would have to be four groups solved in lockstep to keep each body's order; it is the next step if chains on one worker matter.
 
 ```sh
 dotnet run -c Release --project benchmarks/Py.Bench -- chains w=1,2,3,4
