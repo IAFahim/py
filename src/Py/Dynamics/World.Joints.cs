@@ -69,6 +69,7 @@ namespace Py
                 jp.B = ib;
                 jp.WriteA = Writes(ia, A);
                 jp.WriteB = Writes(ib, B);
+                jp.Lane = (byte)(j.Type == JointType.BallSocket && j.EnableLimit == 0 && j.EnableDrive == 0 && ia != ib ? 1 : 0);
                 active++;
                 jp.RA = ia == 0 ? default : pa - A.Com;
                 jp.RB = ib == 0 ? default : pb - B.Com;
@@ -214,18 +215,27 @@ namespace Py
 
         internal readonly int JointParts => dyn.Shared == null || dyn.Shared->JointSplit == null ? 0 : dyn.Shared->Workers;
 
+        internal bool ScalarJoints
+        {
+            readonly get => dyn.ScalarJoints;
+            set => dyn.ScalarJoints = value;
+        }
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static bool NonZero(V3 v) => v.x != 0f || v.y != 0f || v.z != 0f;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static byte Writes(int slot, in SolverBody b) => (byte)(slot != 0 && (b.InvMass != 0f || NonZero(b.InvI.c0) || NonZero(b.InvI.c1) || NonZero(b.InvI.c2)) ? 1 : 0);
 
+        bool JointLanesOn => !dyn.ScalarJoints && JointLanes.Supported;
+
         void PlanJoints(int active)
         {
             var s = dyn.Shared;
             s->JointSplit = null;
             int w = s->Workers;
-            if (w < 2 || active < JointsPerWorker * 2) return;
+            bool lanes = JointLanesOn;
+            if ((w < 2 && !lanes) || active < JointsPerWorker * 2) return;
             int n = Joints.Length;
             int slots = dyn.SolverBodies.Length;
             if (dyn.JointSlotStamp.Length < slots)
@@ -256,39 +266,42 @@ namespace Py
                 if (jp.WriteA != 0) Link(root, mark, first, stamp, jp.A, i);
                 if (jp.WriteB != 0) Link(root, mark, first, stamp, jp.B, i);
             }
-            int components = 0;
+            int groups = 0;
             for (int i = 0; i < n; i++)
             {
                 if (preps[i].Active == 0) continue;
                 int r = Find(root, i);
                 root[i] = r;
-                if (r == i) components++;
+                if (r == i) groups++;
             }
-            if (components < 2) return;
+            if (groups < (w < 2 ? JointLanes.Width : 2)) return;
             dyn.JointCount.Resize(n);
+            dyn.JointGroups.Resize(groups + 1);
             var count = dyn.JointCount.Ptr;
+            var starts = dyn.JointGroups.Ptr;
             for (int i = 0; i < n; i++) count[i] = 0;
             for (int i = 0; i < n; i++) if (preps[i].Active != 0) count[root[i]]++;
-            int at = 0;
+            int at = 0, g = 0;
             for (int i = 0; i < n; i++)
             {
                 if (preps[i].Active == 0 || root[i] != i) continue;
                 int c = count[i];
                 count[i] = at;
+                starts[g++] = at;
                 at += c;
             }
+            starts[groups] = active;
             for (int i = 0; i < n; i++) if (preps[i].Active != 0) order[count[root[i]]++] = i;
             dyn.JointSplit.Resize(w + 1);
             var split = dyn.JointSplit.Ptr;
             split[0] = 0;
             int part = 1;
-            for (int i = 0; i < n && part < w; i++)
+            for (g = 0; g < groups && part < w; g++)
             {
-                if (preps[i].Active == 0 || root[i] != i) continue;
-                int end = count[i];
-                while (part < w && (long)end * w >= (long)active * part) split[part++] = end;
+                int end = starts[g + 1];
+                while (part < w && (long)end * w >= (long)active * part) split[part++] = g + 1;
             }
-            while (part <= w) split[part++] = active;
+            while (part <= w) split[part++] = groups;
             s->JointSplit = split;
         }
 
@@ -325,7 +338,7 @@ namespace Py
             Soft = soft
         };
 
-        void WarmStartJoints(float h, Soft soft)
+        void RunJoints(float h, Soft soft, int phase)
         {
             if (Joints.Length == 0) return;
             var s = dyn.Shared;
@@ -333,127 +346,134 @@ namespace Py
             if (s->JointSplit != null)
             {
                 job.Order = dyn.JointOrder.Ptr;
+                job.Groups = dyn.JointGroups.Ptr;
+                job.Lanes = JointLanesOn;
                 s->Joint = job;
-                StepTeam.Phase(s, StepPhase.JointWarmStart);
+                StepTeam.Phase(s, phase);
             }
-            else WarmStartJointRange(job, 0, Joints.Length);
+            else if (phase == StepPhase.JointWarmStart) WarmStartJointRange(job, 0, Joints.Length);
+            else SolveJointRange(job, 0, Joints.Length, phase == StepPhase.JointSolve);
         }
 
-        void SolveJoints(float h, Soft soft, bool useBias)
+        void WarmStartJoints(float h, Soft soft) => RunJoints(h, soft, StepPhase.JointWarmStart);
+
+        void SolveJoints(float h, Soft soft, bool useBias) => RunJoints(h, soft, useBias ? StepPhase.JointSolve : StepPhase.JointRelax);
+
+        internal static void JointGroupRange(in JointJob job, int firstGroup, int endGroup, int phase)
         {
-            if (Joints.Length == 0) return;
-            var s = dyn.Shared;
-            var job = JointJobFor(h, soft);
-            if (s->JointSplit != null)
+#if NET
+            if (job.Lanes)
             {
-                job.Order = dyn.JointOrder.Ptr;
-                s->Joint = job;
-                StepTeam.Phase(s, useBias ? StepPhase.JointSolve : StepPhase.JointRelax);
+                JointLanes.Groups(job, firstGroup, endGroup, phase);
+                return;
             }
-            else SolveJointRange(job, 0, Joints.Length, useBias);
+#endif
+            int start = job.Groups[firstGroup], end = job.Groups[endGroup];
+            if (phase == StepPhase.JointWarmStart) WarmStartJointRange(job, start, end);
+            else SolveJointRange(job, start, end, phase == StepPhase.JointSolve);
         }
 
-        [SkipLocalsInit]
         internal static void WarmStartJointRange(in JointJob job, int start, int end)
         {
+            for (int k = start; k < end; k++) WarmStartJoint(job, job.Order == null ? k : job.Order[k]);
+        }
+
+        internal static void SolveJointRange(in JointJob job, int start, int end, bool useBias)
+        {
+            for (int k = start; k < end; k++) SolveJoint(job, job.Order == null ? k : job.Order[k], useBias);
+        }
+
+        [SkipLocalsInit]
+        internal static void WarmStartJoint(in JointJob job, int i)
+        {
             var sb = job.Bodies;
             var st = job.States;
-            for (int k = start; k < end; k++)
+            ref var jp = ref job.Preps[i];
+            if (jp.Active == 0) return;
+            ref var j = ref job.Joints[i];
+            ref var A = ref sb[jp.A];
+            ref var B = ref sb[jp.B];
+            BodyState la, lb;
+            var pa = st + jp.A;
+            var pb = st + jp.B;
+            if (jp.WriteA == 0)
             {
-                int i = job.Order == null ? k : job.Order[k];
-                ref var jp = ref job.Preps[i];
-                if (jp.Active == 0) continue;
-                ref var j = ref job.Joints[i];
-                ref var A = ref sb[jp.A];
-                ref var B = ref sb[jp.B];
-                BodyState la, lb;
-                var pa = st + jp.A;
-                var pb = st + jp.B;
-                if (jp.WriteA == 0)
+                la = *pa;
+                pa = &la;
+            }
+            if (jp.WriteB == 0)
+            {
+                lb = *pb;
+                pb = &lb;
+            }
+            ref var SA = ref *pa;
+            ref var SB = ref *pb;
+            var rA = jp.A == 0 ? default : (A.Rot * M.Conjugate(A.Rot0)) * jp.RA;
+            var rB = jp.B == 0 ? default : (B.Rot * M.Conjugate(B.Rot0)) * jp.RB;
+            switch (j.Type)
+            {
+                case JointType.Distance:
                 {
-                    la = *pa;
-                    pa = &la;
+                    var d = jp.D0 + (SB.Dp + rB - jp.RB) - (SA.Dp + rA - jp.RA);
+                    var u = M.NormalizeSafe(d, AxisY);
+                    ApplyPoint(ref SA, A, ref SB, B, rA, rB, u * (j.AxialImpulse + j.LowerImpulse - j.UpperImpulse));
+                    break;
                 }
-                if (jp.WriteB == 0)
-                {
-                    lb = *pb;
-                    pb = &lb;
-                }
-                ref var SA = ref *pa;
-                ref var SB = ref *pb;
-                var rA = jp.A == 0 ? default : (A.Rot * M.Conjugate(A.Rot0)) * jp.RA;
-                var rB = jp.B == 0 ? default : (B.Rot * M.Conjugate(B.Rot0)) * jp.RB;
-                switch (j.Type)
-                {
-                    case JointType.Distance:
-                    {
-                        var d = jp.D0 + (SB.Dp + rB - jp.RB) - (SA.Dp + rA - jp.RA);
-                        var u = M.NormalizeSafe(d, AxisY);
-                        ApplyPoint(ref SA, A, ref SB, B, rA, rB, u * (j.AxialImpulse + j.LowerImpulse - j.UpperImpulse));
-                        break;
-                    }
-                    case JointType.BallSocket:
-                        ApplyPoint(ref SA, A, ref SB, B, rA, rB, j.LinearImpulse);
-                        ApplyAngular(ref SA, A, ref SB, B, j.AngularImpulse);
-                        if (j.EnableLimit != 0) WarmStartConeTwist(ref j, ref jp, ref SA, A, ref SB, B);
-                        break;
-                    case JointType.Hinge:
-                        ApplyPoint(ref SA, A, ref SB, B, rA, rB, j.LinearImpulse);
-                        ApplyAngular(ref SA, A, ref SB, B, jp.Perp1 * j.AngularImpulse.x + jp.Perp2 * j.AngularImpulse.y + jp.Axis * (j.LowerImpulse - j.UpperImpulse + j.MotorImpulse + j.AxialImpulse));
-                        break;
-                    case JointType.Fixed:
-                        ApplyPoint(ref SA, A, ref SB, B, rA, rB, j.LinearImpulse);
-                        ApplyAngular(ref SA, A, ref SB, B, j.AngularImpulse);
-                        break;
-                    case JointType.Prismatic:
-                        WarmStartPrismatic(ref j, ref jp, ref SA, A, ref SB, B, rA, rB);
-                        break;
-                    case JointType.Dof:
-                        WarmStartDof(ref j, ref jp, ref SA, A, ref SB, B, rA, rB);
-                        break;
-                }
+                case JointType.BallSocket:
+                    ApplyPoint(ref SA, A, ref SB, B, rA, rB, j.LinearImpulse);
+                    ApplyAngular(ref SA, A, ref SB, B, j.AngularImpulse);
+                    if (j.EnableLimit != 0) WarmStartConeTwist(ref j, ref jp, ref SA, A, ref SB, B);
+                    break;
+                case JointType.Hinge:
+                    ApplyPoint(ref SA, A, ref SB, B, rA, rB, j.LinearImpulse);
+                    ApplyAngular(ref SA, A, ref SB, B, jp.Perp1 * j.AngularImpulse.x + jp.Perp2 * j.AngularImpulse.y + jp.Axis * (j.LowerImpulse - j.UpperImpulse + j.MotorImpulse + j.AxialImpulse));
+                    break;
+                case JointType.Fixed:
+                    ApplyPoint(ref SA, A, ref SB, B, rA, rB, j.LinearImpulse);
+                    ApplyAngular(ref SA, A, ref SB, B, j.AngularImpulse);
+                    break;
+                case JointType.Prismatic:
+                    WarmStartPrismatic(ref j, ref jp, ref SA, A, ref SB, B, rA, rB);
+                    break;
+                case JointType.Dof:
+                    WarmStartDof(ref j, ref jp, ref SA, A, ref SB, B, rA, rB);
+                    break;
             }
         }
 
         [SkipLocalsInit]
-        internal static void SolveJointRange(in JointJob job, int start, int end, bool useBias)
+        internal static void SolveJoint(in JointJob job, int i, bool useBias)
         {
+            ref var jp = ref job.Preps[i];
+            if (jp.Active == 0) return;
             var sb = job.Bodies;
             var st = job.States;
-            float h = job.H;
-            float invH = 1f / h;
-            var soft = job.Soft;
-            for (int k = start; k < end; k++)
+            ref var j = ref job.Joints[i];
+            ref var A = ref sb[jp.A];
+            ref var B = ref sb[jp.B];
+            BodyState la, lb;
+            var pa = st + jp.A;
+            var pb = st + jp.B;
+            if (jp.WriteA == 0)
             {
-                int i = job.Order == null ? k : job.Order[k];
-                ref var jp = ref job.Preps[i];
-                if (jp.Active == 0) continue;
-                ref var j = ref job.Joints[i];
-                ref var A = ref sb[jp.A];
-                ref var B = ref sb[jp.B];
-                BodyState la, lb;
-                var pa = st + jp.A;
-                var pb = st + jp.B;
-                if (jp.WriteA == 0)
-                {
-                    la = *pa;
-                    pa = &la;
-                }
-                if (jp.WriteB == 0)
-                {
-                    lb = *pb;
-                    pb = &lb;
-                }
-                ref var SA = ref *pa;
-                ref var SB = ref *pb;
-                SolveJoint(ref j, ref jp, ref SA, A, ref SB, B, h, invH, soft, useBias);
-                if (!useBias)
-                    j.StepImpulse += j.Type == JointType.Distance
-                        ? MathF.Abs(j.AxialImpulse + j.LowerImpulse - j.UpperImpulse)
-                        : j.Type == JointType.Prismatic
-                            ? M.Length(new V3(j.LinearImpulse.x, j.LinearImpulse.y, j.LowerImpulse - j.UpperImpulse + j.MotorImpulse + j.AxialImpulse))
-                            : M.Length(j.LinearImpulse);
+                la = *pa;
+                pa = &la;
             }
+            if (jp.WriteB == 0)
+            {
+                lb = *pb;
+                pb = &lb;
+            }
+            ref var SA = ref *pa;
+            ref var SB = ref *pb;
+            float h = job.H;
+            SolveJoint(ref j, ref jp, ref SA, A, ref SB, B, h, 1f / h, job.Soft, useBias);
+            if (!useBias)
+                j.StepImpulse += j.Type == JointType.Distance
+                    ? MathF.Abs(j.AxialImpulse + j.LowerImpulse - j.UpperImpulse)
+                    : j.Type == JointType.Prismatic
+                        ? M.Length(new V3(j.LinearImpulse.x, j.LinearImpulse.y, j.LowerImpulse - j.UpperImpulse + j.MotorImpulse + j.AxialImpulse))
+                        : M.Length(j.LinearImpulse);
         }
 
         static void SolveJoint(ref Joint j, ref JointPrep jp, ref BodyState SA, in SolverBody A, ref BodyState SB, in SolverBody B, float h, float invH, Soft soft, bool useBias)

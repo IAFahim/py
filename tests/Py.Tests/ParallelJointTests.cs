@@ -131,11 +131,12 @@ public unsafe class ParallelJointTests
         if (tick == 120) w.Joints[30].Enabled = 0;
     }
 
-    static ulong[] Run(bool sleep, Func<int, int> workers)
+    static ulong[] Run(bool sleep, Func<int, int> workers, bool scalar = false)
     {
         var w = Rigs(sleep);
         try
         {
+            w.ScalarJoints = scalar;
             var digests = new ulong[Ticks];
             for (int t = 0; t < Ticks; t++)
             {
@@ -176,6 +177,61 @@ public unsafe class ParallelJointTests
     public void KeepsTheSerialSolveOrder(bool sleep, ulong last)
     {
         Assert.Equal(last, Run(sleep, _ => 4)[Ticks - 1]);
+        Assert.Equal(last, Run(sleep, _ => 1)[Ticks - 1]);
+        Assert.Equal(last, Run(sleep, _ => 1, true)[Ticks - 1]);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    public void BallLanesGiveTheScalarBits(int workers)
+    {
+        var lanes = BallChains(workers, false);
+        var scalar = BallChains(workers, true);
+        Assert.Equal(scalar.Length, lanes.Length);
+        for (int t = 0; t < lanes.Length; t++) Assert.Equal(scalar[t], lanes[t]);
+        var rigs = Run(false, _ => workers);
+        var plain = Run(false, _ => workers, true);
+        for (int t = 0; t < Ticks; t++) Assert.Equal(plain[t], rigs[t]);
+    }
+
+    static ulong[] BallChains(int workers, bool scalar)
+    {
+        var w = World.Create(1024);
+        try
+        {
+            w.ScalarJoints = scalar;
+            w.Solver.SleepVelocity = -1f;
+            int ball = w.Shapes.AddSphere(V3.Zero, 0.1f);
+            int kin = w.AddKinematic(ball, new Pose(Q.Identity, new V3(0f, 8f, 20f)), Filter.Default);
+            w.MotionRef(kin).Linear = new V3(1f, 0f, 0f);
+            for (int c = 0; c < 23; c++)
+            {
+                var top = new V3(0f, 8f, c * 1f);
+                int previous = c == 22 ? kin : Joint.World;
+                int links = 3 + c * 7 % 19;
+                for (int l = 0; l < links; l++)
+                {
+                    int body = w.AddDynamic(ball, new Pose(Q.Identity, new V3((l + 0.5f) * 0.3f, 8f, c * 1f)), 1f + 0.1f * l, new Filter(1u, 0u, 0));
+                    w.MotionRef(body).Linear = new V3(0.1f * (l % 3), 0f, 0.4f * (c % 3 - 1));
+                    w.MotionRef(body).Angular = new V3(0.3f * (l % 2), 0.2f * (c % 2), -0.1f);
+                    var anchor = previous == Joint.World ? top : previous == kin ? new V3(0f, 0f, c * 1f - 20f) : new V3(0.15f, 0f, 0f);
+                    w.AddJoint(Joint.Ball(body, new V3(-0.15f, 0.02f * (c % 3), 0.03f), previous, anchor));
+                    previous = body;
+                }
+            }
+            var digests = new ulong[120];
+            for (int t = 0; t < digests.Length; t++)
+            {
+                w.Step(workers);
+                digests[t] = w.Digest();
+            }
+            return digests;
+        }
+        finally
+        {
+            w.Dispose();
+        }
     }
 
     [Fact]
@@ -212,6 +268,9 @@ public unsafe class ParallelJointTests
         {
             w.Step(4);
             Assert.Equal(4, w.JointParts);
+            w.Step();
+            Assert.Equal(JointLanes.Supported ? 1 : 0, w.JointParts);
+            w.ScalarJoints = true;
             w.Step();
             Assert.Equal(0, w.JointParts);
             w.Step(3);

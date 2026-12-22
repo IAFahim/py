@@ -301,11 +301,9 @@ namespace Py
                     }
                     break;
                 case StepPhase.JointWarmStart:
-                    World.WarmStartJointRange(s->Joint, s->JointSplit[id], s->JointSplit[id + 1]);
-                    break;
                 case StepPhase.JointSolve:
                 case StepPhase.JointRelax:
-                    World.SolveJointRange(s->Joint, s->JointSplit[id], s->JointSplit[id + 1], phase == StepPhase.JointSolve);
+                    World.JointGroupRange(s->Joint, s->JointSplit[id], s->JointSplit[id + 1], phase);
                     break;
                 case StepPhase.WarmStart:
                 case StepPhase.Solve:
