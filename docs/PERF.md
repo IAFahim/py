@@ -1,5 +1,30 @@
 # Py performance
 
+## Joints on the workers, 21 December 2026
+
+Joints used to be solved on the calling thread in index order, three passes per substep (warm start, solve, relax), while contacts ran on the workers by graph colour. The 50 ball-joint chains of the Unity head to head (no contacts, sleeping off) therefore got slower with more workers. Now each step splits the active joints into groups that share a moving body (a union-find over solver slots, so a group is a chain, a ragdoll or a vehicle), lists the groups one after another with each group's joints in index order, and cuts that list into one range per worker at group boundaries. Each worker solves its range in index order, with a barrier per pass.
+
+The results are main's bits on any worker count. Every moving body meets its joints in the same order as before, and no two workers touch the same moving body. Static, sleeping and kinematic sides are read from a private copy and never written: main wrote `V - p * 0` back to them, which changes at most the sign of a zero. The goldens (`pile`, `pile-persist`, `crowd`, `town`, `town-rest`, `cars`, `soak`) are byte-identical on 1 and 4 workers, the chain bench prints main's digest on 1 to 4 workers, and `ParallelJointTests` checks 240 ticks of every joint type (ball, ball drive, cone-twist, hinge with limits, motor and servo, fixed, prismatic with limits, motor and drive, distance, rope, DOF), anchored to the world, a static body and a moving kinematic body, with contacts, breaking joints, a removed body, a joint added between two chains and a disabled joint. Those runs give the same digest every tick on 1, 2, 3, 4 and a changing worker count, with and without sleeping, and end on the digest main gives.
+
+Fewer than 64 active joints, one group only, or one worker keep the old single-thread loop. One long rope is one group, so it stays on one worker.
+
+Same shared 4-core Xeon VM (2.10 GHz, AVX-512, .NET 10, load 2 to 4). Main is `e6faa30` built in a separate worktree with the same bench source; main and the branch ran alternately, three rounds each of three 600-tick runs. Median step, ms:
+
+| Workers | main (3 rounds) | branch (3 rounds) | median, main to branch |
+|---|---|---|---|
+| 1 | 3.096, 3.141, 3.132 | 2.400, 2.429, 2.518 | 3.13 to 2.43 (−22 %) |
+| 2 | 3.199, 3.294, 3.416 | 1.433, 1.468, 1.788 | 3.29 to 1.47 (−55 %) |
+| 3 | 3.252, 3.366, 3.365 | 1.062, 1.109, 1.102 | 3.37 to 1.10 (−67 %) |
+| 4 | 3.344, 3.647, 3.469 | 0.928, 1.045, 0.909 | 3.47 to 0.93 (−73 %) |
+
+Worst joint gap 4.12 cm and mean gap at the end 3.2 mm in every run, as on main (the Unity bench measured the same 4.1 cm and 3 mm). 0 B allocated in warm steps. The one-worker gain comes from the joint passes becoming static kernels over raw pointers (`World.WarmStartJointRange`, `World.SolveJointRange`) instead of instance loops that reload the world's buffers, and from folding the per-substep joint impulse totals into the relax pass. `perf` is not available on this VM (kernel 6.18 without matching tools), so there is no profile here.
+
+Not done: a 4-lane SIMD block for ball joints. Lanes would have to be four groups solved in lockstep to keep each body's order; it is the next step if chains on one worker matter.
+
+```sh
+dotnet run -c Release --project benchmarks/Py.Bench -- chains w=1,2,3,4
+```
+
 ## Ray batches, world storage and vehicle prediction, 21 December 2026
 
 The ray batch reuses the transformed convex shape when one static collider passes the common filter and the dynamic tree cannot contribute. A mixed batch still visits dynamic bodies. A lone static item goes through the same bounds, response and shape tests without a tree walk. Shape data, collision transitions, contacts, forces and vehicle columns reserve space as needed. Initial body columns round up to a multiple of 64 and can still grow.
