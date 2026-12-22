@@ -11,6 +11,7 @@ namespace Py.Character
         public Buf<CharacterCollider> Colliders;
         public Buf<StoredCharacterData> Stored;
         public Buf<CharacterRestState> RestStates;
+        public Buf<CharacterLod> Lods;
         public Buf<StatefulHit> Stateful;
         public Buf<int> StatefulCounts;
         public Buf<int> PlatformBodies;
@@ -25,6 +26,7 @@ namespace Py.Character
         public ulong StaticKey;
         public Aabb* StaticSource;
         public const int StaticRegionCapacity = 8;
+        public const int MaxUpdateEvery = 64;
         Buf<int> characterOfBody;
         Buf<int> platformOfBody;
 
@@ -102,6 +104,7 @@ namespace Py.Character
             Colliders.Add(collider);
             Stored.Add(default);
             RestStates.Add(default);
+            if (Lods.Length != 0) Lods.Add(default);
             StatefulCounts.Add(0);
             DeferredRanges.Add(default);
             for (int k = 0; k < StatefulCapacity; k++) Stateful.Add(default);
@@ -122,6 +125,7 @@ namespace Py.Character
                 Colliders.Ptr[index] = Colliders.Ptr[last];
                 Stored.Ptr[index] = Stored.Ptr[last];
                 RestStates.Ptr[index] = RestStates.Ptr[last];
+                if (Lods.Length != 0) Lods.Ptr[index] = Lods.Ptr[last];
                 StatefulCounts.Ptr[index] = StatefulCounts.Ptr[last];
                 DeferredRanges.Ptr[index] = DeferredRanges.Ptr[last];
                 for (int k = 0; k < StatefulCapacity; k++)
@@ -137,6 +141,7 @@ namespace Py.Character
             Colliders.Length = last;
             Stored.Length = last;
             RestStates.Length = last;
+            if (Lods.Length != 0) Lods.Length = last;
             StatefulCounts.Length = last;
             DeferredRanges.Length = last;
             Stateful.Length = last * StatefulCapacity;
@@ -162,6 +167,22 @@ namespace Py.Character
             Neighbors.BeginBuild(world);
             return true;
         }
+
+        public void SetUpdateEvery(int index, int every)
+        {
+            every = every < 1 ? 1 : every > MaxUpdateEvery ? MaxUpdateEvery : every;
+            if (Lods.Length != States.Length)
+            {
+                if (every == 1) return;
+                Lods.Resize(States.Length);
+            }
+            ref var l = ref Lods.Ptr[index];
+            if (l.Interval == every) return;
+            l.Every = (byte)every;
+            l.Target = (byte)(1 + (uint)Bodies.Ptr[index] % (uint)every);
+        }
+
+        public readonly int UpdateEvery(int index) => Lods.Length == 0 ? 1 : Lods.Ptr[index].Interval;
 
         public readonly int CharacterOf(int body) => (uint)body < (uint)characterOfBody.Length ? characterOfBody.Ptr[body] : CharacterConstants.None;
 
@@ -528,6 +549,7 @@ namespace Py.Character
         {
             snapshot.States.CopyFrom(States);
             snapshot.RestStates.CopyFrom(RestStates);
+            snapshot.Lods.CopyFrom(Lods);
             snapshot.Props.CopyFrom(Props);
             if (snapshot.PackStatefulHits) PackHits(ref snapshot.Stateful);
             else snapshot.Stateful.CopyFrom(Stateful);
@@ -572,6 +594,7 @@ namespace Py.Character
         {
             States.CopyFrom(snapshot.States);
             RestStates.CopyFrom(snapshot.RestStates);
+            Lods.CopyFrom(snapshot.Lods);
             Props.CopyFrom(snapshot.Props);
             StatefulCounts.CopyFrom(snapshot.StatefulCounts);
             if (snapshot.PackStatefulHits) UnpackHits(snapshot.Stateful);
@@ -612,6 +635,7 @@ namespace Py.Character
             Colliders.Dispose();
             Stored.Dispose();
             RestStates.Dispose();
+            Lods.Dispose();
             Stateful.Dispose();
             StatefulCounts.Dispose();
             PlatformBodies.Dispose();
@@ -633,6 +657,7 @@ namespace Py.Character
         public Buf<int> StatefulCounts;
         public Buf<TrackedTransform> Platforms;
         public Buf<CharacterRestState> RestStates;
+        public Buf<CharacterLod> Lods;
         public readonly bool PackStatefulHits;
 
         public CharacterSnapshot(bool packStatefulHits)
@@ -645,6 +670,7 @@ namespace Py.Character
         {
             States.Dispose();
             RestStates.Dispose();
+            Lods.Dispose();
             Props.Dispose();
             Stateful.Dispose();
             StatefulCounts.Dispose();

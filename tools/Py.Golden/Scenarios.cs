@@ -10,7 +10,7 @@ namespace Py.Golden
 {
     public static unsafe class Scenarios
     {
-        public static readonly string[] Names = { "pile", "crowd", "town", "cars", "pile-persist", "town-rest", "soak" };
+        public static readonly string[] Names = { "pile", "crowd", "town", "cars", "pile-persist", "town-rest", "soak", "town-lod" };
 
         public static int DefaultTicks(string name) => name switch
         {
@@ -19,6 +19,7 @@ namespace Py.Golden
             "crowd" => 300,
             "town" => 300,
             "town-rest" => 300,
+            "town-lod" => 300,
             "soak" => 1200,
             _ => 300
         };
@@ -28,8 +29,9 @@ namespace Py.Golden
             "pile" => Pile(ticks, workers, false),
             "pile-persist" => Pile(ticks, workers, true),
             "crowd" => CrowdRun(ticks, workers),
-            "town" => Town(ticks, workers, false),
-            "town-rest" => Town(ticks, workers, true),
+            "town" => Town(ticks, workers, false, false),
+            "town-rest" => Town(ticks, workers, true, false),
+            "town-lod" => Town(ticks, workers, false, true),
             "cars" => Cars(ticks, workers),
             "soak" => Soak.Run(ticks, workers),
             _ => throw new ArgumentException(name)
@@ -251,7 +253,7 @@ namespace Py.Golden
             return h;
         }
 
-        static ulong[] Town(int ticks, int workers, bool rest)
+        static ulong[] Town(int ticks, int workers, bool rest, bool lod)
         {
             const float dt = 1f / 60f;
             const int count = 196;
@@ -325,6 +327,7 @@ namespace Py.Golden
                         inputs.Ptr[i].Move = new V3(sn * mag, 0f, cs * mag);
                         inputs.Ptr[i].Jump = t % 40 == 0 && ((h >> 20) & 15) == 0;
                     }
+                    if (lod) SetLod(sys, t, count);
                     w->MotionRef(lift).Linear = new V3(0f, 0f, (t % 200) < 100 ? 1.5f : -1.5f);
                     sys->UpdatePlatforms(*w);
                     sys->EnsureMaps(*w);
@@ -387,6 +390,18 @@ namespace Py.Golden
                 NativeMemory.AlignedFree(ctx);
                 NativeMemory.Free(sys);
                 NativeMemory.Free(w);
+            }
+        }
+
+        static void SetLod(CharacterSystem* sys, int t, int count)
+        {
+            M.SinCos(t * 0.01f, out float sn, out float cs);
+            var view = new V3(sn * 14f, 0f, cs * 14f);
+            for (int i = 0; i < count; i++)
+            {
+                var d = sys->States.Ptr[i].Pose.pos - view;
+                float sq = d.x * d.x + d.z * d.z;
+                sys->SetUpdateEvery(i, i % 13 == 0 ? 8 : sq < 64f ? 1 : sq < 256f ? 2 : 4);
             }
         }
 
