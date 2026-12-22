@@ -545,7 +545,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `Narrow.CastConvex(in Convex, in V3, in Convex, float, out float, out V3, out V3)` | kernel | Py.Micro: QueryBench.CastConvexSphereBox; Py.Micro: QueryBench.CastConvexCapsuleBox; +1 more | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | via M.Min |
+| `Narrow.CastConvex(in Convex, in V3, in Convex, float, out float, out V3, out V3)` | kernel | Py.Micro: QueryBench.CastConvexSphereBox; Py.Micro: QueryBench.CastConvexCapsuleBox; +2 more | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | via M.Min |
 | `Narrow.RayConvex(in V3, in V3, in Convex, float, out float, out V3)` | kernel | Py.Micro: QueryBench.RayConvexBox; Py.Micro: QueryBench.RayConvexHull | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | via M.Min |
 | `Narrow.RaySphere(V3, V3, V3, float, float, out float, out V3)` | kernel | Py.Micro: QueryBench.RaySphere | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | via M.Max |
 | `Narrow.RayCapsule(V3, V3, V3, V3, float, float, out float, out V3)` | kernel | Py.Micro: QueryBench.RayCapsule | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | via M.Max |
@@ -952,10 +952,10 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `World.AddJoint(in Joint)` | instance | Py.Micro: WorldEditBench.AddJoint; Py.Micro: StepBench.CreateFillDispose | yes: Py.Tests: DestructionTests.UpdateAllocatesNothingWarmWithAndWithoutBreaks via Destructibles.Update | no |
 | `World.GetManifold(int)` | instance | Py.Micro: WorldEditBench.GetManifold | measured | no |
 | `World.WorkersFor(int)` | instance | Py.Micro: StepStageBench.WorkersFor | measured | no |
-| `World.Step()` | instance | Py.Micro: BulletBench.RestoreStepThousandBullets; Py.Micro: BulletBench.RestoreStepNoBullets; +16 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing | via M.Max |
-| `World.Step(int)` | wrapper -> StepPool.Begin | Py.Micro: BulletMovingBench.RestoreStepSerial; Py.Micro: BulletMovingBench.RestoreStepFourWorkers; +10 more | yes: Py.Tests: BulletMovingTests.WarmStepsAgainstMovingBodiesAllocateNothing (allocates in StepPool.Grow on another path) | via M.Max |
+| `World.Step()` | instance | Py.Micro: BulletBench.RestoreStepThousandBullets; Py.Micro: BulletBench.RestoreStepNoBullets; +16 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing | via ContactSolver.SolveHalf |
+| `World.Step(int)` | wrapper -> StepPool.Begin | Py.Micro: BulletMovingBench.RestoreStepSerial; Py.Micro: BulletMovingBench.RestoreStepFourWorkers; +10 more | yes: Py.Tests: BulletMovingTests.WarmStepsAgainstMovingBodiesAllocateNothing (allocates in StepPool.Grow on another path) | via ContactSolver.SolveHalf |
 | `World.Open(World*, int)` | kernel | Py.Micro: StepStageBench.OpenAndJoin | yes: Py.Tests: StepTeamTests.JoinedStepsAllocateNothingWarm | no |
-| `World.Join(World*)` | kernel | Py.Micro: StepStageBench.OpenAndJoin | yes: Py.Tests: StepTeamTests.JoinedStepsAllocateNothingWarm | via M.Max |
+| `World.Join(World*)` | kernel | Py.Micro: StepStageBench.OpenAndJoin | yes: Py.Tests: StepTeamTests.JoinedStepsAllocateNothingWarm | via ContactSolver.SolveHalf |
 | `World.TrySetCollider(int, int, ushort, in Filter)` | instance | Py.Micro: ColliderEditBench.Unchanged; Py.Micro: ColliderEditBench.Static; +2 more | yes: Py.Tests: WorldScratchTests.WarmColliderTracksAllocateNothingForEditsOrSimulation | via Wide.OverlapMask |
 | `World.CaptureDelta(byte*, int, byte*, byte*)` | wrapper -> SnapshotDelta.Encode | Py.Micro: DeltaBench.CaptureDelta | yes: Py.Tests: SnapshotDeltaTests.WarmDeltasAllocateNothing | via SnapshotDelta.Pack |
 | `World.RestoreDelta(byte*, int, byte*, int, byte*, int)` | wrapper -> SnapshotDelta.Decode | Py.Micro: DeltaBench.RestoreDelta | yes: Py.Tests: SnapshotDeltaTests.WarmDeltasAllocateNothing (allocates in StepPool.Grow on another path) | via M.Min |
@@ -1603,7 +1603,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `VehicleNetServer.Receive(int, byte*, int)` | instance | Py.Micro: QuantisedNetServerBench.ServerTick; Py.Micro: NetServerBench.ServerTick16Clients; +4 more | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing | via M.Max |
 | `VehicleNetServer.Shoot(int, in ShotCommand)` | instance | Py.Micro: LagGenerationBench.CachedShot; Py.Micro: NetServerBench.Shoot | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetServer.Receive | via M.Max |
 | `VehicleNetServer.InputFor(int, long)` | instance | Py.Micro: NetServerBench.InputFor | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetServer.Step | no |
-| `VehicleNetServer.Step()` | instance | Py.Micro: QuantisedNetServerBench.ServerTick; Py.Micro: NetServerBench.ServerTick16Clients; +3 more | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing (allocates in StepPool.Grow on another path) | via M.Max |
+| `VehicleNetServer.Step()` | instance | Py.Micro: QuantisedNetServerBench.ServerTick; Py.Micro: NetServerBench.ServerTick16Clients; +3 more | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing (allocates in StepPool.Grow on another path) | via ContactSolver.SolveHalf |
 | `VehicleNetServer.WriteSnapshot(int, byte*, int)` | wrapper -> SnapshotDelta.MaxEncodedSize | Py.Micro: QuantisedNetServerBench.WriteState; Py.Micro: QuantisedNetServerBench.ServerTick; +6 more | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing | via SnapshotDelta.Pack |
 | `VehicleNetServer.Dispose()` | instance | Py.Micro: NetPartsBench.CreateServerAndClientDispose | measured | no |
 
@@ -1645,7 +1645,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `VehicleSim.IsActive(int)` | instance | Py.Micro: ProductionNetBench.SpawnDespawnCar | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.Step | no |
 | `VehicleSim.Despawn(int)` | instance | Py.Micro: ProductionNetBench.SimSpawnDespawn | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.Step | via Wide.OverlapMask |
 | `VehicleSim.Spawn(int, in Pose, V3, V3)` | instance | Py.Micro: ProductionNetBench.SimSpawnDespawn | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.Step | no |
-| `VehicleSim.Step()` | wrapper -> VehicleWorld.StoreMotions | Py.Micro: NetPartsBench.SimStep | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.Step (allocates in StepPool.Grow on another path) | via M.Max |
+| `VehicleSim.Step()` | wrapper -> VehicleWorld.StoreMotions | Py.Micro: NetPartsBench.SimStep | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.Step (allocates in StepPool.Grow on another path) | via ContactSolver.SolveHalf |
 | `VehicleSim.Capture(byte*, int)` | instance | Py.Micro: NetServerBench.Capture | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.Step | no |
 | `VehicleSim.Read(byte*, int, out VehicleSimHeader)` | kernel | Py.Micro: NetServerBench.Read | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.Receive | no |
 | `VehicleSim.Restore(byte*, int)` | instance | Py.Micro: NetServerBench.ServerTick16Clients; Py.Micro: NetServerBench.RestoreAndStep; +4 more | yes: Py.Vehicles.Tests: BandwidthLoopTests.WarmQuantisedServerAndClientTicksAllocateNothing via VehicleNetClient.Step (allocates in StepPool.Grow on another path) | via M.Min |
