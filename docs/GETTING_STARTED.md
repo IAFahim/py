@@ -553,6 +553,29 @@ int hold = Hold(ref world, bodies[Ragdoll.LowerArmR], sword, grip, 1000f);
 
 The sword takes the ragdoll's filter, with group index -1, so it never collides with the body that holds it (same negative group = never collide). Building the ragdoll itself (`Ragdoll.Humanoid`, `AddShapes`, `BindPose`) is in MULTIPLAYER.md 3.3; `Ragdoll.SetPoses` hands an animated pose over to the ragdoll when a character dies.
 
+### Power a ragdoll from animation
+
+Use the joint IDs returned by `Ragdoll.Create`. Supply a unit quaternion and `BoneGains` per bone in the same order. Each quaternion is the full bone rotation relative to its parent, expressed in the ragdoll's bone axes. Retarget animation to those axes first. The root entry is skipped. `Ragdoll.Drive` converts targets into joint frames and applies stiffness, damping and the maximum torque while the existing cone and twist limits stay enabled.
+
+Feed the animation pose and the hit's tick before stepping. This example goes limp on a hit for five ticks and then brings the drive back over twelve ticks. Queue the hit with `World.AddPush` on the affected body. After stepping, read physical bone poses with `Ragdoll.GetPoses` for rendering.
+
+```csharp
+public static void PowerTick(ref World world, ReadOnlySpan<int> joints, int pelvis,
+    ReadOnlySpan<Q> targetLocal, ReadOnlySpan<BoneGains> gains, Pose animatedPelvis, long hitTick)
+{
+    float strength = M.Clamp((world.Tick - hitTick - 4) / 12f, 0f, 1f);
+    Ragdoll.Drive(ref world, joints, targetLocal, gains, strength);
+    Ragdoll.PullRoot(ref world, pelvis, animatedPelvis, world.FixedDelta, 800f, 120f, 1600f * strength);
+    world.Step();
+}
+```
+
+Author presets as gain arrays on the character asset. For a 1.8 m, 70 kg humanoid, try `140 * mass`, `15 * mass` and `60 * mass` for a stiff bone in N·m/rad, N·m·s/rad and N·m. Use zero gains for limp, use the stiff gains on the neck and torso for protect-head, or use the stiff gains across every limb for full-body tracking. Tune against the character's size and expected impacts. The strength scalar scales all three gains together, and zero torque releases a bone. During replay, rebuild the target pose and blend from the same tick inputs. The world snapshot holds the current drives and their cached impulses.
+
+`PullRoot` is optional. Call it once per tick with the animated pelvis **world** pose. It applies a linear spring and damping at the dynamic pelvis center of mass with the given force cap in newtons. The pelvis can still be pushed, blocked or tipped. For a kinematic pelvis use `World.Follow` instead.
+
+For exceptional recovery, call `Ragdoll.Snap` before `Step` with one angular threshold in radians per bone and a maximum number of teleports for that tick. Zero disables a bone. Run it once per rig per tick, in the order returned by `Create`. Each selected child is moved to its parent's live joint anchor, with the target rotation bounded by its cone and twist limits, and its velocity is cleared. The cap spreads corrections across ticks. Unsnapped descendants follow through their joints. [Compiled hit reaction example](../tests/Py.Examples/PoweredRagdoll.cs)
+
 ## 9. Ropes and chains
 
 There are three ways, from cheapest to richest.
