@@ -8,7 +8,7 @@ The numbers quoted come from [PLAN.md](../PLAN.md) sections 7 and 9. They were m
 
 ## 1. A deterministic game loop
 
-py gives the same bits on every machine for the same inputs: same build or not, 1 or 64 worker threads, x64 or ARM64, JIT, NativeAOT, IL2CPP or Burst. That is what lets two machines run the same game and agree. To keep it that way, your game has to follow a few rules too.
+py gives the same bits on every machine for the same inputs: same build or not, 1 or 64 worker threads, x64 or ARM64, JIT, NativeAOT, IL2CPP or Burst. That is what lets two machines run the same game and agree. It holds within one py version: a version that changes the solver, such as solving long ropes in coloured blocks, changes the bits, so peers and replays must run the same py version. A snapshot saved by another version still restores, and then drifts apart. To keep it that way, your game has to follow a few rules too.
 
 ### Fixed tick
 
@@ -688,7 +688,7 @@ Netcode:
 Physics:
 
 - Joint chains (ball, hinge, prismatic, fixed) that hang still or carry a bending moment are stable at 1 x 4 substeps since PLAN item 15 was fixed; long hinge or slider cantilevers sag a few centimetres.
-- Ragdoll limits can be exceeded by about 0.17 rad for a tick or two on hard impacts at the default 4 iterations (0.05 at 8). Joints are spread over the workers by group (a chain, a ragdoll); one long rope is one group and stays on one worker. There is no ball-joint motor (use the ball drive).
+- Ragdoll limits can be exceeded by about 0.17 rad for a tick or two on hard impacts at the default 4 iterations (0.05 at 8). Joints are spread over the workers by group (a chain, a ragdoll); a group of 128 joints or more, such as a long rope, is solved in coloured blocks of 32. There is no ball-joint motor (use the ball drive).
 - Bullets: mesh and heightfield bullets and non-convex compound children are not swept; a slow round that spins very fast can clip a target; a moving target is tested at its end pose only. Setting the flag through `BodyRef(..).Flags` needs `RecountBullets()`; use `SetBullet`.
 - Projectiles: at most 4 hits per projectile per tick; a projectile that starts inside a shape gets whatever the cast reports for that case.
 - Meshes: heightfield against heightfield does not collide; no edge-edge axes; a body pair stops after 4,096 touching triangle pairs; mesh contacts are one-sided; `AddMesh` gives no mass, so dynamic meshes need `AddClosedMesh`.

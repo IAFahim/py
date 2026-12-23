@@ -10,7 +10,7 @@ namespace Py.Golden
 {
     public static unsafe class Scenarios
     {
-        public static readonly string[] Names = { "pile", "crowd", "town", "cars", "pile-persist", "town-rest", "soak", "town-lod" };
+        public static readonly string[] Names = { "pile", "crowd", "town", "cars", "pile-persist", "town-rest", "soak", "town-lod", "town-planar" };
 
         public static int DefaultTicks(string name) => name switch
         {
@@ -20,6 +20,7 @@ namespace Py.Golden
             "town" => 300,
             "town-rest" => 300,
             "town-lod" => 300,
+            "town-planar" => 300,
             "soak" => 1200,
             _ => 300
         };
@@ -29,9 +30,10 @@ namespace Py.Golden
             "pile" => Pile(ticks, workers, false),
             "pile-persist" => Pile(ticks, workers, true),
             "crowd" => CrowdRun(ticks, workers),
-            "town" => Town(ticks, workers, false, false),
-            "town-rest" => Town(ticks, workers, true, false),
-            "town-lod" => Town(ticks, workers, false, true),
+            "town" => Town(ticks, workers, false, false, false),
+            "town-rest" => Town(ticks, workers, true, false, false),
+            "town-lod" => Town(ticks, workers, false, true, false),
+            "town-planar" => Town(ticks, workers, false, false, true),
             "cars" => Cars(ticks, workers),
             "soak" => Soak.Run(ticks, workers),
             _ => throw new ArgumentException(name)
@@ -253,7 +255,7 @@ namespace Py.Golden
             return h;
         }
 
-        static ulong[] Town(int ticks, int workers, bool rest, bool lod)
+        static ulong[] Town(int ticks, int workers, bool rest, bool lod, bool planar)
         {
             const float dt = 1f / 60f;
             const int count = 196;
@@ -268,6 +270,7 @@ namespace Py.Golden
                 *w = World.Create(1024);
                 *sys = CharacterSystem.Create(count);
                 sys->Rest.Enabled = rest;
+                sys->PlanarGround = planar;
                 for (int i = 0; i < workers; i++) ctx[i] = CharacterContext.Create(32, i);
                 var rules = BasicRules.Create(inputs);
                 var p = StepParams.Default;
