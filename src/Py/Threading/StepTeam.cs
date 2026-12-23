@@ -16,15 +16,27 @@ namespace Py
         [FieldOffset(140)] internal int Away;
         [FieldOffset(144)] internal int Failed;
 
+        internal static unsafe void Init(StepShared* s)
+        {
+            s->Team.Claims = Taken;
+            s->Team.Closed = 1;
+        }
+
         internal static unsafe void Open(StepShared* s)
         {
             StepPool.Forget(s);
-            s->Team = default;
             Interlocked.Exchange(ref s->Team.Claims, Taken);
+            s->Team.Finished = 0;
+            s->Team.Arrived = 0;
+            s->Team.Sleepers = 0;
+            s->Team.Away = 0;
+            s->Team.Failed = 0;
+            Interlocked.Exchange(ref s->Team.Closed, 0);
         }
 
         internal static unsafe void Close(StepShared* s)
         {
+            Interlocked.Exchange(ref s->Team.Claims, Taken);
             Interlocked.Exchange(ref s->Team.Closed, 1);
             if (Volatile.Read(ref s->Team.Sleepers) > 0) StepPool.Wake();
         }
@@ -80,6 +92,25 @@ namespace Py
                 }
                 spins = 0;
             }
+        }
+
+        internal static unsafe int Help(StepShared* s)
+        {
+            if (Volatile.Read(ref s->Team.Closed) != 0) return -1;
+            int id = Claim(s, 0);
+            if (id < 0) return Volatile.Read(ref s->Team.Closed) != 0 ? -1 : 0;
+            bool ran = false;
+            try
+            {
+                StepPool.Run(s, id);
+                ran = true;
+            }
+            finally
+            {
+                if (!ran) Volatile.Write(ref s->Team.Failed, 1);
+                Interlocked.Increment(ref s->Team.Finished);
+            }
+            return 1;
         }
 
         static unsafe int Claim(StepShared* s, int want)

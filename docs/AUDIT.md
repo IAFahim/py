@@ -14,10 +14,10 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Module | Types | Methods | Kernels | Wrappers | Benchmarked | Missing | Alloc yes | Alloc no | Alloc measured | Alloc unknown | SIMD |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Py | 76 | 603 | 343 | 67 | 603 | 0 | 449 | 0 | 153 | 1 | 185 |
-| Py.Character | 34 | 243 | 109 | 37 | 243 | 0 | 107 | 0 | 136 | 0 | 49 |
+| Py | 76 | 604 | 344 | 67 | 604 | 0 | 450 | 0 | 153 | 1 | 186 |
+| Py.Character | 34 | 245 | 109 | 37 | 245 | 0 | 108 | 0 | 137 | 0 | 49 |
 | Py.Vehicles | 23 | 117 | 69 | 20 | 117 | 0 | 94 | 0 | 20 | 3 | 18 |
-| all | 133 | 963 | 521 | 124 | 963 | 0 | 650 | 0 | 309 | 4 | 252 |
+| all | 133 | 966 | 522 | 124 | 966 | 0 | 652 | 0 | 310 | 4 | 253 |
 
 ## Py
 
@@ -954,8 +954,9 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `World.WorkersFor(int)` | instance | Py.Micro: StepStageBench.WorkersFor | measured | no |
 | `World.Step()` | instance | Py.Micro: BulletBench.RestoreStepThousandBullets; Py.Micro: BulletBench.RestoreStepNoBullets; +16 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing | via ContactSolver.SolveHalf |
 | `World.Step(int)` | wrapper -> StepPool.Begin | Py.Micro: BulletMovingBench.RestoreStepSerial; Py.Micro: BulletMovingBench.RestoreStepFourWorkers; +10 more | yes: Py.Tests: BulletMovingTests.WarmStepsAgainstMovingBodiesAllocateNothing (allocates in StepPool.Grow on another path) | via ContactSolver.SolveHalf |
-| `World.Open(World*, int)` | kernel | Py.Micro: StepStageBench.OpenAndJoin | yes: Py.Tests: StepTeamTests.JoinedStepsAllocateNothingWarm | no |
-| `World.Join(World*)` | kernel | Py.Micro: StepStageBench.OpenAndJoin | yes: Py.Tests: StepTeamTests.JoinedStepsAllocateNothingWarm | via ContactSolver.SolveHalf |
+| `World.Open(World*, int)` | kernel | Py.Micro: StepStageBench.OpenAndJoin; Py.Micro: StepStageBench.OpenHelpAndJoin | yes: Py.Tests: StepHelpTests.HelpAllocatesNothingWarm | no |
+| `World.Join(World*)` | kernel | Py.Micro: StepStageBench.OpenAndJoin; Py.Micro: StepStageBench.OpenHelpAndJoin | yes: Py.Tests: StepHelpTests.HelpAllocatesNothingWarm | via ContactSolver.SolveHalf |
+| `World.Help(World*)` | kernel | Py.Micro: StepStageBench.HelpWithNoStepOpen; Py.Micro: StepStageBench.OpenHelpAndJoin | yes: Py.Tests: StepHelpTests.HelpAllocatesNothingWarm | via M.Max |
 | `World.TrySetCollider(int, int, ushort, in Filter)` | instance | Py.Micro: ColliderEditBench.Unchanged; Py.Micro: ColliderEditBench.Static; +2 more | yes: Py.Tests: WorldScratchTests.WarmColliderTracksAllocateNothingForEditsOrSimulation | via Wide.OverlapMask |
 | `World.CaptureDelta(byte*, int, byte*, byte*)` | wrapper -> SnapshotDelta.Encode | Py.Micro: DeltaBench.CaptureDelta | yes: Py.Tests: SnapshotDeltaTests.WarmDeltasAllocateNothing | via SnapshotDelta.Pack |
 | `World.CaptureDelta(byte*, int, byte*, int, byte*, int)` | wrapper -> SnapshotDelta.MaxEncodedSize | Py.Micro: DeltaBench.CaptureDeltaBounded | yes: Py.Tests: SnapshotDeltaTests.WarmDeltasAllocateNothing | via SnapshotDelta.Pack |
@@ -1180,6 +1181,8 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `CharacterSystem.Remove(int)` | instance | Py.Character.Bench: AttachRebindRemove.Run; Py.Character.Bench: AddRemove.Run; +1 more | yes: Py.Character.Tests: PlatformerSnapshotTests.RepeatedSavesAndRestoresAllocateNothingAfterWarmup | no |
 | `CharacterSystem.EnsureMaps(in World)` | instance | Py.Bench: SoakBench.Run; Py.Bench: Soak.Frame; +2 more | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing | via M.Max |
 | `CharacterSystem.BeginMaps(in World)` | instance | Py.Character.Bench: Bench.Step | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing via CharacterSystem.EnsureMaps | no |
+| `CharacterSystem.SetUpdateEvery(int, int)` | instance | Py.Character.Bench: SetUpdateEvery.Run | yes: Py.Character.Tests: BackendTests.QueriesBackendWarmTicksAllocateNothing | no |
+| `CharacterSystem.UpdateEvery(int)` | instance | Py.Character.Bench: UpdateEvery.Run | measured | no |
 | `CharacterSystem.CharacterOf(int)` | instance | Py.Character.Bench: CharacterOf.Run | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing via CharacterSystem.ApplyDeferredOrdered | no |
 | `CharacterSystem.PlatformOf(int)` | instance | Py.Character.Bench: PlatformOf.Run | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing via PlatformerSystem.UpdateRange | no |
 | `CharacterSystem.AddPlatform(in World, int)` | instance | Py.Character.Bench: PlatformAddRemove.Run | measured | via M.Max |
@@ -1196,7 +1199,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `CharacterSystem.BeginTick(in World)` | instance | Py.Bench: SoakBench.Run; Py.Bench: Soak.Frame; +1 more | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing | via M.Max |
 | `CharacterSystem.BeginTick()` | instance | Py.Character.Bench: UpdateRangeBackend.Run; Py.Character.Bench: BeginTickBackend.Run | yes: Py.Character.Tests: BackendTests.QueriesBackendWarmTicksAllocateNothing | no |
 | `CharacterSystem.BeginRange(int, int)` | instance | Py.Character.Bench: SystemUpdateRange.Run; Py.Character.Bench: SystemUpdateRangeBackend.Run; +4 more | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing via CharacterSystem.BeginTick | no |
-| `CharacterSystem.StepFor(World*, CharacterSystem*, CharacterContext*, int, float)` | instance | Py.Character.Bench: Update.Run; Py.Character.Bench: Prepare.Run; +64 more | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing via PlatformerSystem.UpdateRange | no |
+| `CharacterSystem.StepFor(World*, CharacterSystem*, CharacterContext*, int, float)` | instance | Py.Character.Bench: Update.Run; Py.Character.Bench: Prepare.Run; +65 more | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing via PlatformerSystem.UpdateRange | no |
 | `CharacterSystem.StepFor(CharacterSystem*, CharacterContext*, in Buf<Material>, int, float)` | instance | Py.Character.Bench: BackendStepFor.Run; Py.Character.Bench: BackendUpdate.Run | yes: Py.Character.Tests: BackendTests.QueriesBackendWarmTicksAllocateNothing via CharacterSystem.UpdateRange | no |
 | `CharacterSystem.UpdateRange<R>(ref World, ref R, ref CharacterContext, int, int, float)` | instance | Py.Character.Bench: UpdateRange.Run | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing via PlatformerSystem.UpdateRange | via M.Max |
 | `CharacterSystem.UpdateRange<R, W>(ref World, ref R, ref W, ref CharacterContext, int, int, float)` | wrapper -> CharacterUpdate.UpdateCharacter | Py.Character.Bench: UpdateRangeWorld.Run; Py.Character.Bench: UpdateRangeGeneric.Run | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing via PlatformerSystem.UpdateRange | via M.Max |
@@ -1231,7 +1234,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `CharacterUpdate.MovingPlatformDetection<W>(ref W, ref CharacterStep)` | kernel | Py.Character.Bench: Phases.Run; Py.Character.Bench: Bench.Step | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing via PlatformerSystem.UpdateRange | no |
 | `CharacterUpdate.ParentMomentum<W>(ref W, ref CharacterStep)` | kernel | Py.Character.Bench: Phases.Run; Py.Character.Bench: Bench.Step | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing via PlatformerSystem.UpdateRange | no |
 | `CharacterUpdate.ProcessStatefulHits(ref CharacterStep)` | kernel | Py.Character.Bench: Phases.Run; Py.Character.Bench: Bench.Step | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing via PlatformerSystem.UpdateRange | no |
-| `CharacterUpdate.UpdateCharacter<R, W>(ref R, ref W, ref CharacterStep)` | kernel | Py.Character.Bench: Bench.Step; Py.Character.Bench: GenericUpdate.Run; +1 more | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing via PlatformerSystem.UpdateRange | via M.Max |
+| `CharacterUpdate.UpdateCharacter<R, W>(ref R, ref W, ref CharacterStep)` | kernel | Py.Character.Bench: Bench.Step; Py.Character.Bench: Bench.SkipCost; +2 more | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing via PlatformerSystem.UpdateRange | via M.Max |
 | `CharacterUpdate.ApplyExternalAcceleration(ref CharacterStep)` | kernel | Py.Character.Bench: Phases.Run; Py.Character.Bench: Bench.Step | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing via PlatformerSystem.UpdateRange | no |
 | `CharacterUpdate.RecordDeferred(ref CharacterStep)` | kernel | Py.Character.Bench: Phases.Run; Py.Character.Bench: Bench.Step | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing via PlatformerSystem.UpdateRange | no |
 | `CharacterUpdate.Initialize<R, W>(ref R, ref W, ref CharacterStep, float)` | kernel | Py.Character.Bench: Phases.Run; Py.Character.Bench: Bench.Step | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing via PlatformerSystem.UpdateRange | no |
