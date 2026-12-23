@@ -148,6 +148,7 @@ namespace Py
             }
 
             var target = M.Conjugate(joint.FrameA.rot) * targetLocal * joint.FrameB.rot;
+            if (joint.EnableLimit != 0) target = LimitTarget(joint, target);
             if (M.Dot(target, joint.Drive.Target) < 0f) target = new Q(-target.x, -target.y, -target.z, -target.w);
             if (joint.EnableDrive != 0 && joint.Drive.Target.Equals(target) && joint.Drive.Stiffness == stiffness
                 && joint.Drive.Damping == damping && joint.Drive.MaxTorque == torque) return false;
@@ -180,7 +181,9 @@ namespace Py
         public static V3 RootPullDelta(V3 position, V3 velocity, V3 target, float invMass, float dt, float stiffness, float damping, float maxForce)
         {
             if (!(invMass > 0f && dt > 0f && maxForce > 0f)) return V3.Zero;
-            var force = (target - position) * M.Max(stiffness, 0f) - velocity * M.Max(damping, 0f);
+            float k = M.Max(stiffness, 0f);
+            float c = M.Max(damping, 0f) + dt * k;
+            var force = ((target - position) * k - velocity * c) * (1f / (1f + invMass * dt * c));
             return M.ClampLength(force, maxForce) * (invMass * dt);
         }
 

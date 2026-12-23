@@ -153,9 +153,9 @@ public unsafe class PoweredRagdollTests
                     var b = w.Bodies[j.BodyB].Pose * j.FrameB;
                     var s = Joint.SwingTwist(a.rot, b.rot);
                     float y = s.y / j.MinDistance, z = s.z / j.MaxDistance;
-                    Assert.InRange(M.Length(a.pos - b.pos), 0f, 0.05f);
-                    Assert.InRange(s.x, j.LowerAngle - 0.12f, j.UpperAngle + 0.12f);
-                    Assert.InRange(y * y + z * z, 0f, 1.65f);
+                    Assert.InRange(M.Length(a.pos - b.pos), 0f, 0.01f);
+                    Assert.InRange(s.x, j.LowerAngle - 0.05f, j.UpperAngle + 0.05f);
+                    Assert.InRange(y * y + z * z, 0f, 1.1f);
                     Assert.InRange(M.Length(w.Motions[j.BodyB].Linear), 0f, 12f);
                 }
             }
@@ -287,6 +287,61 @@ public unsafe class PoweredRagdollTests
         finally { w.Dispose(); }
     }
 
+    [Theory]
+    [InlineData(240f, 30f, 90f)]
+    [InlineData(2000f, 30f, 1e6f)]
+    [InlineData(10000f, 30f, 1e6f)]
+    public void DriveTargetsOutsideTheLimitsSettleOnTheConeAndTwistBounds(float stiffness, float damping, float maxTorque)
+    {
+        var w = World.Create();
+        try
+        {
+            w.Gravity = V3.Zero;
+            int shape = w.Shapes.AddCapsule(new V3(0.1f, 0f, 0f), new V3(0.4f, 0f, 0f), 0.1f);
+            int arm = w.AddDynamic(shape, Pose.Identity, 2f, Filter.Default);
+            int id = w.AddJoint(Joint.ConeTwist(Joint.World, Pose.Identity, arm, Pose.Identity, 0.6f, -0.25f, 0.25f));
+            ReadOnlySpan<int> joints = stackalloc int[] { id };
+            ReadOnlySpan<Q> targets = stackalloc Q[] { M.AxisAngle(M.Normalize(new V3(0.3f, 0.2f, 1f)), 2.6f) };
+            ReadOnlySpan<BoneGains> gains = stackalloc BoneGains[] { new BoneGains { Stiffness = stiffness, Damping = damping, MaxTorque = maxTorque } };
+            for (int i = 0; i < 300; i++)
+            {
+                Ragdoll.Drive(ref w, joints, targets, gains);
+                w.Step();
+            }
+            var s = Joint.SwingTwist(Q.Identity, w.Bodies[arm].Pose.rot);
+            float y = s.y / 0.6f, z = s.z / 0.6f;
+            Assert.InRange(MathF.Sqrt(y * y + z * z), 0.98f, 1.02f);
+            Assert.InRange(s.x, 0.24f, 0.26f);
+            Assert.InRange(M.Length(w.Motions[arm].Angular), 0f, 1e-3f);
+            Assert.InRange(M.Length(w.Bodies[arm].Pose.pos), 0f, 1e-4f);
+        }
+        finally { w.Dispose(); }
+    }
+
+    [Theory]
+    [InlineData(0.5f, 800f, 120f)]
+    [InlineData(2f, 800f, 300f)]
+    [InlineData(1f, 40000f, 100f)]
+    public void RootPullSettlesLightAndHeavilyDampedPelvises(float mass, float stiffness, float damping)
+    {
+        var w = World.Create();
+        try
+        {
+            w.Gravity = V3.Zero;
+            int shape = w.Shapes.AddSphere(V3.Zero, 0.2f);
+            int body = w.AddDynamic(shape, Pose.Identity, mass, Filter.Default);
+            var target = new Pose(Q.Identity, new V3(1f, 0.5f, -0.5f));
+            for (int tick = 0; tick < 300; tick++)
+            {
+                Ragdoll.PullRoot(ref w, body, target, w.FixedDelta, stiffness, damping, 1600f);
+                w.Step();
+            }
+            Assert.InRange(M.Length(w.Bodies[body].Pose.pos - target.pos), 0f, 0.005f);
+            Assert.InRange(M.Length(w.Motions[body].Linear), 0f, 0.01f);
+        }
+        finally { w.Dispose(); }
+    }
+
     [Fact]
     public void SnapIsCappedInBoneOrderAndPreservesTheAnchorAndLimits()
     {
@@ -324,8 +379,14 @@ public unsafe class PoweredRagdollTests
         var relative = M.AxisAngle(M.Normalize(new V3(0f, 1f, 1f)), 1.2f) * M.AxisAngle(V3.Right, 0.9f);
         var targetLocal = frameA.rot * relative * M.Conjugate(frameB.rot);
         var gains = new BoneGains { Stiffness = 100f, Damping = 10f, MaxTorque = 50f };
+        var inside = M.AxisAngle(M.Normalize(new V3(0f, 1f, 1f)), 0.2f) * M.AxisAngle(V3.Right, 0.1f);
+        Assert.True(Ragdoll.DriveJoint(ref j, frameA.rot * inside * M.Conjugate(frameB.rot), gains));
+        Assert.InRange(M.Length(M.AngularDelta(inside, j.Drive.Target)), 0f, 1e-5f);
         Assert.True(Ragdoll.DriveJoint(ref j, targetLocal, gains));
-        Assert.InRange(M.Length(M.AngularDelta(relative, j.Drive.Target)), 0f, 1e-5f);
+        var driven = Joint.SwingTwist(Q.Identity, j.Drive.Target);
+        float dy = driven.y / j.MinDistance, dz = driven.z / j.MaxDistance;
+        Assert.InRange(dy * dy + dz * dz, 0.9999f, 1.0001f);
+        Assert.InRange(driven.x, 0.19999f, 0.20001f);
         Assert.False(Ragdoll.DriveJoint(ref j, new Q(-targetLocal.x, -targetLocal.y, -targetLocal.z, -targetLocal.w), gains));
         j.AngularImpulse = V3.Up;
         Assert.True(Ragdoll.DriveJoint(ref j, targetLocal, gains, 0.5f));
