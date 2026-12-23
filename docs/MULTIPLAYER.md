@@ -224,14 +224,15 @@ Two ways to make state small, depending on what the client needs.
 **Whole-world deltas** (`SnapshotDelta`, `World.CaptureDelta`/`RestoreDelta`) encode a snapshot against one the client already acknowledged and decode it back bit for bit. Use them when the client must hold the exact world (rollback, joining, spectating a replay). The vehicle loop's default mode sends these.
 
 ```csharp
-for (int t = 0; t < 120; t++) server.Step();
 int baselineLength = server.SnapshotSize;
 server.Capture(baseline);
 client.Restore(baseline);
 for (int t = 0; t < 10; t++) server.Step();
-int n = server.CaptureDelta(baseline, baselineLength, scratch, delta);
-bool ok = client.RestoreDelta(baseline, baselineLength, delta, n, scratch, room) > 0;
+int n = server.CaptureDelta(baseline, baselineLength, scratch, room, delta, deltaRoom);
+bool ok = n > 0 && client.RestoreDelta(baseline, baselineLength, delta, n, scratch, room) > 0;
 ```
+
+Snapshots grow as bodies come into contact, so size `scratch` from `SnapshotSize` when you capture, with headroom, and `delta` from `SnapshotDelta.MaxEncodedSize` of that. Pass both lengths, as above: `CaptureDelta` then returns -1 instead of writing past a buffer that has become too small. The overload without lengths trusts the caller and writes `SnapshotSize` bytes to `scratch`.
 
 **Quantised body state with relevancy** (`BodyStates`, `StatePacket`, `StateSender`/`StateReceiver`) sends only poses and velocities, rounded to a grid (positions to 2^-10 m, rotations as 15-bit smallest-three, velocities to 2^-8), only for bodies that changed, and only those the `StateView` picks: near the player, within a byte budget, most important first with starvation-free priorities. The trick that keeps prediction exact: the server quantises its own bodies every send tick (`QuantiseWorldBodies`), so what it simulates is exactly what clients receive, and the client quantises its prediction the same way.
 
@@ -621,6 +622,7 @@ for (int t = 0; t < ticks; t++) world.Step(world.WorkersFor(workers));
 - **Workers.** `world.Step(workers)` splits every phase over threads with the same result. `world.WorkersFor(most)` picks fewer threads for small worlds (about one per 250 awake bodies), where waking threads costs more than it saves.
 - **Sleeping.** Bodies that stay below `SleepVelocity` for `SleepTime` seconds sleep and cost almost nothing until something touches them. A negative `SleepVelocity` turns sleeping off. Settled piles are where most of the frame savings in the table come from.
 - **Persistent contacts.** On by default: the step reuses contact manifolds while bodies barely move (1 mm and 1 mrad since the last full collide, at most 32 ticks). On 50,000 boxes it cuts narrowphase from 23 to 6 ms on 4 workers. Set `Solver.DisablePersistentContacts = true` (or `Solver.PersistentContacts = false`) for the exact old narrowphase. The setting changes the bits and is stored in the snapshot, so a restore makes every peer agree. With it on, snapshots carry the contact cache: they are larger (about 15 % in a 200-body pile) and a tick that spawns or removes bodies sends a larger delta.
+- **Far characters.** `CharacterSystem.SetUpdateEvery(i, n)` gives a character far from every player a full update only every `n`th tick, with the missed time, spread across ticks by body id. The rule reads only per-character state that `CharacterSystem.Save` carries, so every thread split agrees and rollback replays it. Intervals change the simulation, so they are game state, not a render setting: in lockstep, derive them from state every peer has (for example the distance to the nearest player, never a peer's own camera) and set them at the same point of the tick; with a server, the server sets them and clients predict with the same intervals. Off by default. See [GETTING_STARTED.md](GETTING_STARTED.md#far-characters-update-them-less-often) for what a held character does; 10 % near and 90 % at 4 cost about 0.42 of all at 1.
 - **Add the host setting** from the README (`TieredCompilation.CallCountingDelayMs = 0`) to a .NET server, or the first seconds run on unoptimised code.
 - **Range kernels for hosts.** Hot work is a static kernel that takes a range, so your own job system can split it. Any split gives the same bits as one call. `VolumeKernels.ApplyRange`, `ProjectileKernels.StepRange`, `ClothKernels`, `CharacterSystem.UpdateRange` and `PlatformerSystem.UpdateRange` all work this way.
 
@@ -686,7 +688,7 @@ Netcode:
 Physics:
 
 - Joint chains (ball, hinge, prismatic, fixed) that hang still or carry a bending moment are stable at 1 x 4 substeps since PLAN item 15 was fixed; long hinge or slider cantilevers sag a few centimetres.
-- Ragdoll limits can be exceeded by about 0.17 rad for a tick or two on hard impacts at the default 4 iterations (0.05 at 8). Joints are solved on one thread. There is no ball-joint motor (use the ball drive).
+- Ragdoll limits can be exceeded by about 0.17 rad for a tick or two on hard impacts at the default 4 iterations (0.05 at 8). Joints are spread over the workers by group (a chain, a ragdoll); one long rope is one group and stays on one worker. There is no ball-joint motor (use the ball drive).
 - Bullets: mesh and heightfield bullets and non-convex compound children are not swept; a slow round that spins very fast can clip a target; a moving target is tested at its end pose only. Setting the flag through `BodyRef(..).Flags` needs `RecountBullets()`; use `SetBullet`.
 - Projectiles: at most 4 hits per projectile per tick; a projectile that starts inside a shape gets whatever the cast reports for that case.
 - Meshes: heightfield against heightfield does not collide; no edge-edge axes; a body pair stops after 4,096 touching triangle pairs; mesh contacts are one-sided; `AddMesh` gives no mass, so dynamic meshes need `AddClosedMesh`.

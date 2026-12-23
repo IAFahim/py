@@ -25,7 +25,7 @@ public static unsafe class Program
         Barrier? start, done;
         volatile bool stop;
 
-        public Bench(int count, int workers, bool rest = false, bool idle = false)
+        public Bench(int count, int workers, bool rest = false, bool idle = false, int lodEvery = 1, int lodNear = 0)
         {
             Workers = workers;
             Count = count;
@@ -83,6 +83,12 @@ public static unsafe class Program
                 Inputs.Add(default);
             }
             Rules.Inputs = Inputs;
+            if (lodEvery > 1)
+                for (int i = 0; i < count; i++)
+                {
+                    bool near = lodNear == 1 ? i < count / 10 : lodNear == 0 && i % 10 == 0;
+                    Sys->SetUpdateEvery(i, near ? 1 : lodEvery);
+                }
             W->UpdateBroadphase();
             Sys->EnsureMaps(*W);
 
@@ -290,6 +296,40 @@ public static unsafe class Program
             HarnessMs += ((t0 - h0) + (t3 - h1)) * f;
         }
 
+        public double SkipCost()
+        {
+            var saved = new Buf<CharacterLod>(Count);
+            saved.CopyFrom(Sys->Lods);
+            Sys->Lods.Resize(Count);
+            long skips = Skips();
+            var rules = Rules;
+            var env = new PyCharacterWorld(W, Sys);
+            long best = long.MaxValue;
+            for (int r = 0; r < 20; r++)
+            {
+                for (int i = 0; i < Count; i++) Sys->Lods.Ptr[i] = new CharacterLod { Every = 64, Target = 64 };
+                long t0 = Stopwatch.GetTimestamp();
+                for (int i = 0; i < Count; i++)
+                {
+                    var s = Sys->StepFor(W, Sys, Contexts, i, Dt);
+                    CharacterUpdate.UpdateCharacter(ref rules, ref env, ref s);
+                }
+                long t = Stopwatch.GetTimestamp() - t0;
+                if (t < best) best = t;
+            }
+            Sys->Lods.CopyFrom(saved);
+            saved.Dispose();
+            Contexts[0].Skips = skips - (Skips() - Contexts[0].Skips);
+            return best * 1e9 / Stopwatch.Frequency / Count;
+        }
+
+        public long Skips()
+        {
+            long r = 0;
+            for (int i = 0; i < Workers; i++) r += Contexts[i].Skips;
+            return r;
+        }
+
         public long Rests()
         {
             long r = 0;
@@ -351,6 +391,8 @@ public static unsafe class Program
         if (args.Length > 0 && args[0] == "methods") return Methods.Run();
         if (args.Length > 0 && args[0] == "rollback") return RollbackBench.Run(args.Length > 1 ? int.Parse(args[1]) : 10_000, args.Length > 2 ? int.Parse(args[2]) : 120);
         if (args.Length > 0 && args[0] == "platformer") return PlatformerBench.Run(args.Length > 1 ? int.Parse(args[1]) : 10_000, args.Length > 2 ? int.Parse(args[2]) : 120);
+        if (args.Length > 0 && args[0] == "cast-corpus") return CastCorpus.Run(args.Length > 1 ? int.Parse(args[1]) : 10_000, args.Length > 2 ? int.Parse(args[2]) : 60, args.Length > 3 ? args[3] : "cast-corpus.bin");
+        if (args.Length > 0 && args[0] == "lod") return RunLod(args.Length > 1 ? int.Parse(args[1]) : 10_000, args.Length > 2 ? int.Parse(args[2]) : 200, args.Length > 3 ? ParseWorkers(args[3]) : new[] { 1 }, args.Length > 4 ? int.Parse(args[4]) : 4, args.Length > 5 ? args[5] : "spread");
         if (args.Length > 0 && args[0] == "phases") return RunPhases(args.Length > 1 ? int.Parse(args[1]) : 10_000, args.Length > 2 ? int.Parse(args[2]) : 120);
         int count = args.Length > 0 ? int.Parse(args[0]) : 100_000;
         int frames = args.Length > 1 ? int.Parse(args[1]) : 120;
@@ -392,6 +434,54 @@ public static unsafe class Program
         var result = new int[parts.Length];
         for (int i = 0; i < parts.Length; i++) result[i] = int.Parse(parts[i]);
         return result;
+    }
+
+    static int RunLod(int count, int frames, int[] counts, int every, string near)
+    {
+        int lodNear = near == "block" ? 1 : near == "none" ? 2 : 0;
+        string layout = lodNear == 1 ? "10% near every tick in one block of the grid, 90% far" : lodNear == 2 ? "all far" : "every 10th character near every tick, 90% far";
+        Console.WriteLine($"py character lod: {count} characters, {frames} frames, {layout} every {every}, in-process A/B frame by frame, {RuntimeInformation.FrameworkDescription}, {RuntimeInformation.ProcessArchitecture}");
+        int exit = 0;
+        foreach (int workers in counts)
+        {
+            using var a = new Bench(count, workers);
+            using var b = new Bench(count, workers, lodEvery: every, lodNear: lodNear);
+            for (int i = 0; i < 60; i++)
+            {
+                a.Step();
+                b.Step();
+            }
+            a.ResetTimers();
+            b.ResetTimers();
+            long alloc0 = GC.GetAllocatedBytesForCurrentThread();
+            long skips0 = b.Skips();
+            for (int i = 0; i < frames; i++)
+            {
+                if ((i & 1) == 0)
+                {
+                    a.Step();
+                    b.Step();
+                }
+                else
+                {
+                    b.Step();
+                    a.Step();
+                }
+            }
+            long alloc = GC.GetAllocatedBytesForCurrentThread() - alloc0;
+            double skipped = (b.Skips() - skips0) / ((double)count * frames);
+            var (ga, sa, ba) = a.Check();
+            var (gb, sb, bb) = b.Check();
+            if (ba > 0 || bb > 0 || gb < count / 2 || sb < 1f)
+            {
+                Console.WriteLine($"  verification failed: all-every-tick grounded {ga}, speed {sa:F2}, bad {ba}; lod grounded {gb}, speed {sb:F2}, bad {bb}");
+                exit = 1;
+            }
+            double ca = a.CharacterMs / frames, cb = b.CharacterMs / frames, oa = a.OtherMs / frames, ob = b.OtherMs / frames;
+            double skipNs = b.SkipCost();
+            Console.WriteLine($"  {workers} worker(s): every tick {ca:F2} ms ({ca * 1e6 / count:F1} ns per character per tick), lod {cb:F2} ms ({cb * 1e6 / count:F1} ns), ratio {cb / ca:F3}, {ca / cb:F2}x; other {oa:F2} / {ob:F2} ms; skipped {100.0 * skipped:F1}%; grounded {ga}/{gb}, mean speed {sa:F2}/{sb:F2}; main-thread alloc {alloc} B; a skipped character costs {skipNs:F1} ns");
+        }
+        return exit;
     }
 
     static int RunPhases(int count, int frames)

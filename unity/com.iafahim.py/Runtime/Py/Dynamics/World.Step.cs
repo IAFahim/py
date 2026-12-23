@@ -70,6 +70,12 @@ namespace Py
             }
         }
 
+        public static int Help(World* world)
+        {
+            var s = world->dyn.Shared;
+            return s == null ? -1 : StepTeam.Help(s);
+        }
+
         internal readonly int StepJoined => dyn.Shared == null ? 0 : Volatile.Read(ref dyn.Shared->Team.Arrived);
 
         internal readonly int StepWorkersOut => dyn.Shared == null ? -1 : Volatile.Read(ref dyn.Shared->Team.Away);
@@ -93,9 +99,13 @@ namespace Py
         {
             if (dyn.Shared == null)
             {
-                dyn.SharedRaw = (IntPtr)PyMemory.Alloc(sizeof(StepShared) + 64, 64);
-                dyn.Shared = (StepShared*)(((long)dyn.SharedRaw + 63) & ~63L);
-                *dyn.Shared = default;
+                var raw = PyMemory.Alloc(sizeof(StepShared) + 64, 64);
+                var shared = (StepShared*)(((long)raw + 63) & ~63L);
+                *shared = default;
+                StepTeam.Init(shared);
+                dyn.SharedRaw = (IntPtr)raw;
+                Interlocked.MemoryBarrier();
+                dyn.Shared = shared;
             }
             if (dyn.Workers.Length < workers)
             {
@@ -183,7 +193,7 @@ namespace Py
             GatherBodies();
             Lap(5);
             BuildManifolds(dt);
-            float hz = M.Min(Solver.ContactHertzOr, 0.25f / h);
+            float hz = M.Min(Solver.ContactHertz > 0f ? Solver.ContactHertz : M.Max(Solver.ContactHertzOr, 0.125f / h), 0.25f / h);
             var contactSoft = Soft.Make(hz, Solver.ContactDampingOr, h);
             var staticSoft = Soft.Make(2f * hz, Solver.ContactDampingOr, h);
             var jointSoft = Soft.Make(M.Min(Solver.JointHertzOr, 0.25f / h), Solver.JointDampingOr, h);
@@ -194,7 +204,7 @@ namespace Py
             for (int s = 0; s < subs; s++)
             {
                 IntegrateGravity(h);
-                WarmStartJoints();
+                WarmStartJoints(h, jointSoft);
                 WarmStartContacts();
                 SolveJoints(h, jointSoft, true);
                 SolveContacts(sp, true);
@@ -203,7 +213,6 @@ namespace Py
                 Lap(11);
                 SolveJoints(h, jointSoft, false);
                 SolveContacts(sp, false);
-                AccumulateJointTotals();
                 Lap(10);
             }
             ApplyRestitution(Solver.RestitutionThresholdOr);
