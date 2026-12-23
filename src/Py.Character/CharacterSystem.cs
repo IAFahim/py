@@ -23,6 +23,7 @@ namespace Py.Character
         public Buf<int> StaticRegionIds;
         public int StaticEpoch;
         public CharacterRest Rest;
+        public bool PlanarGround;
         public ulong StaticKey;
         public Aabb* StaticSource;
         public const int StaticRegionCapacity = 8;

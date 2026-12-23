@@ -1,5 +1,71 @@
 # Py performance
 
+## Closed-form ground probe on boxes (opt-in), 22 December 2026
+
+`CharacterSystem.PlanarGround` is off by default. When it is on, the ground probe in `GroundDetection` computes its hit on a box in closed form instead of running the capsule–box sweep. Nothing else changes: every other body the probe meets, and every other query of the update, goes through the same path as before. With the setting off, every golden and digest is unchanged.
+
+The setting works on the character's own scoped queries. With `UseWorldQueries` on, the probe always runs the full sweep, so those two query modes give different bits when the setting is on. A box face more than 256 m from the box centre also uses the full sweep, because float rounding there can exceed the probe tolerance. `PlatformerSnapshot` saves and restores the setting along with `Rest`. With the setting off, the cast loop is a separate copy that never tests it.
+
+### What it computes
+
+`PlanarBoxCast.Cast` takes the moving capsule or sphere, the sweep and one box at its current pose (static, kinematic or dynamic). It answers only when the whole capsule segment lies outside exactly one face slab of the box and inside the other two slabs, which means the closest feature is that face. Then the first contact is where the lowest end of the segment reaches the face plane plus both radii. The fraction uses the same step as the sweep, `(gap − tolerance / 2) / closing speed`, and the lowest end must still be over the face at that fraction. A sweep that moves away from the face, or stops short of it while staying over it, is a miss. In every other case it returns "unknown" and the full sweep runs. Those cases include touching or penetrating starts, a level capsule, leaving the face during the sweep, and two or more outside slabs.
+
+This is not a reuse of last frame's hit. It needs no per-character state, nothing in snapshots and no invalidation. The probe still gathers its region, so the gather happens no matter what. The full sweep needed about 2 distance calls per ground hit, and the closed form replaces them with three quaternion rotations and a few multiplies.
+
+### Correctness bounds
+
+- Over 20,000 random box, capsule and sphere sweeps, 14,067 were decided: 8,944 hits and 5,123 misses. Every decided case agreed with `Narrow.CastShape` on hit or miss. The largest differences were 5.2e-7 m along the sweep, 1.4e-6 in `1 − n·n'` and 2.2e-5 m in the contact point. The boxes include rotated, bevelled, axis-aligned and very flat ones, up to 200 m from the origin.
+- One update from the same saved state, done 20 times in `Town` (100 characters), with the setting on and off: no character changed its grounded flag, and the largest position difference was 0. Snapping rounds both results to the same position. The runs do diverge over hundreds of frames, because the ground normal differs in its last bits, so `town-planar` has its own golden.
+- Determinism: `town-planar` gives the same digests at 1 and 4 workers and with `DOTNET_EnableHWIntrinsic=0`. `PlanarGroundTests` checks shuffled batches on 4 contexts, a 4-thread update, rollback and resimulation, and 0 B on warm ticks.
+
+### Results
+
+`Py.Character.Bench ab N F planar` runs two worlds in one process, one with the setting off (A) and one with it on (B). Their frames alternate. It was pinned to one core (`taskset -c 2`) of the shared 4-core Xeon, with other workers busy, and the bench reports ns per character update.
+
+| Characters | Rounds | A ns | B ns | B/A |
+|---|---|---|---|---|
+| 10,000, 60 frames per round | 5 | 1,056 to 1,101 | 981 to 1,029 | 0.912, 0.929, 0.935, 0.937, 0.941 |
+| 10,000, 60 frames per round, another run | 6 | 1,354 to 1,562 | 1,264 to 1,455 | 0.919, 0.925, 0.931, 0.931, 0.931, 0.934 |
+| 100,000, 20 frames per round | 3 | 1,147 to 1,281 | 1,071 to 1,239 | 0.918, 0.933, 0.967 |
+
+An A/A run (both off) gave 0.990 to 1.005. In the bench scene, the closed form answers 86% of ground-probe box tests, almost all of them hits. The other 13% fall back to the sweep. The default path is unchanged: processes alternating main and this branch, `Py.Character.Bench 10000 120 1`, gave 9.98, 9.98, 10.01, 9.94 and 11.44 ms on main, against 10.16, 9.91, 10.05, 10.73 and 11.76 ms on the branch.
+
+The earlier estimate of 20 to 30% assumed the probe also skipped a region gather. It cannot, because the movement casts need the same region in the same update. A temporary build that cast against the floor twice measured the floor sweep at 107 to 120 ns per update (0.93 floor sweeps per update), so 7% is close to the most this saves.
+
+```sh
+dotnet build py.slnx -c Release
+taskset -c 2 dotnet benchmarks/Py.Character.Bench/bin/Release/net10.0/Py.Character.Bench.dll ab 10000 60 planar 1 6
+taskset -c 2 dotnet benchmarks/Py.Character.Bench/bin/Release/net10.0/Py.Character.Bench.dll ab 100000 20 planar 1 3
+```
+
+## Region reuse across frames and the rigid-body step: measured, not changed, 22 December 2026
+
+### Reusing a character's region across frames
+
+A character's candidate list could be kept from one frame to the next with the same bits. Candidates are sorted by id in `CandidateBlocks.Pack`, and every query tests them again with `DynamicGrid.Accept`. So any kept list that is a superset of this frame's list gives identical hits. The list stays a superset while each body's bounds have moved less than the fat margin, minus the character's own movement. Proving that needs a drift bound: the largest change in any dynamic body's bounds since the list was gathered. That bound could be computed in the grid build.
+
+Measured in the bench scene (`Py.Character.Bench`, after 60 warm frames, 60 frames sampled), the largest per-frame bounds displacement of any dynamic body was:
+
+- 10,000 characters: median 0.25 m, range 0.18 to 0.71 m.
+- 100,000 characters: median 0.46 m, range 0.22 to 1.09 m.
+
+The median body moves 0.12 m per frame and the 95th percentile 0.165 m, so even a drift bound per grid cell grows by about 0.12 to 0.17 m per frame near a moving character. Add the character's own movement of about 0.12 m, and a kept list needs a fat margin of at least about 0.3 to 0.6 m to survive a single frame. The query-margin sweep in `character-query-margin` already measured what a fatter region costs: a 0.75 m margin is 6 to 9% slower than 0.1 m because every query carries more candidates. That is about as much as reuse would save (the whole gather is about 210 ns of a 1 µs update, run 1.17 times). In a moving crowd it does not pay. Where bodies are still it would, but resting characters already skip the work (`CharacterSystem.Rest`). No code was added.
+
+### Rigid-body step, `solver 10000`, one worker
+
+Laps from a `-p:PyPhases=true` build of main, settled ms per step (`taskset -c 2`, shared VM):
+
+| Stage | persistent off, sleeping on (the bench default) | persistent off, `nosleep` | persistent on, `nosleep` |
+|---|---:|---:|---:|
+| step (settled) | 37.3 | 39.3 | 28.6 |
+| narrow | 14.3 (38%) | 14.5 (37%) | 5.1 (18%) |
+| solve | 9.3 (25%) | 12.2 (31%) | 10.9 (38%) |
+| prepare | 4.6 (12%) | 5.0 (13%) | 5.2 (18%) |
+| pairs | 3.1 (8%) | 3.1 (8%) | 3.5 (12%) |
+| store warm | 2.5 (7%) | 1.1 (3%) | 1.1 (4%) |
+
+The bench turns persistent contacts off, although they are the library default since PR 87. With them on and sleeping on (`solver 10000 persist`), the pile sleeps completely and a settled step takes 2.0 ms. Persistent contacts reuse 97.3% of the manifolds there. So "skip settled islands" is already what the default does. In the bench default the pile is one island in which 9,056 of 10,000 boxes keep sliding at 2 to 6 cm/s, so no island can be skipped without changing results. Once narrowphase is reused, the contact solve is the largest stage: 10.9 ms for 81,300 points: about 134 ns per point per step, or 34 ns per point for each of the 4 substeps. It already runs 4-lane SoA blocks in `Vector128`. The earlier 8-wide attempt was slower (see `core/perf`). No same-bits change was tried in this pass.
+
 ## Long ropes in blocks, 22 December 2026
 
 A joint group is solved in index order on one worker, so one long rope used to stay on one worker. Now a group of 128 joints or more is cut into blocks of 32 consecutive joints. The blocks are coloured greedily so that no two blocks of a colour write the same body (a rope gets two colours), and each colour is one stage: stage 0 holds every small group and the first colour's blocks, stage 1 the next colour's, with a barrier between stages. Blocks of a stage are spread over the workers and fed to the ball-joint lanes like groups. The block plan depends only on the scene, and it is used on every worker count, one included (also on netstandard2.1), so a long rope gives the same bits on any worker count.
