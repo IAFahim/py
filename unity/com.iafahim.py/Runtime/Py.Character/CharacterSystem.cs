@@ -3,7 +3,7 @@ using System.Runtime.CompilerServices;
 
 namespace Py.Character
 {
-    public unsafe struct CharacterSystem : IDisposable
+    public unsafe partial struct CharacterSystem : IDisposable
     {
         public Buf<CharacterState> States;
         public Buf<CharacterProperties> Props;
