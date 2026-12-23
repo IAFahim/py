@@ -390,7 +390,7 @@ To keep your game deterministic:
 
 ## What it holds
 
-- **Core** (`src/Py`): math with deterministic trig, shapes (sphere, capsule, box, cylinder, convex hull, triangle, quad, mesh, heightfield, compound), collision filters and materials shaped like Unity Physics, a BVH broadphase, and queries (raycast, shape cast, signed point and shape distances, overlap) with GJK and EPA.
+- **Core** (`src/Py`): math with deterministic trig, shapes (sphere, capsule, box, cylinder, convex hull, triangle, quad, mesh, heightfield, compound), collision filters, per-triangle mesh surfaces, material-pair overrides for friction and restitution, a BVH broadphase, and queries (raycast, shape cast, signed point and shape distances, overlap) with GJK and EPA.
 - **Characters** (`src/Py.Character`): kinematic collide-and-slide, grounding, steps, slopes, ground snapping, moving platforms, and pushing other bodies.
 - **Vehicles** (`src/Py.Vehicles`): wheel casts, suspension, tyre friction, engine and gearbox.
 - **Rigid bodies** (`World.Step`): swept pair finding, contact manifolds, a soft-step solver with friction, restitution and warm starting, speculative contacts, joints (ball, distance and rope, hinge with limits and motor, prismatic, cone-twist, fixed, breakable, ball drives), and contact and trigger events.

@@ -21,6 +21,7 @@ namespace Py
         public Buf<Motion> Motions;
         public Buf<Aabb> Bounds;
         public Buf<Material> Materials;
+        Buf<MaterialPair> materialPairs;
         public Buf<ModeSpan> Spans;
         public Buf<Push> Pushes;
         public Buf<int> StaticIds;
@@ -420,6 +421,7 @@ namespace Py
             Motions.Dispose();
             Bounds.Dispose();
             Materials.Dispose();
+            materialPairs.Dispose();
             Spans.Dispose();
             Pushes.Dispose();
             StaticIds.Dispose();

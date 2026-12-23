@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 
 namespace Py
 {
@@ -22,6 +23,15 @@ namespace Py
         }
 
         public readonly ref Shape this[int id] => ref Shapes.Ptr[id];
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public readonly ushort HitMaterial(int shape, int key, ushort fallback)
+        {
+            ref var s = ref Shapes.Ptr[shape];
+            if (s.Type != ShapeType.Mesh || (uint)key >= (uint)s.Count2) return fallback;
+            ushort material = Triangles.Ptr[s.Data2 + key].Material;
+            return material == 0 ? fallback : material;
+        }
 
         public int AddSphere(V3 center, float radius)
         {
