@@ -30,7 +30,7 @@ namespace Py
 
     public unsafe partial struct World
     {
-        const int RayBlock = 16;
+        public const int RayBlock = 16;
         const int RayLanes = 16;
         const int RayPending = 64;
 

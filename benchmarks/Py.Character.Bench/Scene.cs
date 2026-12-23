@@ -302,6 +302,8 @@ public static unsafe class Scene
     struct Tracked : IOp { public float Run(int i) => Sys->Tracked(crate).PointDisplacement(Ground[i].Position).x; }
     struct StatefulCount : IOp { public float Run(int i) => Sys->StatefulCount(i); }
     struct StatefulAt : IOp { public float Run(int i) => Sys->StatefulAt(i, i & 7).Hit.Hit.Normal.y; }
+    struct SetUpdateEvery : IOp { public float Run(int i) { Sys->SetUpdateEvery(i, 1); return Sys->Lods.Length; } }
+    struct UpdateEvery : IOp { public float Run(int i) => Sys->UpdateEvery(i); }
     struct ClearDeferred : IOp { public float Run(int i) { Ctx->Deferred.Add(Impulses[i & 63]); Ctx->ClearDeferred(); return Ctx->Deferred.Length; } }
 
     struct AddRemove : IOp
@@ -452,6 +454,8 @@ public static unsafe class Scene
         Measure<HasTracked>("CharacterSystem.HasTrackedTransform");
         Measure<Tracked>("CharacterSystem.Tracked+PointDisplacement");
         Measure<StatefulCount>("CharacterSystem.StatefulCount");
+        Measure<SetUpdateEvery>("CharacterSystem.SetUpdateEvery (off, interval 1)");
+        Measure<UpdateEvery>("CharacterSystem.UpdateEvery");
         Measure<StatefulAt>("CharacterSystem.StatefulAt");
         Measure<ClearDeferred>("CharacterContext.ClearDeferred");
         int lifeCount = lifeSys.Count, lifeBodies = life.Bodies.Length;

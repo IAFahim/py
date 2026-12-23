@@ -348,6 +348,127 @@ public unsafe class ParallelJointTests
         }
     }
 
+    static World Ropes(bool scalar)
+    {
+        var w = World.Create(1024);
+        w.ScalarJoints = scalar;
+        w.Solver.SleepVelocity = -1f;
+        int ball = w.Shapes.AddSphere(V3.Zero, 0.05f);
+        int box = w.Shapes.AddBox(V3.Zero, new V3(0.1f), Q.Identity);
+        int last = Joint.World;
+        for (int l = 0; l < 300; l++)
+        {
+            var at = new V3(0.02f * (l % 5), 40f - (l + 0.5f) * 0.12f, 0.01f * (l % 3));
+            int body = w.AddDynamic(ball, new Pose(Q.Identity, at), 0.2f + 0.01f * (l % 7), new Filter(1u, 0u, 0));
+            w.MotionRef(body).Linear = new V3(0.05f * (l % 4), 0f, -0.03f * (l % 2));
+            w.AddJoint(l == 0 ? Joint.Ball(body, new V3(0f, 0.06f, 0f), Joint.World, new V3(0f, 40f, 0f)) : Joint.Ball(body, new V3(0f, 0.06f, 0f), last, new V3(0f, -0.06f, 0f)));
+            last = body;
+        }
+        int heavy = w.AddDynamic(box, new Pose(Q.Identity, new V3(0f, 40f - 300 * 0.12f - 0.15f, 0f)), 5f, new Filter(1u, 0u, 0));
+        w.AddJoint(Joint.Hinge(heavy, new Pose(Q.Identity, new V3(0f, 0.1f, 0f)), last, new Pose(Q.Identity, new V3(0f, -0.06f, 0f))));
+        for (int c = 0; c < 6; c++)
+        {
+            int previous = Joint.World;
+            for (int l = 0; l < 5; l++)
+            {
+                int body = w.AddDynamic(box, new Pose(Q.Identity, new V3(5f + c, 4f - 0.3f * l, 0f)), 1f, new Filter(1u, 0u, 0));
+                w.AddJoint(previous == Joint.World ? Joint.Ball(body, new V3(0f, 0.15f, 0f), Joint.World, new V3(5f + c, 4.15f, 0f)) : Joint.Fixed(body, new Pose(Q.Identity, new V3(0f, 0.15f, 0f)), previous, new Pose(Q.Identity, new V3(0f, -0.15f, 0f))));
+                previous = body;
+            }
+        }
+        return w;
+    }
+
+    static ulong[] RunRopes(bool scalar, Func<int, int> workers)
+    {
+        var w = Ropes(scalar);
+        try
+        {
+            var digests = new ulong[150];
+            for (int t = 0; t < digests.Length; t++)
+            {
+                w.Step(workers(t));
+                digests[t] = w.Digest();
+            }
+            return digests;
+        }
+        finally
+        {
+            w.Dispose();
+        }
+    }
+
+    [Fact]
+    public void LongRopesSplitIntoBlocksWithTheSameBitsOnAnyWorkerCount()
+    {
+        var one = RunRopes(false, _ => 1);
+        var scalar = RunRopes(true, _ => 1);
+        var two = RunRopes(false, _ => 2);
+        var four = RunRopes(true, _ => 4);
+        var changing = RunRopes(false, t => 1 + t * 3 % 4);
+        for (int t = 0; t < one.Length; t++)
+        {
+            Assert.Equal(one[t], scalar[t]);
+            Assert.Equal(one[t], two[t]);
+            Assert.Equal(one[t], four[t]);
+            Assert.Equal(one[t], changing[t]);
+        }
+    }
+
+    [Fact]
+    public void ALongRopeIsColouredInBlocksOnOneWorkerToo()
+    {
+        var w = Ropes(true);
+        try
+        {
+            w.Step();
+            Assert.Equal(2, w.JointStages);
+            w.Step(4);
+            Assert.Equal(2, w.JointStages);
+            Assert.Equal(4, w.JointParts);
+        }
+        finally
+        {
+            w.Dispose();
+        }
+    }
+
+    [Fact]
+    public void AHangingRopeOfAThousandLinksHolds()
+    {
+        var w = World.Create(1100);
+        try
+        {
+            w.Solver.SleepVelocity = -1f;
+            int ball = w.Shapes.AddSphere(V3.Zero, 0.1f);
+            int last = Joint.World;
+            for (int l = 0; l < 1000; l++)
+            {
+                int body = w.AddDynamic(ball, new Pose(Q.Identity, new V3(0f, 302f - (l + 0.5f) * 0.3f, 0f)), 1f, new Filter(1u, 0u, 0));
+                w.AddJoint(l == 0 ? Joint.Ball(body, new V3(0f, 0.15f, 0f), Joint.World, new V3(0f, 302f, 0f)) : Joint.Ball(body, new V3(0f, 0.15f, 0f), last, new V3(0f, -0.15f, 0f)));
+                last = body;
+            }
+            for (int t = 0; t < 600; t++) w.Step(4);
+            float worst = 0f, total = 0f;
+            for (int i = 0; i < w.Joints.Length; i++)
+            {
+                var j = w.Joints[i];
+                var a = w.Bodies[j.BodyA].Pose.Apply(j.FrameA.pos);
+                var b = j.BodyB < 0 ? j.FrameB.pos : w.Bodies[j.BodyB].Pose.Apply(j.FrameB.pos);
+                float gap = M.Distance(a, b);
+                Assert.True(float.IsFinite(gap));
+                worst = MathF.Max(worst, gap);
+                total += gap;
+            }
+            Assert.InRange(worst, 0f, 0.3f);
+            Assert.InRange(total / w.Joints.Length, 0f, 0.12f);
+        }
+        finally
+        {
+            w.Dispose();
+        }
+    }
+
     [Fact]
     public void WarmStepsAllocateNothing()
     {

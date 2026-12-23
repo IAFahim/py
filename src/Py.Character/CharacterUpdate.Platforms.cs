@@ -69,7 +69,7 @@ namespace Py.Character
             if (b.Parent >= 0)
             {
                 var tt = sys.Tracked(b.Parent);
-                b.ParentVelocity = tt.PointVelocity(b.Pose.pos, s.Dt);
+                b.ParentVelocity = tt.PointVelocity(b.Pose.pos, s.TickDt > 0f ? s.TickDt : s.Dt);
                 b.RelativeVelocity -= b.ParentVelocity;
                 if (b.IsGrounded)
                     CharacterMath.ProjectVelocityOnGrounding(ref b.RelativeVelocity, b.GroundHit.Normal, b.GroundingUp);
