@@ -48,7 +48,9 @@ namespace Py.Bench
             if (args.Length > 0 && args[0] == "memory") return WorldMemoryBench.Run(args);
             if (args.Length > 0 && args[0] == "soak") return SoakBench.Run(args);
             if (args.Length > 0 && args[0] == "solver") return SolverBench.Run(args);
+            if (args.Length > 0 && args[0] == "chains") return ChainBench.Run(args);
             if (args.Length > 0 && args[0] == "stages") return SolverBench.Stages(args);
+            if (args.Length > 0 && args[0] == "solve-corpus") return SolveCorpus.Run(args);
             if (args.Length > 0 && (args[0] == "rays" || args[0] == "agents" || args[0] == "snapshot" || args[0] == "rewind")) return ScaleBench.Run(args);
             int side = 708;
             var verts = new V3[side * side];

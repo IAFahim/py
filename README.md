@@ -4,7 +4,7 @@ py is a deterministic physics library for games, written in plain C#. It has rig
 
 py is at version `0.1.0-alpha.1`. Expect API changes.
 
-To see it work before you read further, run `dotnet run -c Release --project tools/Py.Tour` from a clone. In under ten seconds the [py tour](docs/TOUR.md) shows 1,000 crates giving the same bits on 1 to 8 threads, a rewind that replays exactly, step times at scale, every shape kind, queries, events, joints, ragdolls, water, explosions, breakable walls, a crowd of characters and a fleet of cars, and checks each result.
+To see it work before you read further, run `dotnet run -c Release --project tools/Py.Tour` from a clone. In under ten seconds the [py tour](docs/TOUR.md) shows 1,000 crates giving the same bits on 1 to 8 threads, a rewind that replays exactly, step times at scale, every shape kind, queries, events, joints, ragdolls, water, explosions, breakable walls, a crowd of characters, platformer moves, a predicted car over a lossy link and a fleet of cars, and checks each result.
 
 - [Install](#install), [one source in .NET and Unity](#one-source-two-hosts), [with Gi in Unity](#with-gi-in-unity)
 - [Quick start in plain .NET](#quick-start-in-plain-net)
@@ -101,6 +101,8 @@ Four ideas cover most of the API:
 - A shape (`world.Shapes.AddBox`, `AddSphere`, `AddCapsule`, ...) is geometry. A body places a shape in the world at a `Pose` (rotation `Q`, position `V3`). Both return `int` ids. Boxes take half extents.
 - `world.Step()` advances one fixed tick of `world.FixedDelta` seconds (1/60 by default).
 - You read results straight from the world, for example `world.Bodies[id].Pose`.
+
+The defaults (4 solver iterations per tick, sleeping on) hold piles, pyramids and short stacks. A tall stack that must stay awake, such as a 20 box tower, wants `world.SolverIterations = 8`: contacts then get stiffer with the substep rate and the tower stands within a few millimetres, at about a third more step time while bodies are awake ([docs/PERF.md](docs/PERF.md), "Tall stacks").
 
 ### Drop a ball on a floor
 
@@ -400,7 +402,7 @@ To pick blocks by player action, see [docs/MECHANICS.md](docs/MECHANICS.md).
 
 ## Play and inspect py
 
-- **In a terminal, with only .NET:** `dotnet run -c Release --project tools/Py.Tour` runs the [py tour](docs/TOUR.md), ten stops that each print what happened and PASS or FAIL. The doc has a recorded run to compare with.
+- **In a terminal, with only .NET:** `dotnet run -c Release --project tools/Py.Tour` runs the [py tour](docs/TOUR.md), twelve stops that each print what happened and PASS or FAIL. The doc has a recorded run to compare with.
 - **In a browser:** build the [offline lab and arcade](docs/SHOWCASE.md) as below.
 - **In Unity:** import the Playground sample from the package's Samples tab and choose **py Playground > Build Scene** ([sample README](unity/com.iafahim.py/Samples~/Playground/README.md)).
 

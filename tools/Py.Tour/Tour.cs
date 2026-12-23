@@ -20,6 +20,8 @@ public static class Tour
         if (Want(only, "joints")) report.Run("joints", "Joints and ragdolls", "A door, a motor, an elevator, a weld that snaps, a rope and a ragdoll falling down stairs.", s => Joints.Run(s));
         if (Want(only, "gameplay")) report.Run("gameplay", "Gameplay physics", "Explosions, water, planet gravity, projectiles, bullets through thin walls, breakable walls and cloth ropes.", s => Gameplay.Run(s));
         if (Want(only, "characters")) report.Run("characters", "Crowds of characters", "A crowd walks forward, half of it jumps, the front row steps onto a ledge, and one pushes a crate.", s => Characters.Run(s, quick));
+        if (Want(only, "platformer")) report.Run("platformer", "Platformer moves", "Tap, held and double jumps, a dash, a wall run and wall jump, a ledge grab, a jump pad and a rope swing.", s => Platformer.Run(s));
+        if (Want(only, "netcode")) report.Run("netcode", "Multiplayer", "A client predicts its car over a lossy link, 64 bodies sync as quantised state, and the server rewinds a target to check a shot.", s => Netcode.Run(s, quick));
         if (Want(only, "vehicles")) report.Run("vehicles", "Fleets of cars", "Cars launch from rest, one brakes to a stop, and a fleet drives on one thread.", s => Vehicles.Run(s, quick));
         output.WriteLine();
         output.WriteLine(report.Failed == 0 ? $"All {report.Passed} checks passed." : $"{report.Failed} of {report.Passed + report.Failed} checks failed.");

@@ -10,7 +10,7 @@ public class TourTests
         var output = new StringWriter();
         var report = Py.Tour.Tour.Run(output, quick: true);
         Assert.True(report.Failed == 0, output.ToString());
-        Assert.Equal(10, report.Stops.Count);
-        Assert.True(report.Passed >= 36, output.ToString());
+        Assert.Equal(12, report.Stops.Count);
+        Assert.True(report.Passed >= 46, output.ToString());
     }
 }
