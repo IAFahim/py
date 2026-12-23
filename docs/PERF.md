@@ -4,6 +4,8 @@
 
 `CharacterSystem.PlanarGround` is off by default. When it is on, the ground probe in `GroundDetection` computes its hit on a box in closed form instead of running the capsule–box sweep. Nothing else changes: every other body the probe meets, and every other query of the update, goes through the same path as before. With the setting off, every golden and digest is unchanged.
 
+The setting works on the character's own scoped queries. With `UseWorldQueries` on, the probe always runs the full sweep, so those two query modes give different bits when the setting is on. A box face more than 256 m from the box centre also uses the full sweep, because float rounding there can exceed the probe tolerance. `PlatformerSnapshot` saves and restores the setting along with `Rest`. With the setting off, the cast loop is a separate copy that never tests it.
+
 ### What it computes
 
 `PlanarBoxCast.Cast` takes the moving capsule or sphere, the sweep and one box at its current pose (static, kinematic or dynamic). It answers only when the whole capsule segment lies outside exactly one face slab of the box and inside the other two slabs, which means the closest feature is that face. Then the first contact is where the lowest end of the segment reaches the face plane plus both radii. The fraction uses the same step as the sweep, `(gap − tolerance / 2) / closing speed`, and the lowest end must still be over the face at that fraction. A sweep that moves away from the face, or stops short of it while staying over it, is a miss. In every other case it returns "unknown" and the full sweep runs. Those cases include touching or penetrating starts, a level capsule, leaving the face during the sweep, and two or more outside slabs.

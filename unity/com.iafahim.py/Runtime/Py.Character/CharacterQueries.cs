@@ -224,6 +224,12 @@ namespace Py.Character
 
         internal static void CastCandidates(ref CharacterStep s, in CastInput input, ref AllCollector<CastHit> c)
         {
+            if (s.Context->PlanarCast) CastCandidates<PlanarCasts>(ref s, input, ref c);
+            else CastCandidates<SweptCasts>(ref s, input, ref c);
+        }
+
+        static void CastCandidates<T>(ref CharacterStep s, in CastInput input, ref AllCollector<CastHit> c) where T : struct, ICastMode
+        {
             ref var w = ref *s.World;
             var bb = Aabb.Transform(input.Start, w.Shapes[input.Shape].LocalBounds);
             var swept = Aabb.Union(bb, new Aabb(bb.min + input.Translation, bb.max + input.Translation));
@@ -237,7 +243,7 @@ namespace Py.Character
             ref var cast = ref w.Shapes.Shapes.Ptr[input.Shape];
             bool round = SweepFilter.IsRound(cast.Type);
             var moving = round ? SweepFilter.From(cast, input.Start) : default;
-            bool planar = round && ctx.PlanarCast;
+            bool planar = round && default(T).Planar;
             V3 ma = default, mb = default;
             if (planar)
             {

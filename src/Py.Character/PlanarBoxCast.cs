@@ -3,10 +3,26 @@ using System.Runtime.CompilerServices;
 
 namespace Py.Character
 {
+    internal interface ICastMode
+    {
+        bool Planar { get; }
+    }
+
+    internal struct SweptCasts : ICastMode
+    {
+        public readonly bool Planar => false;
+    }
+
+    internal struct PlanarCasts : ICastMode
+    {
+        public readonly bool Planar => true;
+    }
+
     internal static class PlanarBoxCast
     {
         const float Tolerance = 1e-4f;
         const float LevelSlack = 1e-3f;
+        const float Reach = 256f;
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         public static int Cast(in V3 a, in V3 b, bool capsule, float ra, in V3 translation, in Shape box, in Pose pose, float maxFraction, out float fraction, out V3 position, out V3 normal)
@@ -35,6 +51,7 @@ namespace Py.Character
                 else if (lo < -hh || hi > hh) return -1;
             }
             if (k < 0) return -1;
+            if (M.Max(MathF.Abs(p0[k]), MathF.Abs(p1[k])) + h[k] > Reach) return -1;
             float d0 = s * p0[k] - h[k];
             float d1 = s * p1[k] - h[k];
             if (capsule && MathF.Abs(d0 - d1) < LevelSlack) return -1;

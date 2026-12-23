@@ -112,6 +112,30 @@ public unsafe class PlanarGroundTests
         }
     }
 
+    [Fact]
+    public void AFarFaceFallsBackToTheFullCast()
+    {
+        var w = World.Create(4);
+        try
+        {
+            int box = w.Shapes.AddBox(default, new V3(2f, 1000000f, 2f), Q.Identity);
+            var bodyPose = new Pose(Q.Identity, new V3(0f, -1000000f, 0f));
+            int moving = w.Shapes.AddCapsule(V3.Zero, new V3(0.5f, 0.795f, 0f), 0.35f);
+            var start = new Pose(Q.Identity, new V3(0f, 0.405f, 0f));
+            var translation = new V3(0f, -0.03f, 0f);
+            ref var ms = ref w.Shapes.Shapes.Ptr[moving];
+            ref var shape = ref w.Shapes.Shapes.Ptr[box];
+            int r = PlanarBoxCast.Cast(start.Apply(ms.A), start.Apply(ms.B), true, ms.Radius, translation, shape, bodyPose, 1f, out _, out _, out _);
+            bool full = Narrow.CastShape(w.Shapes, moving, start, translation, box, bodyPose, 1f, out _, out _, out _, out _);
+            Assert.False(full);
+            Assert.True(r < 0, $"closed form answered {r}");
+        }
+        finally
+        {
+            w.Dispose();
+        }
+    }
+
     static Town Planar(int contexts)
     {
         var t = new Town(Characters, contexts);

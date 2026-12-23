@@ -20,6 +20,7 @@ public unsafe class PlatformerSnapshotTests
         s.R.Mot(ship).Linear = V3.Right;
         s.R.System.Colliders[leaving].Filter = new Filter(2, 1);
         s.R.System.Rest.Enabled = true;
+        s.R.System.PlanarGround = true;
         s.In(rider).Move = V3.Right * 0.1f;
         s.Anchors.Add(V3.Up * 80f);
         var anchors = new Buf<RopeAnchor>();
@@ -86,6 +87,7 @@ public unsafe class PlatformerSnapshotTests
             Assert.Equal(2, s.R.System.CharacterOf(deck));
             s.In(rider) = default;
             s.R.System.Rest.Enabled = false;
+            s.R.System.PlanarGround = false;
             s.R.System.Colliders[leaving] = default;
             s.P.Params.DashSpeed = 0f;
             s.P.Base.GravityVector = default;
@@ -109,6 +111,7 @@ public unsafe class PlatformerSnapshotTests
             Assert.Equal(input, s.In(rider));
             Assert.Equal(contact, s.R.System.StatefulAt(rider, 0));
             Assert.True(s.R.System.Rest.Enabled);
+            Assert.True(s.R.System.PlanarGround);
             Assert.Equal(PlatformerParams.Default, s.P.Params);
             Assert.Equal(DefaultRules.Create(), s.P.Base);
             Assert.Equal(V3.Up * 80f, s.Anchors[0]);
