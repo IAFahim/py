@@ -375,6 +375,11 @@ namespace Py.Golden
                         q = Bits(q, b.GroundHit.Body);
                         q = Bits(q, b.Parent);
                         q = Bits(q, b.IsGrounded ? 1 : 0);
+                        if (lod)
+                        {
+                            ref var l = ref sys->Lods.Ptr[i];
+                            q = Bits(q, l.Every | l.Target << 8 | l.Waited << 16);
+                        }
                     }
                     outp[2 * t] = w->Digest(workers);
                     outp[2 * t + 1] = q;

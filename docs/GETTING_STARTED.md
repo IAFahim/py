@@ -510,7 +510,7 @@ for (int t = 0; t < ticks; t++)
 
 What a far character does:
 
-- **Between its turns it holds still.** Its pose, velocity, ground and contacts stay as they were, so it never moves into a wall on its own. Other characters and bodies collide with it where it stands. Pushes from others (`ApplyDeferredOrdered`) still reach it.
+- **Between its turns it holds still.** Its pose, velocity, ground and contacts stay as they were, so it never moves into a wall on its own. Other characters and bodies collide with it where it stands. Pushes from others (`ApplyDeferredOrdered`) still reach it. If it was walking into another character, it resolves that contact on its own next turn.
 - **On its turn it runs the full update with the time it missed**: `dt` times the ticks since its last update (`characters.States[i].LastDt` shows it). Movement is swept, so a 4x or 8x step cannot tunnel through a wall. It walks the same speed and ends up close to where an every-tick character would, but not on the same bits.
 - **Turns are spread.** When the interval changes, the first turn comes after `1 + body % n` ticks, then every `n` ticks, so a crowd set to 4 updates a quarter of its far characters each tick. Changing the interval keeps the time already missed, so a character that comes near catches up on the next tick.
 - **A character on a moving platform (`Parent >= 0`) updates every tick** whatever its interval, because the platform's motion is tracked one tick at a time.

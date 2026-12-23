@@ -300,6 +300,7 @@ public static unsafe class Program
         {
             var saved = new Buf<CharacterLod>(Count);
             saved.CopyFrom(Sys->Lods);
+            Sys->Lods.Resize(Count);
             long skips = Skips();
             var rules = Rules;
             var env = new PyCharacterWorld(W, Sys);

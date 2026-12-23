@@ -349,7 +349,8 @@ namespace Py.Character
                 Self = body,
                 SelfShape = wb.Shape,
                 SelfFilter = wb.Filter,
-                Dt = dt
+                Dt = dt,
+                TickDt = dt
             };
         }
 
@@ -369,7 +370,8 @@ namespace Py.Character
                 Self = self->Bodies.Ptr[index],
                 SelfShape = c.Shape,
                 SelfFilter = c.Filter,
-                Dt = dt
+                Dt = dt,
+                TickDt = dt
             };
         }
 

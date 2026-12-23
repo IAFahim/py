@@ -231,6 +231,23 @@ public unsafe class LodTests
         Assert.Equal(lift, f.R.S(c).Parent);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    public void FarCharacterLandingOnAMovingPlatformTakesItsWholeVelocity(int every)
+    {
+        using var f = new Field();
+        int lift = f.R.Box(new V3(20f, 0.25f, 0f), Q.Identity, new V3(8f, 0.5f, 8f), Motion3.Kinematic, tracked: true);
+        f.R.Mot(lift).Linear = new V3(1f, 0f, 0f);
+        int c = f.Add(new V3(20f, 2f, 0f));
+        f.R.System.SetUpdateEvery(c, every);
+        long skips = f.R.Context.Skips;
+        for (int k = 0; k < 200 && f.R.S(c).Parent != lift; k++) f.Run(1);
+        Assert.Equal(lift, f.R.S(c).Parent);
+        Assert.Equal(every > 1, f.R.Context.Skips > skips);
+        Assert.InRange(f.R.S(c).ParentVelocity.x, 0.99f, 1.01f);
+    }
+
     [Fact]
     public void TownWithLodIsDeterministicAndSkips()
     {
