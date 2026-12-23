@@ -226,6 +226,7 @@ Ways to step:
 - `PyJobs.ScheduleStep(world, workers, dependsOn)`: the whole step as jobs, nothing on the main thread. `workers` 0 is automatic.
 - `world.Step(workers)` on the main thread: leads the step there and borrows job threads. Inside a job it runs alone.
 - `World.Open(world, workers)` once, then `World.Join(world)` from any threads: what the jobs call, for a scheduler of your own. Wait until every `Join` has returned before you open, read, change or dispose the world again. The step is done when the first one returns, but the others may still be on their way out.
+- `World.Help(world)` from any thread at any time: runs at most one free piece of the step that is open and returns at once (1 ran a piece, 0 nothing free now, -1 no step open), never waiting. One thread leads with `Open` and `Join`, and pool threads mix `Help` with other work, so py, Gi pieces and tl share one pool. See [PERF.md](PERF.md#one-pool-for-py-gi-and-tl-22-december-2026).
 
 If a step throws because memory ran out, every worker is let go and other worlds keep working, but that world is half stepped: restore a snapshot or dispose it. After a restore the world steps with the same bits as before; `RecoveryTests` fails every single allocation of a step and of a restore in turn and checks that, and that no block is leaked or freed twice. In .NET the exception reaches the caller of `Step`, with the worker's own exception as its `InnerException`. Under Burst in a player an exception ends the program, as for any Burst job.
 

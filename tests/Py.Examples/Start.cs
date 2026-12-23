@@ -343,6 +343,52 @@ public static unsafe class CharacterBlocks
         }
     }
 
+    public static (float HeroForward, int Grounded, long Skipped) CrowdWithFarCharacters(int ticks)
+    {
+        var world = FirstScene.CreateWorld(1f / 60f);
+        var characters = CharacterSystem.Create(64);
+        var ctx = CharacterContext.Create();
+        var inputs = new Buf<BasicInput>(64);
+        try
+        {
+            FirstScene.AddGround(ref world);
+            int capsule = world.Shapes.AddCapsule(new V3(0f, 0.5f, 0f), new V3(0f, 1.5f, 0f), 0.5f);
+            for (int i = 0; i < 40; i++)
+            {
+                characters.Add(ref world, capsule, new Pose(Q.Identity, new V3((i % 8) * 5f - 17.5f, 0.01f, (i / 8) * 5f - 10f)), Filter.Default, CharacterProperties.Default);
+                inputs.Add(new BasicInput { Move = i % 2 == 0 ? V3.Forward : V3.Right });
+            }
+
+            int hero = 0;
+            var rules = BasicRules.Create(inputs);
+            world.UpdateBroadphase();
+            for (int t = 0; t < ticks; t++)
+            {
+                var eye = characters.States[hero].Pose.pos;
+                for (int i = 0; i < characters.Count; i++)
+                {
+                    var d = characters.States[i].Pose.pos - eye;
+                    characters.SetUpdateEvery(i, M.LengthSq(d) < 20f * 20f ? 1 : 4);
+                }
+
+                characters.Tick(ref world, ref rules, ref ctx, world.FixedDelta);
+                world.Step();
+            }
+
+            int grounded = 0;
+            for (int i = 0; i < characters.Count; i++)
+                if (characters.States[i].IsGrounded) grounded++;
+            return (characters.States[hero].Pose.pos.z, grounded, ctx.Skips);
+        }
+        finally
+        {
+            inputs.Dispose();
+            ctx.Dispose();
+            characters.Dispose();
+            world.Dispose();
+        }
+    }
+
     public static void TickByHand<R>(ref World world, ref CharacterSystem characters, ref CharacterContext ctx, ref R rules, float dt) where R : struct, ICharacterRules
     {
         characters.BeginTick(world);
