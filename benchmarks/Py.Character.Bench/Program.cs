@@ -457,8 +457,9 @@ public static unsafe class Program
             var samples = new List<double>[pieces.Length];
             for (int p = 0; p < pieces.Length; p++) samples[p] = new List<double>();
             for (int round = 0; round < 6; round++)
-                for (int p = 0; p < pieces.Length; p++)
+                for (int k = 0; k < pieces.Length; k++)
                 {
+                    int p = (round & 1) == 0 ? k : pieces.Length - 1 - k;
                     b.PiecesPerWorker = pieces[p];
                     b.ResetTimers();
                     for (int i = 0; i < frames; i++) b.Step();

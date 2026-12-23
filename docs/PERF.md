@@ -13,7 +13,7 @@ py's step used to hold every Unity job thread it borrowed for the whole step: he
 
 ### How long are py's serial gaps?
 
-A helper that leaves does not come back in that step, so its idle budget has to outlast py's serial gaps or the rest of the step runs on fewer threads. Measured in .NET (leader timestamps around every `StepTeam.Phase`, 4 workers, a falling and settling box pile, shared Xeon VM):
+A helper that leaves ends its job index, so its idle budget has to outlast py's serial gaps or the rest of the step runs on fewer threads. Unity can hand the same thread another join index of the step while indices remain, and it then spins a new budget there, so a thread can spend up to one budget per index before other jobs get it (py#141). Measured in .NET (leader timestamps around every `StepTeam.Phase`, 4 workers, a falling and settling box pile, shared Xeon VM):
 
 | Boxes | Step | Phases | Median gap | 90th percentile | Longest gap | Gaps per step |
 |---:|---:|---:|---:|---:|---:|---:|
@@ -25,16 +25,16 @@ The longest gap is the serial work before `Prepare`, and it grows with the body 
 
 ### Character pieces under contention
 
-`Py.Character.Bench 10000 20 <workers> "" 1,4`: one process alternates one and four pieces per worker, six rounds of 20 frames each, median character ms per frame. The process runs on 4 cores of the shared VM; "busy core" adds a spinning process pinned to one of those cores, the case where another system holds a thread. Four separate runs:
+`Py.Character.Bench 10000 20 <workers> "" 1,4`: one process alternates one and four pieces per worker, six rounds of 20 frames each, median character ms per frame. Each round swaps which variant runs first, so both meet the same input changes and jumps. Measured 24 December 2026 on a Ryzen 5 8500G with the process pinned to cores 0 to 3 (`taskset -c 0-3`); "busy core" adds a spinning process pinned to core 3, the case where another system holds a thread. Separate runs:
 
 | Workers | Busy core | 1 piece per worker | 4 pieces per worker |
 |---:|---|---|---|
-| 4 | no | 5.34, 4.30, 5.94, 6.72 | 4.17, 3.93, 5.38, 4.89 |
-| 4 | yes | 7.65, 5.97, 7.65, 6.60 | 7.31, 4.63, 6.49, 6.32 |
-| 3 | no | 8.74, 5.24 | 7.48, 4.43 |
-| 3 | yes | 9.14, 9.76 | 7.39, 7.27 |
+| 4 | no | 3.56, 3.41, 3.33, 4.20 | 3.36, 3.37, 3.19, 3.11 |
+| 4 | yes | 5.37, 5.36, 5.32, 5.25 | 4.22, 4.44, 4.25, 4.30 |
+| 3 | no | 4.07, 3.94 | 4.03, 3.87 |
+| 3 | yes | 4.62, 5.14 | 4.56, 4.49 |
 
-Four pieces were faster in all 12 pairs: 4–27% with a busy core, 9–27% without (the VM's other jobs make every core a little busy). Eight pieces per worker were about the same as four (4.00 and 3.87 ms idle, 6.90 and 4.56 ms busy). The digest is the same for 1 worker, 4 workers with 1 piece and 4 workers with 4 pieces (`a2273ac260f6876a` at 3,000 characters).
+Four pieces were faster in all 12 pairs: 17 to 21% with 4 workers and a busy core, 1 to 26% otherwise. Eight pieces per worker were about the same as four (3.03 against 2.98 ms idle, 4.34 against 4.09 ms busy). An earlier measurement on a shared VM ran the two variants on different ticks; these runs replace it. The digest is the same for 1 worker, 4 workers with 1 piece and 4 workers with 4 pieces (`a2273ac260f6876a` at 3,000 characters).
 
 ## Closed-form ground probe on boxes (opt-in), 22 December 2026
 
