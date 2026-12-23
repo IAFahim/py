@@ -70,7 +70,7 @@ namespace Py
                 ref var b = ref Bodies[body];
                 var delta = Input.End - Input.Start;
                 if (!Narrow.RayShape(Shapes, b.Shape, b.Pose, Input.Start, delta, max, out float f, out var n, out int sk)) return true;
-                var hit = new RayHit { Fraction = f, Position = Input.Start + delta * f, Normal = n, Body = body, SubKey = sk, Material = b.Material };
+                var hit = new RayHit { Fraction = f, Position = Input.Start + delta * f, Normal = n, Body = body, SubKey = sk, Material = Shapes.HitMaterial(b.Shape, sk, b.Material) };
                 if (Collector.Add(hit))
                 {
                     if (Collector.EarlyOutOnFirstHit)
@@ -150,7 +150,7 @@ namespace Py
                 if (!new Aabb(bb.min - Inflate, bb.max + Inflate).RayHit(Above, Below, InvDelta, max, out _)) return true;
                 ref var b = ref Bodies[body];
                 if (!Narrow.CastShape(*Shapes, Input->Shape, Input->Start, Input->Translation, b.Shape, b.Pose, max, out float f, out var p, out var n, out int sk)) return true;
-                var hit = new CastHit { Fraction = f, Position = p, Normal = n, Body = body, SubKey = sk, Material = b.Material };
+                var hit = new CastHit { Fraction = f, Position = p, Normal = n, Body = body, SubKey = sk, Material = Shapes->HitMaterial(b.Shape, sk, b.Material) };
                 if (Collector.Add(hit))
                 {
                     if (Collector.EarlyOutOnFirstHit)
@@ -198,7 +198,7 @@ namespace Py
                 float max = M.Min(Input.MaxDistance, Collector.MaxFraction);
                 if (!Narrow.DistancePoint(Shapes, Input.Position, b.Shape, b.Pose, max, out var hit)) return true;
                 hit.Body = body;
-                hit.Material = b.Material;
+                hit.Material = Shapes.HitMaterial(b.Shape, hit.SubKey, b.Material);
                 return !Collector.Add(hit) || !Collector.EarlyOutOnFirstHit;
             }
         }
@@ -246,7 +246,7 @@ namespace Py
                 ref var b = ref Bodies[body];
                 float max = M.Min(Input.MaxDistance, Collector.MaxFraction);
                 if (!Narrow.DistanceShape(Shapes, Input.Shape, Input.Pose, b.Shape, b.Pose, max, out float d, out var p, out var n, out int sk)) return true;
-                var hit = new DistanceHit { Distance = d, Position = p, Normal = n, Body = body, SubKey = sk, Material = b.Material };
+                var hit = new DistanceHit { Distance = d, Position = p, Normal = n, Body = body, SubKey = sk, Material = Shapes.HitMaterial(b.Shape, sk, b.Material) };
                 if (Collector.Add(hit) && Collector.EarlyOutOnFirstHit)
                 {
                     Stop = true;

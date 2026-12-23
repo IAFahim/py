@@ -249,6 +249,31 @@ public static bool SetBarrier(ref World world, int body, int open, int closed, u
 
 `Step` refreshes the broadphase. For queries between editing and stepping, call `world.UpdateBroadphase()` once after the edits. Enable `BodyFlags.ReportContacts` or `BodyFlags.ReportTriggers` on a participant to receive events. When a touching pair switches between a solid contact and a trigger, it reports a leave for the old response followed by an enter for the new one. The world snapshot stores the selected shape index, material and filter. Replay uses the same preloaded shape collection.
 
+### Give a mesh different surfaces
+
+Register a world material for each surface and pass one material ID per index triplet to `AddMesh` or `AddClosedMesh`. An empty span or a zero ID inherits the material on the body. Use the nonzero IDs for ice, grass and other patches. Hits on these triangles report the surface ID, which wheel grip tables and character material tags can read.
+
+```csharp
+    public static int AddTerrain(ref World world, out ushort rubberId)
+    {
+        var ice = Material.Default;
+        ice.Friction = 0.05f;
+        ushort iceId = world.AddMaterial(ice);
+        rubberId = world.AddMaterial(Material.Default);
+
+        V3[] vertices = { new V3(-8, 0, -8), new V3(-8, 0, 8), new V3(8, 0, -8), new V3(8, 0, 8) };
+        int[] indices = { 0, 1, 2, 2, 1, 3 };
+        ushort[] surfaces = { iceId, 0 };
+        int mesh = world.Shapes.AddMesh(vertices, indices, surfaces);
+        world.SetMaterialPair(rubberId, iceId, friction: 0.08f, restitution: 0.1f);
+        return world.AddStatic(mesh, Pose.Identity, Filter.Default);
+    }
+```
+
+Assign `rubberId` to the body whose contacts should use the rubber and ice override. `SetMaterialPair` sets friction and restitution for either ordering of those IDs. Missing pairs use the two materials' combine policies. Use `TryGetMaterialPair` to read an override and `RemoveMaterialPair` to restore the combine policies. Change overrides between ticks after the current jobs finish. World snapshots capture the overrides. Mesh material IDs are part of the shape asset.
+
+Use the same collision response for the mesh body and its surface materials. The body's response and filters govern broad-phase admission and contact events. Compound shapes use the body's material for their children.
+
 ## 5. Joints
 
 A joint links two bodies, or a body and the world (`Joint.World`). Anchors and frames are in each body's local space; for `Joint.World` they are world positions. Make the joint with a `Joint.*` builder, change any field you like, then `world.AddJoint` it.

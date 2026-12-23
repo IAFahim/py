@@ -176,6 +176,10 @@ namespace Py
                 Bodies = Bodies.Ptr,
                 Materials = Materials.Ptr,
                 Warm = WarmContacts.Ptr,
+                SurfaceShapes = Shapes.MaterialTriangles == 0 ? null : Shapes.Shapes.Ptr,
+                Triangles = Shapes.Triangles.Ptr,
+                MaterialPairs = materialPairs.Ptr,
+                MaterialPairCount = materialPairs.Length,
                 WarmCount = WarmContacts.Length
             };
             s->Count = dyn.PairInfos.Length;

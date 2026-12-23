@@ -4,19 +4,25 @@ namespace Py
 {
     public unsafe partial struct ShapeStore
     {
-        public int AddMesh(ReadOnlySpan<V3> vertices, ReadOnlySpan<int> indices, float radius = 0f)
+        public int AddMesh(ReadOnlySpan<V3> vertices, ReadOnlySpan<int> indices, float radius = 0f) =>
+            AddMesh(vertices, indices, default, radius);
+
+        public int AddMesh(ReadOnlySpan<V3> vertices, ReadOnlySpan<int> indices, ReadOnlySpan<ushort> triangleMaterials, float radius = 0f)
         {
+            int tc = indices.Length / 3;
+            if (!triangleMaterials.IsEmpty && triangleMaterials.Length != tc)
+                throw new ArgumentException("Supply one material per triangle.", nameof(triangleMaterials));
             int vbase = Vertices.Length;
             for (int i = 0; i < vertices.Length; i++) Vertices.Add(vertices[i]);
             int tbase = Triangles.Length;
-            int tc = indices.Length / 3;
             var bounds = new Buf<Aabb>(tc);
             var ids = new Buf<int>(tc);
             var bb = Aabb.Empty;
             for (int t = 0; t < tc; t++)
             {
-                var tri = new Tri { I0 = vbase + indices[t * 3], I1 = vbase + indices[t * 3 + 1], I2 = vbase + indices[t * 3 + 2] };
+                var tri = new Tri { I0 = vbase + indices[t * 3], I1 = vbase + indices[t * 3 + 1], I2 = vbase + indices[t * 3 + 2], Material = triangleMaterials.IsEmpty ? (ushort)0 : triangleMaterials[t] };
                 Triangles.Add(tri);
+                if (tri.Material != 0) MaterialTriangles++;
                 var a = Vertices.Ptr[tri.I0];
                 var b = Vertices.Ptr[tri.I1];
                 var c = Vertices.Ptr[tri.I2];
