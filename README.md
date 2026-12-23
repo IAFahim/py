@@ -408,7 +408,7 @@ To keep your game deterministic:
 - **Vehicles** (`src/Py.Vehicles`): wheel casts, suspension, tyre friction, engine and gearbox.
 - **Rigid bodies** (`World.Step`): swept pair finding, contact manifolds, a soft-step solver with friction, restitution and warm starting, speculative contacts, joints (ball, distance and rope, hinge with limits and motor, prismatic, cone-twist, fixed, breakable, ball drives, force-limited grab drives), and contact and trigger events.
 - **Time**: everything steps by tick. Layer and mode spans (for example "hurt box active from tick 10 to 20") are a pure function of the tick, so rewind and resimulation give the same bits as a straight run.
-- **Gameplay**: ragdolls, water, wind, gravity zones and explosions, projectiles and bullet bodies, destruction, ropes and cloth, dynamic triangle meshes, and a platformer layer.
+- **Gameplay**: [powered ragdolls](docs/GETTING_STARTED.md#power-a-ragdoll-from-animation) with per-bone drives and physical hit reactions, water, wind, gravity zones and explosions, projectiles and bullet bodies, destruction, ropes and cloth, dynamic triangle meshes, and a platformer layer.
 - **Netcode**: snapshots and deltas, quantised body state with relevancy, lag compensation, render interpolation and error smoothing, and a tested client/server prediction loop for cars.
 
 To pick blocks by player action, see [docs/MECHANICS.md](docs/MECHANICS.md).
