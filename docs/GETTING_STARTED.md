@@ -295,6 +295,30 @@ public static bool IsBroken(in World world, int joint) => world.Joints[joint].Br
 
 The test hangs a sign on a weld that holds its weight, kicks it, and checks that it broke. Also available: `Joint.Distance` and `Joint.Rope` (section 9), `Joint.Prismatic` (slides along X, with limits and a motor), `Joint.ConeTwist` (shoulders and hips; the ragdoll uses it), a hinge motor (`EnableMotor`, `MotorSpeed`, `MaxMotorTorque`) and a ball-joint drive toward a target rotation (`EnableDrive`, `Drive`).
 
+### Grab, carry or tow a body
+
+A **grab** pulls a body-local point toward a target using a spring and damper. The body still collides, and a grip away from its center can turn it. Use stiffness in N/m, damping in N·s/m and maximum force in N. Under gravity the grip settles below the target, and a cap below the body's weight cannot lift it. A cap of zero disables the pull.
+
+```csharp
+public static int BeginGrab(ref World world, int crate, V3 localGrip, V3 cursor)
+{
+    var hold = new JointDrive { Target = Q.Identity, Stiffness = 90f, Damping = 9f, MaxTorque = 30f };
+    return world.AddJoint(Joint.Grab(crate, localGrip, Joint.World, cursor, 400f, 35f, 80f, hold));
+}
+
+public static void MoveGrab(ref World world, int grab, V3 cursor)
+{
+    world.SetGrabTarget(grab, cursor);
+    world.Step();
+}
+
+public static void EndGrab(ref World world, int grab) => world.RemoveGrab(grab);
+```
+
+Call `SetGrabTarget` before each simulation tick. With `Joint.World`, the target is a world point. With a kinematic or dynamic second body, it is a point in that body's local space. A dynamic second body feels the opposite pull. Use the optional angular drive to hold a world rotation or a rotation relative to the second body, with stiffness in N·m/rad, damping in N·m·s/rad and a torque cap in N·m. Omit the drive to let the object rotate freely.
+
+A changed target wakes sleeping endpoints. `RemoveGrab` wakes them and disables the joint slot, preserving other joint indices. Both methods return `false` if the index does not identify an active grab. Snapshots include the target and both warm-start impulses.
+
 ## 6. Queries and hit checks
 
 Queries ask the world a question without changing it. They use the broadphase, which `Step` keeps up to date; if you add bodies and query before the first step, call `world.UpdateBroadphase()` first. Every query takes a `Filter` (section 11) and can ignore one body, usually yourself.

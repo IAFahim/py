@@ -169,6 +169,20 @@ public static class JointBlocks
 
     public static bool IsBroken(in World world, int joint) => world.Joints[joint].Broken != 0;
 
+    public static int BeginGrab(ref World world, int crate, V3 localGrip, V3 cursor)
+    {
+        var hold = new JointDrive { Target = Q.Identity, Stiffness = 90f, Damping = 9f, MaxTorque = 30f };
+        return world.AddJoint(Joint.Grab(crate, localGrip, Joint.World, cursor, 400f, 35f, 80f, hold));
+    }
+
+    public static void MoveGrab(ref World world, int grab, V3 cursor)
+    {
+        world.SetGrabTarget(grab, cursor);
+        world.Step();
+    }
+
+    public static void EndGrab(ref World world, int grab) => world.RemoveGrab(grab);
+
     public static (float DoorAngle, float LampDrop, bool HeldBeforeHit, bool BrokeAfterHit) Run()
     {
         var world = FirstScene.CreateWorld(1f / 60f);
