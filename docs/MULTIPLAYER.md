@@ -8,7 +8,7 @@ The numbers quoted come from [PLAN.md](../PLAN.md) sections 7 and 9. They were m
 
 ## 1. A deterministic game loop
 
-py gives the same bits on every machine for the same inputs: same build or not, 1 or 64 worker threads, x64 or ARM64, JIT, NativeAOT, IL2CPP or Burst. That is what lets two machines run the same game and agree. To keep it that way, your game has to follow a few rules too.
+py gives the same bits on every machine for the same inputs: same build or not, 1 or 64 worker threads, x64 or ARM64, JIT, NativeAOT, IL2CPP or Burst. That is what lets two machines run the same game and agree. It holds within one py version: a version that changes the solver, such as solving long ropes in coloured blocks, changes the bits, so peers and replays must run the same py version. A snapshot saved by another version still restores, and then drifts apart. To keep it that way, your game has to follow a few rules too.
 
 ### Fixed tick
 

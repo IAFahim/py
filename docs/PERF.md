@@ -19,6 +19,8 @@ This changes the results of groups of 128 joints or more against main: their joi
 
 On one worker the gain is the ball-joint lanes, which can now take four blocks of one rope at a time (on main a single rope is one group, so the lanes never fill). Four workers add the rest. Two ropes of 400 links stay at about 0.6 ms on four workers: each of the two stages has only 13 blocks, and there are two barriers per pass.
 
+One worker with the lanes off (scalar joints, or no SIMD) used to skip the joint plan. It now runs the group search every step once 128 joints are active, because a coloured group must give the same bits there as on many workers. On 1,000 separate one-joint chains with SIMD off that costs about 6% of the step (median of 7 paired runs). With more workers or the lanes on, main already ran the same search.
+
 ## One pool for py, Gi and tl, 22 December 2026
 
 A game frame runs py, Gi `Process` pieces (Gi PR #215), tl and bond on the same cores. Until now py's step held its own team for the whole step: `Step(workers)` woke py's own threads, and `Open`/`Join` blocked every joined thread until the step ended. A host that also ran Gi or tl on its own threads had to pick between running them one after the other (py's serial phases leave the other cores idle) and running them at once (more threads than cores, which py measured as up to 1.9x slower, see "Barrier: short spin, then park" below).
