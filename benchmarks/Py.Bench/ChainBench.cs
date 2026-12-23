@@ -12,11 +12,14 @@ namespace Py.Bench
         public static int Run(string[] args)
         {
             int chains = 50, links = 20, ticks = 600, rounds = 3;
+            bool hang = false, free = false;
             var counts = new[] { 1, 2, 3, 4 };
             for (int a = 1; a < args.Length; a++)
             {
                 var arg = args[a];
-                if (arg.StartsWith("chains=", StringComparison.Ordinal)) chains = int.Parse(arg.Substring(7), CultureInfo.InvariantCulture);
+                if (arg == "hang") hang = true;
+                else if (arg == "free") free = true;
+                else if (arg.StartsWith("chains=", StringComparison.Ordinal)) chains = int.Parse(arg.Substring(7), CultureInfo.InvariantCulture);
                 else if (arg.StartsWith("links=", StringComparison.Ordinal)) links = int.Parse(arg.Substring(6), CultureInfo.InvariantCulture);
                 else if (arg.StartsWith("ticks=", StringComparison.Ordinal)) ticks = int.Parse(arg.Substring(6), CultureInfo.InvariantCulture);
                 else if (arg.StartsWith("rounds=", StringComparison.Ordinal)) rounds = int.Parse(arg.Substring(7), CultureInfo.InvariantCulture);
@@ -27,7 +30,7 @@ namespace Py.Bench
                     for (int i = 0; i < parts.Length; i++) counts[i] = int.Parse(parts[i], CultureInfo.InvariantCulture);
                 }
             }
-            Console.WriteLine($"chains: {chains} ball-joint chains of {links} spheres hung from the world, 60 Hz, 1 x 4 substeps, sleeping off, {ticks} ticks, {rounds} rounds");
+            Console.WriteLine($"chains: {chains} ball-joint chains of {links} spheres hung from the world{(hang ? ", hanging straight down" : "")}{(free ? ", no ground" : "")}, 60 Hz, 1 x 4 substeps, sleeping off, {ticks} ticks, {rounds} rounds");
             Console.WriteLine($"{"workers",8} {"median ms",10} {"rounds ms",24} {"worst gap m",12} {"end gap m",10} {"alloc B",8} {"digest",18}");
             int failures = 0;
             ulong first = 0;
@@ -39,7 +42,7 @@ namespace Py.Bench
                 long alloc = 0;
                 for (int r = 0; r < rounds; r++)
                 {
-                    var w = Build(chains, links);
+                    var w = Build(chains, links, hang, free);
                     var times = new double[ticks];
                     for (int t = 0; t < ticks; t++)
                     {
@@ -82,24 +85,25 @@ namespace Py.Bench
             return failures == 0 ? 0 : 1;
         }
 
-        public static World Build(int chains, int links)
+        public static World Build(int chains, int links, bool hang = false, bool free = false)
         {
             var w = World.Create(chains * links + 16);
             w.Solver.SleepVelocity = -1f;
             float half = chains + links;
             int ground = w.Shapes.AddBox(V3.Zero, new V3(half, 0.5f, half), Q.Identity);
-            w.AddStatic(ground, new Pose(Q.Identity, new V3(0f, -0.5f, 0f)), Filter.Default);
+            if (!free) w.AddStatic(ground, new Pose(Q.Identity, new V3(0f, -0.5f, 0f)), Filter.Default);
             int sphere = w.Shapes.AddSphere(V3.Zero, 0.1f);
             float topY = links * Spacing + 2f;
-            var left = new V3(-Spacing * 0.5f, 0f, 0f);
-            var right = new V3(Spacing * 0.5f, 0f, 0f);
+            var step = hang ? new V3(0f, -Spacing, 0f) : new V3(Spacing, 0f, 0f);
+            var left = hang ? new V3(0f, Spacing * 0.5f, 0f) : new V3(-Spacing * 0.5f, 0f, 0f);
+            var right = hang ? new V3(0f, -Spacing * 0.5f, 0f) : new V3(Spacing * 0.5f, 0f, 0f);
             for (int c = 0; c < chains; c++)
             {
                 var top = new V3(0f, topY, c * 1f - chains * 0.5f);
                 int previous = -1;
                 for (int l = 0; l < links; l++)
                 {
-                    int body = w.AddDynamic(sphere, new Pose(Q.Identity, new V3(top.x + (l + 0.5f) * Spacing, top.y, top.z)), 1f, Filter.Default);
+                    int body = w.AddDynamic(sphere, new Pose(Q.Identity, top + step * (l + 0.5f)), 1f, Filter.Default);
                     w.AddJoint(l == 0 ? Joint.Ball(body, left, Joint.World, top) : Joint.Ball(body, left, previous, right));
                     previous = body;
                 }
