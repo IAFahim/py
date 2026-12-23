@@ -463,6 +463,33 @@ public unsafe class PlatformerTests
     }
 
     [Fact]
+    public void OnlyTheTaggedMeshTriangleActsAsAJumpPad()
+    {
+        using var s = new PlatformerScene();
+        var tagged = Material.Default;
+        tagged.CustomTags = 2;
+        ushort pad = s.R.World.AddMaterial(tagged);
+        int mesh = s.R.World.Shapes.AddMesh(
+            [new(-12, 0, -12), new(-12, 0, 12), new(12, 0, -12), new(12, 0, 12)],
+            [0, 1, 2, 2, 1, 3], [pad, 0]);
+        s.R.World.AddStatic(mesh, Pose.Identity, Filter.Default);
+        s.R.Sync();
+        s.P.Params.JumpPadTag = 2;
+        int launch = s.Add(new V3(0, 0.2f, -6));
+        int stay = s.Add(new V3(0, 0.2f, 6));
+        float peak = 0f;
+        for (int i = 0; i < 60; i++)
+        {
+            s.Step();
+            peak = MathF.Max(peak, s.S(launch).Pose.pos.y);
+        }
+        Assert.True(peak > 1f);
+        Assert.True(s.S(stay).IsGrounded);
+        Assert.Equal((ushort)0, s.S(stay).GroundHit.Material);
+        Assert.InRange(s.S(stay).Pose.pos.y, -0.05f, 0.25f);
+    }
+
+    [Fact]
     public void JumpPadRegionLaunchesAlongItsVelocity()
     {
         using var s = new PlatformerScene();

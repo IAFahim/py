@@ -45,6 +45,7 @@ namespace Py.Vehicles
             V3 point;
             V3 normal;
             int body;
+            ushort surface;
             float distance;
             if (cast.Shape < 0)
             {
@@ -59,6 +60,7 @@ namespace Py.Vehicles
                 point = collector.Hit.Position;
                 normal = collector.Hit.Normal;
                 body = collector.Hit.Body;
+                surface = collector.Hit.Material;
                 distance = collector.Hit.Fraction * reach - cast.Radius;
                 if (distance < 0f)
                 {
@@ -77,6 +79,7 @@ namespace Py.Vehicles
                 point = collector.Hit.Position;
                 normal = collector.Hit.Normal;
                 body = collector.Hit.Body;
+                surface = collector.Hit.Material;
                 distance = collector.Hit.Fraction * cast.Length;
             }
 
@@ -85,7 +88,7 @@ namespace Py.Vehicles
             hit.Body = body;
             hit.Distance = distance;
             hit.BodyVelocity = VehicleWorld.PointVelocity(in World, body, point);
-            hit.Surface = World.Bodies[body].Material;
+            hit.Surface = surface;
             hit.GripLoss = GripLoss(hit.Surface);
             return true;
         }

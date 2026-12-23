@@ -199,6 +199,49 @@ namespace Py.Unity
             }
         }
 
+        [Test]
+        public void BurstStepsAndReplaysWithTriangleAndPairMaterials()
+        {
+            var w = World.Create();
+            using var managed = new NativeReference<int>(Allocator.TempJob);
+            try
+            {
+                ushort ice = w.AddMaterial(Material.Default);
+                ushort rubber = w.AddMaterial(Material.Default);
+                int mesh = w.Shapes.AddMesh(
+                    new V3[] { new V3(-5, 0, -5), new V3(0, 0, 5), new V3(5, 0, -5) },
+                    new int[] { 0, 1, 2 }, new ushort[] { ice });
+                int ball = w.Shapes.AddSphere(V3.Zero, 0.5f);
+                w.AddStatic(mesh, Pose.Identity, Filter.Default);
+                int body = w.AddDynamic(ball, new Pose(Q.Identity, new V3(0, 0.6f, 0)), 1f, Filter.Default, rubber);
+                w.MotionRef(body).Linear = new V3(0, -8, 0);
+                w.SetMaterialPair(rubber, ice, 0.25f, 0.8f);
+                var image = new byte[w.SnapshotSize];
+                fixed (byte* saved = image)
+                {
+                    w.Capture(saved);
+                    float peak = 0f;
+                    for (int i = 0; i < 8; i++)
+                    {
+                        w.Step();
+                        peak = Math.Max(peak, w.MotionRef(body).Linear.y);
+                    }
+                    Assert.Greater(peak, 5f);
+                    ulong expected = w.Digest();
+                    w.RemoveMaterialPair(ice, rubber);
+                    w.Restore(saved);
+                    for (int i = 0; i < 8; i++)
+                        new WitnessStep { World = &w, Managed = managed }.Schedule().Complete();
+                    Assert.AreEqual(0, managed.Value);
+                    Assert.AreEqual(expected, w.Digest());
+                }
+            }
+            finally
+            {
+                w.Dispose();
+            }
+        }
+
         [BurstCompile(FloatPrecision.High, FloatMode.Strict, CompileSynchronously = true)]
         struct WitnessJoin : IJobParallelFor
         {
