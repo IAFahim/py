@@ -243,6 +243,93 @@ namespace Py.Unity
         }
 
         [BurstCompile(FloatPrecision.High, FloatMode.Strict, CompileSynchronously = true)]
+        struct PoweredRagdollTick : IJob
+        {
+            [NativeDisableUnsafePtrRestriction] public World* World;
+            [NativeDisableUnsafePtrRestriction] public int* Joints;
+            public int Root;
+            public Pose Pelvis;
+            public NativeReference<int> Managed;
+
+            [BurstDiscard]
+            static void Mark(ref int managed) => managed++;
+
+            public void Execute()
+            {
+                int managed = 0;
+                Mark(ref managed);
+                Managed.Value += managed;
+                const int count = Ragdoll.HumanoidBones;
+                Span<RagdollBone> bones = stackalloc RagdollBone[count];
+                Span<Q> targets = stackalloc Q[count];
+                Span<BoneGains> gains = stackalloc BoneGains[count];
+                Span<float> thresholds = stackalloc float[count];
+                thresholds.Clear();
+                Ragdoll.Humanoid(1.8f, 70f, bones);
+                for (int i = 0; i < count; i++)
+                {
+                    float mass = bones[i].Mass;
+                    targets[i] = bones[i].Local.rot;
+                    gains[i] = new BoneGains { Stiffness = 140f * mass, Damping = 15f * mass, MaxTorque = 60f * mass };
+                }
+                const int elbow = Ragdoll.LowerArmR;
+                targets[elbow] = bones[elbow].Local.rot * bones[elbow].Cone * M.AxisAngle(V3.Up, 0.4f * M.Cos(World->Tick * 0.1f));
+                thresholds[elbow] = 0.75f;
+                var joints = new ReadOnlySpan<int>(Joints, count);
+                Ragdoll.Drive(ref *World, joints, targets, gains);
+                Ragdoll.Snap(ref *World, joints, targets, thresholds, 1);
+                Ragdoll.PullRoot(ref *World, Root, Pelvis, World->FixedDelta, 800f, 120f, 1600f);
+                World->Step();
+            }
+        }
+
+        static void BuildPoweredRagdoll(ref World world, Span<int> joints, out int root, out Pose pelvis)
+        {
+            const int count = Ragdoll.HumanoidBones;
+            Span<RagdollBone> bones = stackalloc RagdollBone[count];
+            Span<int> shapes = stackalloc int[count];
+            Span<Pose> poses = stackalloc Pose[count];
+            Span<int> bodies = stackalloc int[count];
+            Ragdoll.Humanoid(1.8f, 70f, bones);
+            Ragdoll.AddShapes(ref world.Shapes, bones, shapes);
+            Ragdoll.BindPose(bones, new Pose(Q.Identity, V3.Up), poses);
+            Ragdoll.Create(ref world, bones, shapes, poses, new Filter(~0u, ~0u, -1), bodies, joints);
+            root = bodies[0];
+            pelvis = poses[0];
+        }
+
+        [Test]
+        public void PoweredRagdollTicksGiveTheManagedBitsUnderBurst()
+        {
+            var managed = World.Create(16);
+            var burst = World.Create(16);
+            var fallbacks = new NativeReference<int>(Allocator.TempJob);
+            try
+            {
+                const int count = Ragdoll.HumanoidBones;
+                int* managedJoints = stackalloc int[count];
+                int* burstJoints = stackalloc int[count];
+                BuildPoweredRagdoll(ref managed, new Span<int>(managedJoints, count), out int managedRoot, out var managedPelvis);
+                BuildPoweredRagdoll(ref burst, new Span<int>(burstJoints, count), out int burstRoot, out var burstPelvis);
+                var managedTick = new PoweredRagdollTick { World = &managed, Joints = managedJoints, Root = managedRoot, Pelvis = managedPelvis, Managed = fallbacks };
+                var burstTick = new PoweredRagdollTick { World = &burst, Joints = burstJoints, Root = burstRoot, Pelvis = burstPelvis, Managed = fallbacks };
+                for (int i = 0; i < Ticks; i++)
+                {
+                    managedTick.Execute();
+                    burstTick.Schedule().Complete();
+                    Assert.AreEqual(managed.Digest(), burst.Digest());
+                }
+                Assert.AreEqual(Ticks, fallbacks.Value);
+            }
+            finally
+            {
+                fallbacks.Dispose();
+                burst.Dispose();
+                managed.Dispose();
+            }
+        }
+
+        [BurstCompile(FloatPrecision.High, FloatMode.Strict, CompileSynchronously = true)]
         struct WitnessJoin : IJobParallelFor
         {
             [NativeDisableUnsafePtrRestriction] public World* World;

@@ -138,7 +138,7 @@ Each is a test scene in .NET first:
 - [x] Swinging (rope or web): a distance joint with a max length between a character and a world point, released on input. (Platformer `Rope` mode: a kinematic distance constraint to the nearest anchor, item 9.11.)
 - [x] Flying (Superman): a span sets `Modes.NoGravity` for its ticks; the character integrates thrust with drag. (Platformer `Fly` mode, toggled by input rather than a span, item 9.11.)
 - [x] Climbing, wall running and gliding as character modes driven by spans. (Climbing and wall running landed as Platformer modes driven by input, item 9.11; gliding landed as `PlatformerMode.Glide`, item 9.17.)
-- Ragdoll handoff: a character turns into a set of rigid bodies and joints and back (SA owns the pose; py owns the bodies).
+- [x] Ragdoll handoff (py side). `Ragdoll.SetPoses` and `GetPoses` transfer physical poses. `Drive` takes parent-local animation rotations and per-bone gains each tick. Optional pelvis pull and capped bone recovery keep state in the world snapshot. SA owns animation sampling and bond owns the handoff between libraries. Found while landing it: ball drives are skipped in the relax pass, so gains above about three times the guide's values blow up at one substep (#146). The guide asks for `Substeps = 2` there until the solver change lands.
 
 ## 6. Synergy (synergy thread)
 
