@@ -23,6 +23,7 @@ The Studio demo and the package sample have different authoring workflows. The [
 | Open a door or power a winch | Limited hinge, motor, distance constraint and rope | [JointBlocks](../tests/Py.Examples/Start.cs) and [Joints.MotorAndRope](../tests/Py.Examples/Gameplay.cs) |
 | Carry, swing and drop an item | Bone pose, local grip pose, kinematic following or a breakable weld | [BoneBlocks](../tests/Py.Examples/Start.cs) |
 | Grapple, hang a crate or pull a chain | Rigid links for collision, a rope joint for maximum distance or pinned cloth particles for a flexible line | [RopeBlocks](../tests/Py.Examples/Start.cs) and [two-way pin tests](../tests/Py.Tests/ClothCouplingTests.cs) |
+| Grab, carry or tow an object | Force-limited spring toward a moving point, with optional torque-limited rotation | [Grab guide](GETTING_STARTED.md#grab-carry-or-tow-a-body) and [grab tests](../tests/Py.Tests/GrabTests.cs) |
 | Run, jump, dash, climb or glide | Capsule, grounded controller, player buttons and platformer state | [Platforming](../tests/Py.Examples/Gameplay.cs) and [movement tests](../tests/Py.Character.Tests/PlatformerMovementTests.cs) |
 | Ride a moving platform with other players | Kinematic deck, tracked transform, platform-relative control and stateful hits | [PlatformRollback](../tests/Py.Examples/PlatformRollback.cs) |
 | Drive, brake and tune grip | Wheel contact, tyre model, suspension, engine, chassis and reactions | [Cars.Drive](../tests/Py.Examples/Netcode.cs) and [driving tests](../tests/Py.Vehicles.Tests/DrivingTests.cs) |

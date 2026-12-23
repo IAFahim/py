@@ -333,6 +333,49 @@ namespace Py.Unity
             Assert.AreEqual(0, managed);
         }
 
+        [Test]
+        public void BurstGrabMatchesManagedAcrossWorkerGroups()
+        {
+            var serial = World.Create(80);
+            var parallel = World.Create(80);
+            int managed = 0;
+            var drive = new JointDrive { Target = Q.Identity, Stiffness = 70f, Damping = 8f, MaxTorque = 20f };
+            try
+            {
+                int shape = serial.Shapes.AddSphere(default, 0.2f);
+                parallel.Shapes.AddSphere(default, 0.2f);
+                for (int i = 0; i < 80; i++)
+                {
+                    var pose = new Pose(Q.Identity, V3.Right * i);
+                    int a = serial.AddDynamic(shape, pose, 1f, Filter.Zero);
+                    int b = parallel.AddDynamic(shape, pose, 1f, Filter.Zero);
+                    var anchor = new V3(0.1f, 0.1f, 0f);
+                    serial.AddJoint(Joint.Grab(a, anchor, Joint.World, pose.pos, 400f, 35f, 60f, drive));
+                    parallel.AddJoint(Joint.Grab(b, anchor, Joint.World, pose.pos, 400f, 35f, 60f, drive));
+                }
+                for (int tick = 0; tick < 60; tick++)
+                {
+                    for (int i = 0; i < 80; i++)
+                    {
+                        var target = new V3(i, 1f, M.Sin(tick * 0.05f));
+                        serial.SetGrabTarget(i, target);
+                        parallel.SetGrabTarget(i, target);
+                    }
+                    serial.Step();
+                    var open = new PyOpenJob { World = &parallel, Workers = 4 }.Schedule();
+                    new WitnessJoin { World = &parallel, Managed = &managed }.Schedule(4, 1, open).Complete();
+                    Assert.AreEqual(serial.Digest(), parallel.Digest());
+                }
+                Assert.AreEqual(0, managed);
+                Assert.Greater(parallel.Bodies[0].Pose.pos.y, 0.8f);
+            }
+            finally
+            {
+                serial.Dispose();
+                parallel.Dispose();
+            }
+        }
+
         [TestCase(0)]
         [TestCase(1)]
         [TestCase(4)]

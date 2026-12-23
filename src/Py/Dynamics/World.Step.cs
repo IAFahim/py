@@ -7,7 +7,17 @@ namespace Py
 {
     public unsafe partial struct World
     {
-        public int AddJoint(in Joint joint) => Joints.Add(joint);
+        public int AddJoint(in Joint joint)
+        {
+            int index = Joints.Add(joint);
+            ref var added = ref Joints.Ptr[index];
+            if (added.Type == JointType.Grab && added.Enabled != 0 && added.Broken == 0)
+            {
+                Wake(added.BodyA);
+                Wake(added.BodyB);
+            }
+            return index;
+        }
 
         public readonly int ManifoldCount => dyn.Manifolds.Length;
 
