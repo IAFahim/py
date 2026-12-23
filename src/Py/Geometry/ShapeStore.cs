@@ -14,6 +14,7 @@ namespace Py
         public Buf<int> NodeItems;
         public Buf<float> Heights;
         public Buf<ChildShape> Children;
+        internal int MaterialTriangles;
 
         public static ShapeStore Create()
         {
@@ -27,6 +28,7 @@ namespace Py
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public readonly ushort HitMaterial(int shape, int key, ushort fallback)
         {
+            if (MaterialTriangles == 0) return fallback;
             ref var s = ref Shapes.Ptr[shape];
             if (s.Type != ShapeType.Mesh || (uint)key >= (uint)s.Count2) return fallback;
             ushort material = Triangles.Ptr[s.Data2 + key].Material;

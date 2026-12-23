@@ -176,7 +176,7 @@ namespace Py
                 Bodies = Bodies.Ptr,
                 Materials = Materials.Ptr,
                 Warm = WarmContacts.Ptr,
-                SurfaceShapes = Shapes.Triangles.Length == 0 ? null : Shapes.Shapes.Ptr,
+                SurfaceShapes = Shapes.MaterialTriangles == 0 ? null : Shapes.Shapes.Ptr,
                 Triangles = Shapes.Triangles.Ptr,
                 MaterialPairs = materialPairs.Ptr,
                 MaterialPairCount = materialPairs.Length,

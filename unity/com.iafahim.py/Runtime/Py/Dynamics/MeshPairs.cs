@@ -62,8 +62,8 @@ namespace Py
                     Normals = normals,
                     Boxes = boxes,
                     Keys = keys,
-                    TrianglesW = tris,
-                    TrianglesT = t.Type == ShapeType.Mesh ? store.Triangles.Ptr + t.Data2 : null,
+                    TrianglesW = store.MaterialTriangles == 0 ? null : tris,
+                    TrianglesT = store.MaterialTriangles != 0 && t.Type == ShapeType.Mesh ? store.Triangles.Ptr + t.Data2 : null,
                     Margin = margin,
                     RadiusW = w.Radius,
                     RadiusT = t.Radius,
@@ -381,7 +381,7 @@ namespace Py
                 used[i] = true;
                 var seed = output.Ptr[start + order[i]];
                 var nc = seed.Normal;
-                ushort materialA = trianglesA[seed.KeyA].Material;
+                ushort materialA = trianglesA == null ? (ushort)0 : trianglesA[seed.KeyA].Material;
                 ushort materialB = trianglesB == null ? (ushort)0 : trianglesB[seed.KeyB].Material;
                 int pc = 0;
                 for (int j = i; j < live; j++)
@@ -390,7 +390,7 @@ namespace Py
                     {
                         if (used[j]) continue;
                         ref var candidate = ref output.Ptr[start + order[j]];
-                        if (M.Dot(candidate.Normal, nc) < MeshClusterCos || trianglesA[candidate.KeyA].Material != materialA ||
+                        if (M.Dot(candidate.Normal, nc) < MeshClusterCos || (trianglesA != null && trianglesA[candidate.KeyA].Material != materialA) ||
                             (trianglesB != null && trianglesB[candidate.KeyB].Material != materialB)) continue;
                         used[j] = true;
                     }
