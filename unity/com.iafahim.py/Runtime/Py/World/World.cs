@@ -67,6 +67,7 @@ namespace Py
         int bulletCount;
         Buf<BulletPath> bulletPaths;
         Buf<BulletHit> bulletHits;
+        Buf<int> scopeRefresh;
 
         public static World Create(int capacity = 1024)
         {
@@ -439,6 +440,7 @@ namespace Py
             TorqueZ.Dispose();
             bulletPaths.Dispose();
             bulletHits.Dispose();
+            scopeRefresh.Dispose();
             DisposeDynamics();
         }
     }

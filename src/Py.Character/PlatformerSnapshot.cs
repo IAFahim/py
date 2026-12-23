@@ -15,6 +15,7 @@ namespace Py.Character
         PlatformerParams parameters;
         DefaultRules rules;
         CharacterRest rest;
+        bool planarGround;
         ulong bodyKey;
         long tick;
         int shapeCount;
@@ -38,6 +39,7 @@ namespace Py.Character
             parameters = controller.Params;
             rules = controller.Base;
             rest = system.Rest;
+            planarGround = system.PlanarGround;
             bodyKey = BodyKey(world);
             tick = world.Tick;
             shapeCount = world.Shapes.Shapes.Length;
@@ -56,6 +58,7 @@ namespace Py.Character
             system.Restore(characters);
             system.RestoreRoster(world, bodies, colliders, platforms);
             system.Rest = rest;
+            system.PlanarGround = planarGround;
             controller.States.CopyFrom(states);
             controller.Inputs.CopyFrom(inputs);
             controller.Params = parameters;
@@ -102,7 +105,7 @@ namespace Py.Character
             int shapes = world.Shapes.Shapes.Length;
             if (!world.Materials.IsCreated || !Sized(world.Bodies, world.Bodies.Length) || n > world.Bodies.Length ||
                 !Sized(world.Shapes.Shapes, shapes) || n > int.MaxValue / CharacterSystem.StaticRegionCapacity ||
-                !Sized(system.States, n) || !Sized(system.Props, n) || !Sized(system.RestStates, n) ||
+                !Sized(system.States, n) || !Sized(system.Props, n) || !Sized(system.RestStates, n) || (system.Lods.Length != 0 && !Sized(system.Lods, n)) ||
                 !Sized(system.Bodies, n) || !Sized(system.Colliders, n) || !Sized(system.DeferredRanges, n) ||
                 capacity < 0 || !Sized(system.StatefulCounts, n) || !Sized(system.Stateful, (long)n * capacity) ||
                 !Sized(system.PlatformBodies, system.Platforms.Length) || !Sized(system.Platforms, system.Platforms.Length) ||

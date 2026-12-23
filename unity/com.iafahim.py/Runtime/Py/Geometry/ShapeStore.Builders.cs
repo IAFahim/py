@@ -22,6 +22,7 @@ namespace Py
             {
                 var tri = new Tri { I0 = vbase + indices[t * 3], I1 = vbase + indices[t * 3 + 1], I2 = vbase + indices[t * 3 + 2], Material = triangleMaterials.IsEmpty ? (ushort)0 : triangleMaterials[t] };
                 Triangles.Add(tri);
+                if (tri.Material != 0) MaterialTriangles++;
                 var a = Vertices.Ptr[tri.I0];
                 var b = Vertices.Ptr[tri.I1];
                 var c = Vertices.Ptr[tri.I2];

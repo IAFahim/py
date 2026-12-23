@@ -16,6 +16,9 @@ namespace Py
         public Buf<ChildShape> Children;
         internal Buf<ushort> CellMaterials;
         internal Buf<ushort> ChildMaterials;
+        internal int MaterialTriangles;
+
+        internal readonly bool HasSurfaceMaterials => MaterialTriangles != 0 || CellMaterials.Length != 0 || ChildMaterials.Length != 0;
 
         public static ShapeStore Create()
         {
@@ -29,6 +32,7 @@ namespace Py
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public readonly ushort HitMaterial(int shape, int key, ushort fallback)
         {
+            if (!HasSurfaceMaterials) return fallback;
             ref var s = ref Shapes.Ptr[shape];
             if (s.Type != ShapeType.Mesh)
                 return s.Type < ShapeType.Heightfield ? fallback : ContainerHitMaterial(s, key, fallback);

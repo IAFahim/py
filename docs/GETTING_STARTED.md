@@ -324,6 +324,30 @@ public static bool IsBroken(in World world, int joint) => world.Joints[joint].Br
 
 The test hangs a sign on a weld that holds its weight, kicks it, and checks that it broke. Also available: `Joint.Distance` and `Joint.Rope` (section 9), `Joint.Prismatic` (slides along X, with limits and a motor), `Joint.ConeTwist` (shoulders and hips; the ragdoll uses it), a hinge motor (`EnableMotor`, `MotorSpeed`, `MaxMotorTorque`) and a ball-joint drive toward a target rotation (`EnableDrive`, `Drive`).
 
+### Grab, carry or tow a body
+
+A **grab** pulls a body-local point toward a target using a spring and damper. The body still collides, and a grip away from its center can turn it. Use stiffness in N/m, damping in N·s/m and maximum force in N. Under gravity the grip settles below the target, and a cap below the body's weight cannot lift it. A cap of zero disables the pull.
+
+```csharp
+public static int BeginGrab(ref World world, int crate, V3 localGrip, V3 cursor)
+{
+    var hold = new JointDrive { Target = Q.Identity, Stiffness = 90f, Damping = 9f, MaxTorque = 30f };
+    return world.AddJoint(Joint.Grab(crate, localGrip, Joint.World, cursor, 400f, 35f, 80f, hold));
+}
+
+public static void MoveGrab(ref World world, int grab, V3 cursor)
+{
+    world.SetGrabTarget(grab, cursor);
+    world.Step();
+}
+
+public static void EndGrab(ref World world, int grab) => world.RemoveGrab(grab);
+```
+
+Call `SetGrabTarget` before each simulation tick. With `Joint.World`, the target is a world point. With a kinematic or dynamic second body, it is a point in that body's local space. A dynamic second body feels the opposite pull. Use the optional angular drive to hold a world rotation or a rotation relative to the second body, with stiffness in N·m/rad, damping in N·m·s/rad and a torque cap in N·m. Omit the drive to let the object rotate freely.
+
+A changed target wakes sleeping endpoints. `RemoveGrab` wakes them and disables the joint slot, preserving other joint indices. Both methods return `false` if the index does not identify an active grab. Snapshots include the target and both warm-start impulses.
+
 ## 6. Queries and hit checks
 
 Queries ask the world a question without changing it. They use the broadphase, which `Step` keeps up to date; if you add bodies and query before the first step, call `world.UpdateBroadphase()` first. Every query takes a `Filter` (section 11) and can ignore one body, usually yourself.
@@ -518,6 +542,36 @@ public static void TickByHand<R>(ref World world, ref CharacterSystem characters
 ```
 
 `BeginTick`, `ApplyDeferredOrdered` and `WriteBack` frame the tick: they store last tick's data, apply the pushes characters gave to bodies in a fixed order, and copy character poses onto their bodies. For platformer moves on top of this (wall run, ledges, dash, glide, swimming, ropes) use `PlatformerSystem` (MULTIPLAYER.md 3.1).
+
+### Far characters: update them less often
+
+In a crowd, characters far from every player and camera do not need a full update every tick. `characters.SetUpdateEvery(i, n)` gives character `i` a full update only every `n`th tick (1 to `CharacterSystem.MaxUpdateEvery`, 64). You decide what "far" means from your own cameras and players; call it every tick, it does nothing when the interval does not change:
+
+```csharp
+for (int t = 0; t < ticks; t++)
+{
+    var eye = characters.States[hero].Pose.pos;
+    for (int i = 0; i < characters.Count; i++)
+    {
+        var d = characters.States[i].Pose.pos - eye;
+        characters.SetUpdateEvery(i, M.LengthSq(d) < 20f * 20f ? 1 : 4);
+    }
+    characters.Tick(ref world, ref rules, ref ctx, world.FixedDelta);
+    world.Step();
+}
+```
+
+What a far character does:
+
+- **Between its turns it holds still.** Its pose, velocity, ground and contacts stay as they were, so it never moves into a wall on its own. Other characters and bodies collide with it where it stands. Pushes from others (`ApplyDeferredOrdered`) still reach it. If it was walking into another character, it resolves that contact on its own next turn.
+- **On its turn it runs the full update with the time it missed**: `dt` times the ticks since its last update (`characters.States[i].LastDt` shows it). Movement is swept, so a 4x or 8x step cannot tunnel through a wall. It walks the same speed and ends up close to where an every-tick character would, but not on the same bits.
+- **Turns are spread.** When the interval changes, the first turn comes after `1 + body % n` ticks, then every `n` ticks, so a crowd set to 4 updates a quarter of its far characters each tick. Changing the interval keeps the time already missed, so a character that comes near catches up on the next tick.
+- **A character on a moving platform (`Parent >= 0`) updates every tick** whatever its interval, because the platform's motion is tracked one tick at a time.
+- **What it does not see between turns:** a button tap shorter than its interval, and hit events (`StatefulHit` Enter, Stay, Exit) advance only on its turns. `ExternalAcceleration` is applied once, with the long `dt`. Keep players, and anything the player can see up close, at 1.
+
+Intervals change the simulation, so in a multiplayer game every peer must set the same ones from shared state (distance to the nearest player, not to a peer's own camera); see MULTIPLAYER.md section 4. It is deterministic: the turn depends only on the character's own `characters.Lods[i]` (interval, next turn, ticks missed), which `Save` and `Restore` carry, so any thread split and any rollback give the same bits. Off by default: until a character gets an interval above 1, `Lods` stays empty and the update is the same as before. For a smooth picture, draw a far character at `Pose.pos + Velocity * (Lods[i].Waited * dt)` when `Lods` is not empty (`characters.UpdateEvery(i)` reads the interval back). `ctx.Skips` counts the skipped updates.
+
+10,000 walking characters with 10% at 1 and 90% at 4 cost 2.3 to 2.4 times less per tick than all at 1 (one worker; numbers in PERF.md).
 
 ## 8. Attaching items to bones
 

@@ -21,11 +21,13 @@ public static unsafe class Program
         public int Count;
         public long Tick;
         public bool Idle;
+        public int PiecesPerWorker = 4;
+        int pieceClaim;
         Thread[] threads = Array.Empty<Thread>();
         Barrier? start, done;
         volatile bool stop;
 
-        public Bench(int count, int workers, bool rest = false, bool idle = false)
+        public Bench(int count, int workers, bool rest = false, bool idle = false, int lodEvery = 1, int lodNear = 0)
         {
             Workers = workers;
             Count = count;
@@ -83,6 +85,12 @@ public static unsafe class Program
                 Inputs.Add(default);
             }
             Rules.Inputs = Inputs;
+            if (lodEvery > 1)
+                for (int i = 0; i < count; i++)
+                {
+                    bool near = lodNear == 1 ? i < count / 10 : lodNear == 0 && i % 10 == 0;
+                    Sys->SetUpdateEvery(i, near ? 1 : lodEvery);
+                }
             W->UpdateBroadphase();
             Sys->EnsureMaps(*W);
 
@@ -190,10 +198,24 @@ public static unsafe class Program
                 InstrumentedRange();
                 return;
             }
-            int per = (Count + Workers - 1) / Workers;
-            int s0 = worker * per, s1 = Math.Min(Count, s0 + per);
             var rules = Rules;
             var env = new PyCharacterWorld(W, Sys);
+            if (PiecesPerWorker > 1)
+            {
+                int pieces = Workers * PiecesPerWorker;
+                for (int k = Interlocked.Increment(ref pieceClaim) - 1; k < pieces; k = Interlocked.Increment(ref pieceClaim) - 1)
+                {
+                    int p0 = (int)((long)Count * k / pieces), p1 = (int)((long)Count * (k + 1) / pieces);
+                    for (int i = p0; i < p1; i++)
+                    {
+                        var s = Sys->StepFor(W, Sys, Contexts + worker, i, Dt);
+                        CharacterUpdate.UpdateCharacter(ref rules, ref env, ref s);
+                    }
+                }
+                return;
+            }
+            int per = (Count + Workers - 1) / Workers;
+            int s0 = worker * per, s1 = Math.Min(Count, s0 + per);
             for (int i = s0; i < s1; i++)
             {
                 var s = Sys->StepFor(W, Sys, Contexts + worker, i, Dt);
@@ -252,6 +274,7 @@ public static unsafe class Program
             }
             else RunJob(0);
             long t1 = Stopwatch.GetTimestamp();
+            pieceClaim = 0;
             RunJob(1);
             long t2 = Stopwatch.GetTimestamp();
             if (Workers == 1)
@@ -288,6 +311,40 @@ public static unsafe class Program
             BroadphaseMs += (t4 - t3) * f;
             if ((t4 - t3) * f > BroadphaseWorst) BroadphaseWorst = (t4 - t3) * f;
             HarnessMs += ((t0 - h0) + (t3 - h1)) * f;
+        }
+
+        public double SkipCost()
+        {
+            var saved = new Buf<CharacterLod>(Count);
+            saved.CopyFrom(Sys->Lods);
+            Sys->Lods.Resize(Count);
+            long skips = Skips();
+            var rules = Rules;
+            var env = new PyCharacterWorld(W, Sys);
+            long best = long.MaxValue;
+            for (int r = 0; r < 20; r++)
+            {
+                for (int i = 0; i < Count; i++) Sys->Lods.Ptr[i] = new CharacterLod { Every = 64, Target = 64 };
+                long t0 = Stopwatch.GetTimestamp();
+                for (int i = 0; i < Count; i++)
+                {
+                    var s = Sys->StepFor(W, Sys, Contexts, i, Dt);
+                    CharacterUpdate.UpdateCharacter(ref rules, ref env, ref s);
+                }
+                long t = Stopwatch.GetTimestamp() - t0;
+                if (t < best) best = t;
+            }
+            Sys->Lods.CopyFrom(saved);
+            saved.Dispose();
+            Contexts[0].Skips = skips - (Skips() - Contexts[0].Skips);
+            return best * 1e9 / Stopwatch.Frequency / Count;
+        }
+
+        public long Skips()
+        {
+            long r = 0;
+            for (int i = 0; i < Workers; i++) r += Contexts[i].Skips;
+            return r;
         }
 
         public long Rests()
@@ -352,6 +409,8 @@ public static unsafe class Program
         if (args.Length > 0 && args[0] == "rollback") return RollbackBench.Run(args.Length > 1 ? int.Parse(args[1]) : 10_000, args.Length > 2 ? int.Parse(args[2]) : 120);
         if (args.Length > 0 && args[0] == "platformer") return PlatformerBench.Run(args.Length > 1 ? int.Parse(args[1]) : 10_000, args.Length > 2 ? int.Parse(args[2]) : 120);
         if (args.Length > 0 && args[0] == "cast-corpus") return CastCorpus.Run(args.Length > 1 ? int.Parse(args[1]) : 10_000, args.Length > 2 ? int.Parse(args[2]) : 60, args.Length > 3 ? args[3] : "cast-corpus.bin");
+        if (args.Length > 0 && args[0] == "ab") return RunAb(int.Parse(args[1]), int.Parse(args[2]), args[3], args.Length > 4 ? int.Parse(args[4]) : 1, args.Length > 5 ? int.Parse(args[5]) : 5);
+        if (args.Length > 0 && args[0] == "lod") return RunLod(args.Length > 1 ? int.Parse(args[1]) : 10_000, args.Length > 2 ? int.Parse(args[2]) : 200, args.Length > 3 ? ParseWorkers(args[3]) : new[] { 1 }, args.Length > 4 ? int.Parse(args[4]) : 4, args.Length > 5 ? args[5] : "spread");
         if (args.Length > 0 && args[0] == "phases") return RunPhases(args.Length > 1 ? int.Parse(args[1]) : 10_000, args.Length > 2 ? int.Parse(args[2]) : 120);
         int count = args.Length > 0 ? int.Parse(args[0]) : 100_000;
         int frames = args.Length > 1 ? int.Parse(args[1]) : 120;
@@ -362,6 +421,7 @@ public static unsafe class Program
         string mode = args.Length > 3 ? args[3] : "";
         bool rest = mode == "rest" || mode == "idle-rest";
         bool idle = mode == "idle" || mode == "idle-rest";
+        if (args.Length > 4) return RunPieces(count, frames, counts, rest, idle, ParseWorkers(args[4]));
         foreach (int workers in counts)
         {
             using var b = new Bench(count, workers, rest, idle);
@@ -387,12 +447,129 @@ public static unsafe class Program
         return exit;
     }
 
+    static int RunPieces(int count, int frames, int[] counts, bool rest, bool idle, int[] pieces)
+    {
+        foreach (int workers in counts)
+        {
+            using var b = new Bench(count, workers, rest, idle);
+            for (int i = 0; i < 60; i++) b.Step();
+            var sums = new double[pieces.Length];
+            var samples = new List<double>[pieces.Length];
+            for (int p = 0; p < pieces.Length; p++) samples[p] = new List<double>();
+            for (int round = 0; round < 6; round++)
+                for (int k = 0; k < pieces.Length; k++)
+                {
+                    int p = (round & 1) == 0 ? k : pieces.Length - 1 - k;
+                    b.PiecesPerWorker = pieces[p];
+                    b.ResetTimers();
+                    for (int i = 0; i < frames; i++) b.Step();
+                    samples[p].Add(b.CharacterMs / frames);
+                    sums[p] += b.CharacterMs / frames;
+                }
+            for (int p = 0; p < pieces.Length; p++)
+            {
+                var rounds = new System.Text.StringBuilder();
+                foreach (double x in samples[p]) rounds.Append(' ').Append(x.ToString("F2"));
+                samples[p].Sort();
+                Console.WriteLine($"  {workers} worker(s), {pieces[p]} piece(s) per worker: characters median {samples[p][samples[p].Count / 2]:F2} ms, mean {sums[p] / samples[p].Count:F2} ms, rounds in run order [{rounds.ToString().Trim()}]");
+            }
+            Console.WriteLine($"  digest {b.Digest():x16}");
+        }
+        return 0;
+    }
+
     static int[] ParseWorkers(string list)
     {
         var parts = list.Split(',');
         var result = new int[parts.Length];
         for (int i = 0; i < parts.Length; i++) result[i] = int.Parse(parts[i]);
         return result;
+    }
+
+    static void Toggle(Bench b, string toggle)
+    {
+        if (toggle == "planar") b.Sys->PlanarGround = true;
+        else if (toggle != "none") throw new ArgumentException(toggle);
+    }
+
+    static int RunAb(int count, int frames, string toggle, int workers, int rounds)
+    {
+        Console.WriteLine($"py character A/B: {count} characters, {frames} frames per round, {rounds} rounds, {workers} worker(s), B = {toggle}, frames alternate A and B in one process");
+        using var a = new Bench(count, workers);
+        using var b = new Bench(count, workers);
+        Toggle(b, toggle);
+        for (int i = 0; i < 60; i++)
+        {
+            a.Step();
+            b.Step();
+        }
+        long alloc = 0;
+        for (int r = 0; r < rounds; r++)
+        {
+            a.ResetTimers();
+            b.ResetTimers();
+            long alloc0 = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < frames; i++)
+            {
+                if ((i & 1) == 0) { a.Step(); b.Step(); }
+                else { b.Step(); a.Step(); }
+            }
+            alloc += GC.GetAllocatedBytesForCurrentThread() - alloc0;
+            double ta = a.CharacterMs * 1e6 / ((double)frames * count), tb = b.CharacterMs * 1e6 / ((double)frames * count);
+            Console.WriteLine($"  round {r + 1}: A {ta:F1} ns, B {tb:F1} ns per character, B/A {tb / ta:F3}");
+        }
+        var (ga, sa, ba) = a.Check();
+        var (gb, sb, bb) = b.Check();
+        Console.WriteLine($"  A grounded {ga}, speed {sa:F3}, bad {ba}, digest {a.Digest():X16}; B grounded {gb}, speed {sb:F3}, bad {bb}, digest {b.Digest():X16}; alloc {alloc} B");
+        return ba + bb > 0 ? 1 : 0;
+    }
+
+    static int RunLod(int count, int frames, int[] counts, int every, string near)
+    {
+        int lodNear = near == "block" ? 1 : near == "none" ? 2 : 0;
+        string layout = lodNear == 1 ? "10% near every tick in one block of the grid, 90% far" : lodNear == 2 ? "all far" : "every 10th character near every tick, 90% far";
+        Console.WriteLine($"py character lod: {count} characters, {frames} frames, {layout} every {every}, in-process A/B frame by frame, {RuntimeInformation.FrameworkDescription}, {RuntimeInformation.ProcessArchitecture}");
+        int exit = 0;
+        foreach (int workers in counts)
+        {
+            using var a = new Bench(count, workers);
+            using var b = new Bench(count, workers, lodEvery: every, lodNear: lodNear);
+            for (int i = 0; i < 60; i++)
+            {
+                a.Step();
+                b.Step();
+            }
+            a.ResetTimers();
+            b.ResetTimers();
+            long alloc0 = GC.GetAllocatedBytesForCurrentThread();
+            long skips0 = b.Skips();
+            for (int i = 0; i < frames; i++)
+            {
+                if ((i & 1) == 0)
+                {
+                    a.Step();
+                    b.Step();
+                }
+                else
+                {
+                    b.Step();
+                    a.Step();
+                }
+            }
+            long alloc = GC.GetAllocatedBytesForCurrentThread() - alloc0;
+            double skipped = (b.Skips() - skips0) / ((double)count * frames);
+            var (ga, sa, ba) = a.Check();
+            var (gb, sb, bb) = b.Check();
+            if (ba > 0 || bb > 0 || gb < count / 2 || sb < 1f)
+            {
+                Console.WriteLine($"  verification failed: all-every-tick grounded {ga}, speed {sa:F2}, bad {ba}; lod grounded {gb}, speed {sb:F2}, bad {bb}");
+                exit = 1;
+            }
+            double ca = a.CharacterMs / frames, cb = b.CharacterMs / frames, oa = a.OtherMs / frames, ob = b.OtherMs / frames;
+            double skipNs = b.SkipCost();
+            Console.WriteLine($"  {workers} worker(s): every tick {ca:F2} ms ({ca * 1e6 / count:F1} ns per character per tick), lod {cb:F2} ms ({cb * 1e6 / count:F1} ns), ratio {cb / ca:F3}, {ca / cb:F2}x; other {oa:F2} / {ob:F2} ms; skipped {100.0 * skipped:F1}%; grounded {ga}/{gb}, mean speed {sa:F2}/{sb:F2}; main-thread alloc {alloc} B; a skipped character costs {skipNs:F1} ns");
+        }
+        return exit;
     }
 
     static int RunPhases(int count, int frames)

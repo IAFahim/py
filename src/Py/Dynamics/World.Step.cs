@@ -7,7 +7,17 @@ namespace Py
 {
     public unsafe partial struct World
     {
-        public int AddJoint(in Joint joint) => Joints.Add(joint);
+        public int AddJoint(in Joint joint)
+        {
+            int index = Joints.Add(joint);
+            ref var added = ref Joints.Ptr[index];
+            if (added.Type == JointType.Grab && added.Enabled != 0 && added.Broken == 0)
+            {
+                Wake(added.BodyA);
+                Wake(added.BodyB);
+            }
+            return index;
+        }
 
         public readonly int ManifoldCount => dyn.Manifolds.Length;
 
@@ -70,6 +80,12 @@ namespace Py
             }
         }
 
+        public static int Help(World* world)
+        {
+            var s = world->dyn.Shared;
+            return s == null ? -1 : StepTeam.Help(s);
+        }
+
         internal readonly int StepJoined => dyn.Shared == null ? 0 : Volatile.Read(ref dyn.Shared->Team.Arrived);
 
         internal readonly int StepWorkersOut => dyn.Shared == null ? -1 : Volatile.Read(ref dyn.Shared->Team.Away);
@@ -93,9 +109,13 @@ namespace Py
         {
             if (dyn.Shared == null)
             {
-                dyn.SharedRaw = (IntPtr)PyMemory.Alloc(sizeof(StepShared) + 64, 64);
-                dyn.Shared = (StepShared*)(((long)dyn.SharedRaw + 63) & ~63L);
-                *dyn.Shared = default;
+                var raw = PyMemory.Alloc(sizeof(StepShared) + 64, 64);
+                var shared = (StepShared*)(((long)raw + 63) & ~63L);
+                *shared = default;
+                StepTeam.Init(shared);
+                dyn.SharedRaw = (IntPtr)raw;
+                Interlocked.MemoryBarrier();
+                dyn.Shared = shared;
             }
             if (dyn.Workers.Length < workers)
             {

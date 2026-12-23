@@ -82,12 +82,12 @@ namespace Py
             else Thread.Yield();
         }
 
-        public static void Wait(StepShared* s, int spins)
+        public static bool Wait(StepShared* s, int spins)
         {
             if (spins < 160)
             {
                 Pause(spins);
-                return;
+                return true;
             }
             Interlocked.Increment(ref s->Team.Sleepers);
             lock (Sleep)
@@ -95,6 +95,7 @@ namespace Py
                 while (StepTeam.Idle(s)) Monitor.Wait(Sleep);
             }
             Interlocked.Decrement(ref s->Team.Sleepers);
+            return true;
         }
 
         static void Grow(int count)
