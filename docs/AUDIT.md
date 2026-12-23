@@ -14,10 +14,10 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Module | Types | Methods | Kernels | Wrappers | Benchmarked | Missing | Alloc yes | Alloc no | Alloc measured | Alloc unknown | SIMD |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Py | 80 | 640 | 352 | 69 | 640 | 0 | 468 | 0 | 171 | 1 | 190 |
+| Py | 80 | 643 | 353 | 69 | 643 | 0 | 469 | 0 | 173 | 1 | 191 |
 | Py.Character | 35 | 248 | 109 | 37 | 248 | 0 | 109 | 0 | 139 | 0 | 49 |
 | Py.Vehicles | 23 | 117 | 69 | 20 | 117 | 0 | 94 | 0 | 20 | 3 | 18 |
-| all | 138 | 1005 | 530 | 126 | 1005 | 0 | 671 | 0 | 330 | 4 | 257 |
+| all | 138 | 1008 | 531 | 126 | 1008 | 0 | 672 | 0 | 332 | 4 | 258 |
 
 ## Py
 
@@ -459,6 +459,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
 | `Joint.Ball(int, V3, int, V3)` | kernel | Py.Micro: GeometryBench.JointBall; Py.Micro: WorldEditBench.AddJoint; +1 more | yes: Py.Tests: PrismaticJointTests.JointFactoriesAllocateNothing | no |
+| `Joint.Grab(int, V3, int, V3, float, float, float, JointDrive)` | kernel | Py.Micro: GrabBench.Create | measured | via M.Max |
 | `Joint.Distance(int, V3, int, V3, float, float)` | kernel | Py.Micro: GeometryBench.JointDistance | yes: Py.Tests: PrismaticJointTests.JointFactoriesAllocateNothing | no |
 | `Joint.Rope(int, V3, int, V3, float)` | kernel | Py.Micro: GeometryBench.JointRope | yes: Py.Tests: PrismaticJointTests.JointFactoriesAllocateNothing | no |
 | `Joint.Hinge(int, Pose, int, Pose)` | kernel | Py.Micro: GeometryBench.JointHinge | yes: Py.Tests: PrismaticJointTests.JointFactoriesAllocateNothing | no |
@@ -522,7 +523,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `M.AngleBetween(V3, V3)` | kernel | Py.Micro: MathBench.AngleBetween | measured | no |
 | `M.SinCos(float, out float, out float)` | kernel | Py.Character.Bench: Bench.Step | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `M.Sin(float)` | kernel | Py.Bench: Program.CapsuleDistance; Py.Bench: SoakBench.Run; +2 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
-| `M.Cos(float)` | kernel | Py.Bench: Program.CapsuleDistance; Py.Bench: SoakBench.Run; +2 more | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing | no |
+| `M.Cos(float)` | kernel | Py.Bench: Program.CapsuleDistance; Py.Bench: SoakBench.Run; +2 more | yes: Py.Tests: GrabTests.WarmTargetUpdatesAndStepsAllocateZeroBytes | no |
 | `M.Tan(float)` | kernel | Py.Micro: MathBench.Tan | measured | no |
 | `M.Atan(float)` | kernel | Py.Micro: MathBench.Atan | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `M.Atan2(float, float)` | kernel | Py.Vehicles.Bench: AtanOp.Run | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
@@ -979,7 +980,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 |---|---|---|---|---|
 | `WorkerScratch.Dispose()` | instance | Py.Micro: StepStageBench.WorkerScratchDispose | measured | no |
 
-### World (`src/Py/Dynamics/Attach.cs`, `src/Py/Dynamics/World.Bullets.cs`, `src/Py/Dynamics/World.Contacts.cs`, `src/Py/Dynamics/World.Sleep.cs`, `src/Py/Dynamics/World.Step.cs`, `src/Py/World/World.Collider.cs`, `src/Py/World/World.Delta.cs`, `src/Py/World/World.Hooks.cs`, `src/Py/World/World.MaterialPairs.cs`, `src/Py/World/World.Queries.cs`, `src/Py/World/World.Rays.cs`, `src/Py/World/World.Revive.cs`, `src/Py/World/World.Scopes.cs`, `src/Py/World/World.Snapshot.cs`, `src/Py/World/World.cs`)
+### World (`src/Py/Dynamics/Attach.cs`, `src/Py/Dynamics/World.Bullets.cs`, `src/Py/Dynamics/World.Contacts.cs`, `src/Py/Dynamics/World.Grab.cs`, `src/Py/Dynamics/World.Sleep.cs`, `src/Py/Dynamics/World.Step.cs`, `src/Py/World/World.Collider.cs`, `src/Py/World/World.Delta.cs`, `src/Py/World/World.Hooks.cs`, `src/Py/World/World.MaterialPairs.cs`, `src/Py/World/World.Queries.cs`, `src/Py/World/World.Rays.cs`, `src/Py/World/World.Revive.cs`, `src/Py/World/World.Scopes.cs`, `src/Py/World/World.Snapshot.cs`, `src/Py/World/World.cs`)
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
@@ -989,13 +990,15 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `World.SetBullet(int, bool)` | instance | Py.Micro: BulletBench.ToggleBullet | measured | no |
 | `World.RecountBullets()` | wrapper -> Bullets.Count | Py.Micro: BulletBench.RecountBullets | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore | no |
 | `World.ColorLaneCount(int)` | instance | Py.Micro: WorldEditBench.ColorLaneCount | measured | no |
+| `World.SetGrabTarget(int, V3)` | instance | Py.Micro: GrabBench.MoveTarget | yes: Py.Tests: GrabTests.WarmTargetUpdatesAndStepsAllocateZeroBytes | no |
+| `World.RemoveGrab(int)` | instance | Py.Micro: GrabBench.Release | measured | no |
 | `World.IsSleeping(int)` | instance | Py.Micro: WorldEditBench.WakeIsSleeping; Py.Bench: SoakBench.Run; +1 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via BodyStates.Apply | no |
 | `World.Wake(int)` | instance | Py.Micro: WorldEditBench.WakeIsSleeping; Py.Bench: SoakBench.Run; +1 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via BodyStates.Apply | no |
 | `World.WakeAll()` | instance | Py.Micro: WorldEditBench.WakeAll; Py.Micro: StepBench.StepAwake | measured | no |
-| `World.AddJoint(in Joint)` | instance | Py.Micro: WorldEditBench.AddJoint; Py.Micro: StepBench.CreateFillDispose | yes: Py.Tests: DestructionTests.UpdateAllocatesNothingWarmWithAndWithoutBreaks via Destructibles.Update | no |
+| `World.AddJoint(in Joint)` | instance | Py.Micro: GrabBench.Add; Py.Micro: WorldEditBench.AddJoint; +1 more | yes: Py.Tests: DestructionTests.UpdateAllocatesNothingWarmWithAndWithoutBreaks via Destructibles.Update | no |
 | `World.GetManifold(int)` | instance | Py.Micro: WorldEditBench.GetManifold | measured | no |
 | `World.WorkersFor(int)` | instance | Py.Micro: StepStageBench.WorkersFor | measured | no |
-| `World.Step()` | instance | Py.Micro: BulletBench.RestoreStepThousandBullets; Py.Micro: BulletBench.RestoreStepNoBullets; +16 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing | via ContactSolver.SolveHalf |
+| `World.Step()` | instance | Py.Micro: BulletBench.RestoreStepThousandBullets; Py.Micro: BulletBench.RestoreStepNoBullets; +17 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing | via ContactSolver.SolveHalf |
 | `World.Step(int)` | wrapper -> StepPool.Begin | Py.Micro: BulletMovingBench.RestoreStepSerial; Py.Micro: BulletMovingBench.RestoreStepFourWorkers; +10 more | yes: Py.Tests: BulletMovingTests.WarmStepsAgainstMovingBodiesAllocateNothing (allocates in StepPool.Grow on another path) | via ContactSolver.SolveHalf |
 | `World.Open(World*, int)` | kernel | Py.Micro: StepStageBench.OpenAndJoin; Py.Micro: StepStageBench.OpenHelpAndJoin | yes: Py.Tests: StepHelpTests.HelpAllocatesNothingWarm | no |
 | `World.Join(World*)` | kernel | Py.Micro: StepStageBench.OpenAndJoin; Py.Micro: StepStageBench.OpenHelpAndJoin | yes: Py.Tests: StepHelpTests.HelpAllocatesNothingWarm | via ContactSolver.SolveHalf |

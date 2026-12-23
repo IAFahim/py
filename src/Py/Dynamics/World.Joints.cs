@@ -131,6 +131,15 @@ namespace Py
                             jp.Drive0 = M.AngularDelta(qa * j.Drive.Target, qb);
                         }
                         break;
+                    case JointType.Grab:
+                        if (ia == ib)
+                        {
+                            jp.Active = 0;
+                            active--;
+                            break;
+                        }
+                        PrepareGrab(ref j, ref jp, qa, qb, angK, h);
+                        break;
                 }
             }
             PlanJoints(active);
@@ -550,6 +559,7 @@ namespace Py
                     ApplyAngular(ref SA, A, ref SB, B, jp.Perp1 * j.AngularImpulse.x + jp.Perp2 * j.AngularImpulse.y + jp.Axis * (j.LowerImpulse - j.UpperImpulse + j.MotorImpulse + j.AxialImpulse));
                     break;
                 case JointType.Fixed:
+                case JointType.Grab:
                     ApplyPoint(ref SA, A, ref SB, B, rA, rB, j.LinearImpulse);
                     ApplyAngular(ref SA, A, ref SB, B, j.AngularImpulse);
                     break;
@@ -602,45 +612,36 @@ namespace Py
             var rA = jp.A == 0 ? default : (A.Rot * M.Conjugate(A.Rot0)) * jp.RA;
             var rB = jp.B == 0 ? default : (B.Rot * M.Conjugate(B.Rot0)) * jp.RB;
             var d = jp.D0 + (SB.Dp + rB - jp.RB) - (SA.Dp + rA - jp.RA);
-            if (j.Type == JointType.Distance)
+            switch (j.Type)
             {
-                SolveDistance(ref j, ref SA, A, ref SB, B, rA, rB, d, soft, useBias, invH);
-                return;
-            }
-            if (j.Type == JointType.Dof)
-            {
-                SolveDof(ref j, ref jp, ref SA, A, ref SB, B, rA, rB, d, soft, useBias);
-                return;
-            }
-            if (j.Type == JointType.Prismatic)
-            {
-                SolvePrismatic(ref j, ref jp, ref SA, A, ref SB, B, rA, rB, d, soft, useBias, h, invH);
-                return;
-            }
-            if (j.Type == JointType.Hinge) SolveHinge(ref j, ref jp, ref SA, A, ref SB, B, soft, useBias, h, invH);
-            else if (j.Type == JointType.Fixed)
-            {
-                var e = jp.Rot0 + SB.Th - SA.Th;
-                var cdot = SB.W - SA.W;
-                var l = useBias ? -(jp.AngMass * ((cdot + e * soft.BiasRate) * soft.MassScale)) - j.AngularImpulse * soft.ImpulseScale : -(jp.AngMass * cdot);
-                j.AngularImpulse += l;
-                ApplyAngular(ref SA, A, ref SB, B, l);
-            }
-            else
-            {
-                if (j.EnableDrive != 0 && useBias)
+                case JointType.Distance:
+                    SolveDistance(ref j, ref SA, A, ref SB, B, rA, rB, d, soft, useBias, invH);
+                    return;
+                case JointType.Dof:
+                    SolveDof(ref j, ref jp, ref SA, A, ref SB, B, rA, rB, d, soft, useBias);
+                    return;
+                case JointType.Prismatic:
+                    SolvePrismatic(ref j, ref jp, ref SA, A, ref SB, B, rA, rB, d, soft, useBias, h, invH);
+                    return;
+                case JointType.Grab:
+                    if (useBias) SolveGrab(ref j, jp, ref SA, A, ref SB, B, rA, rB, d, h);
+                    return;
+                case JointType.Hinge:
+                    SolveHinge(ref j, ref jp, ref SA, A, ref SB, B, soft, useBias, h, invH);
+                    break;
+                case JointType.Fixed:
                 {
-                    var e = jp.Drive0 + SB.Th - SA.Th;
+                    var e = jp.Rot0 + SB.Th - SA.Th;
                     var cdot = SB.W - SA.W;
-                    var l = -(jp.DriveMass * (cdot + e * jp.DriveBeta + j.AngularImpulse * jp.DriveGamma));
-                    var acc = j.AngularImpulse + l;
-                    float lim = j.Drive.MaxTorque * h;
-                    if (j.Drive.MaxTorque > 0f) acc = M.ClampLength(acc, lim);
-                    l = acc - j.AngularImpulse;
-                    j.AngularImpulse = acc;
+                    var l = useBias ? -(jp.AngMass * ((cdot + e * soft.BiasRate) * soft.MassScale)) - j.AngularImpulse * soft.ImpulseScale : -(jp.AngMass * cdot);
+                    j.AngularImpulse += l;
                     ApplyAngular(ref SA, A, ref SB, B, l);
+                    break;
                 }
-                if (j.EnableLimit != 0) SolveConeTwist(ref j, ref jp, ref SA, A, ref SB, B, soft, useBias, invH);
+                default:
+                    if (j.EnableDrive != 0 && useBias) SolveAngularDrive(ref j, jp, ref SA, A, ref SB, B, h);
+                    if (j.EnableLimit != 0) SolveConeTwist(ref j, ref jp, ref SA, A, ref SB, B, soft, useBias, invH);
+                    break;
             }
             {
                 var mass = Mat.Inverse(PointK(A, B, rA, rB));
@@ -651,6 +652,19 @@ namespace Py
                 j.LinearImpulse += p;
                 ApplyPoint(ref SA, A, ref SB, B, rA, rB, p);
             }
+        }
+
+        static void SolveAngularDrive(ref Joint j, in JointPrep jp, ref BodyState SA, in SolverBody A, ref BodyState SB, in SolverBody B, float h)
+        {
+            var e = jp.Drive0 + SB.Th - SA.Th;
+            var cdot = SB.W - SA.W;
+            var l = -(jp.DriveMass * (cdot + e * jp.DriveBeta + j.AngularImpulse * jp.DriveGamma));
+            var acc = j.AngularImpulse + l;
+            float lim = j.Drive.MaxTorque * h;
+            if (j.Drive.MaxTorque > 0f) acc = M.ClampLength(acc, lim);
+            l = acc - j.AngularImpulse;
+            j.AngularImpulse = acc;
+            ApplyAngular(ref SA, A, ref SB, B, l);
         }
 
         static void SolveDistance(ref Joint j, ref BodyState SA, in SolverBody A, ref BodyState SB, in SolverBody B, V3 rA, V3 rB, V3 d, Soft soft, bool useBias, float invH)
