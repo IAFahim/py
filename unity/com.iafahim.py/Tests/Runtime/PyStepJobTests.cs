@@ -199,6 +199,49 @@ namespace Py.Unity
             }
         }
 
+        [Test]
+        public void BurstStepsAndReplaysWithTriangleAndPairMaterials()
+        {
+            var w = World.Create();
+            using var managed = new NativeReference<int>(Allocator.TempJob);
+            try
+            {
+                ushort ice = w.AddMaterial(Material.Default);
+                ushort rubber = w.AddMaterial(Material.Default);
+                int mesh = w.Shapes.AddMesh(
+                    new V3[] { new V3(-5, 0, -5), new V3(0, 0, 5), new V3(5, 0, -5) },
+                    new int[] { 0, 1, 2 }, new ushort[] { ice });
+                int ball = w.Shapes.AddSphere(V3.Zero, 0.5f);
+                w.AddStatic(mesh, Pose.Identity, Filter.Default);
+                int body = w.AddDynamic(ball, new Pose(Q.Identity, new V3(0, 0.6f, 0)), 1f, Filter.Default, rubber);
+                w.MotionRef(body).Linear = new V3(0, -8, 0);
+                w.SetMaterialPair(rubber, ice, 0.25f, 0.8f);
+                var image = new byte[w.SnapshotSize];
+                fixed (byte* saved = image)
+                {
+                    w.Capture(saved);
+                    float peak = 0f;
+                    for (int i = 0; i < 8; i++)
+                    {
+                        w.Step();
+                        peak = Math.Max(peak, w.MotionRef(body).Linear.y);
+                    }
+                    Assert.Greater(peak, 5f);
+                    ulong expected = w.Digest();
+                    w.RemoveMaterialPair(ice, rubber);
+                    w.Restore(saved);
+                    for (int i = 0; i < 8; i++)
+                        new WitnessStep { World = &w, Managed = managed }.Schedule().Complete();
+                    Assert.AreEqual(0, managed.Value);
+                    Assert.AreEqual(expected, w.Digest());
+                }
+            }
+            finally
+            {
+                w.Dispose();
+            }
+        }
+
         [BurstCompile(FloatPrecision.High, FloatMode.Strict, CompileSynchronously = true)]
         struct PoweredRagdollTick : IJob
         {
@@ -375,6 +418,49 @@ namespace Py.Unity
             w.Dispose();
             Assert.AreEqual(expected, actual);
             Assert.AreEqual(0, managed);
+        }
+
+        [Test]
+        public void BurstGrabMatchesManagedAcrossWorkerGroups()
+        {
+            var serial = World.Create(80);
+            var parallel = World.Create(80);
+            int managed = 0;
+            var drive = new JointDrive { Target = Q.Identity, Stiffness = 70f, Damping = 8f, MaxTorque = 20f };
+            try
+            {
+                int shape = serial.Shapes.AddSphere(default, 0.2f);
+                parallel.Shapes.AddSphere(default, 0.2f);
+                for (int i = 0; i < 80; i++)
+                {
+                    var pose = new Pose(Q.Identity, V3.Right * i);
+                    int a = serial.AddDynamic(shape, pose, 1f, Filter.Zero);
+                    int b = parallel.AddDynamic(shape, pose, 1f, Filter.Zero);
+                    var anchor = new V3(0.1f, 0.1f, 0f);
+                    serial.AddJoint(Joint.Grab(a, anchor, Joint.World, pose.pos, 400f, 35f, 60f, drive));
+                    parallel.AddJoint(Joint.Grab(b, anchor, Joint.World, pose.pos, 400f, 35f, 60f, drive));
+                }
+                for (int tick = 0; tick < 60; tick++)
+                {
+                    for (int i = 0; i < 80; i++)
+                    {
+                        var target = new V3(i, 1f, M.Sin(tick * 0.05f));
+                        serial.SetGrabTarget(i, target);
+                        parallel.SetGrabTarget(i, target);
+                    }
+                    serial.Step();
+                    var open = new PyOpenJob { World = &parallel, Workers = 4 }.Schedule();
+                    new WitnessJoin { World = &parallel, Managed = &managed }.Schedule(4, 1, open).Complete();
+                    Assert.AreEqual(serial.Digest(), parallel.Digest());
+                }
+                Assert.AreEqual(0, managed);
+                Assert.Greater(parallel.Bodies[0].Pose.pos.y, 0.8f);
+            }
+            finally
+            {
+                serial.Dispose();
+                parallel.Dispose();
+            }
         }
 
         [TestCase(0)]

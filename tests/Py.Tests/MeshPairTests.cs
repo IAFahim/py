@@ -140,13 +140,16 @@ public unsafe class MeshPairTests
                 flipped[i + 1] = idx[i + 2];
                 flipped[i + 2] = idx[i + 1];
             }
-            int mesh = w.Shapes.AddClosedMesh(v.ToArray(), flipped);
+            var surfaces = new ushort[flipped.Length / 3];
+            for (int i = 0; i < surfaces.Length; i++) surfaces[i] = w.AddMaterial(Material.Default);
+            int mesh = w.Shapes.AddClosedMesh(v.ToArray(), flipped, surfaces);
             ref var s = ref w.Shapes[mesh];
             Assert.Equal(1f, s.Mass.Volume, 4);
             Assert.True(M.Distance(s.Mass.InertiaFrame.pos, new V3(1f, 2f, 3f)) < 1e-5f);
             for (int t = 0; t < s.Count2; t++)
             {
                 var tri = w.Shapes.Triangles[s.Data2 + t];
+                Assert.Equal(surfaces[t], tri.Material);
                 var a = w.Shapes.Vertices[tri.I0];
                 var n = M.Cross(w.Shapes.Vertices[tri.I1] - a, w.Shapes.Vertices[tri.I2] - a);
                 Assert.True(M.Dot(n, (a + w.Shapes.Vertices[tri.I1] + w.Shapes.Vertices[tri.I2]) / 3f - new V3(1f, 2f, 3f)) > 0f);

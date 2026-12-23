@@ -941,7 +941,7 @@ namespace Py
                 Normal = n;
                 Body = body;
                 SubKey = sk;
-                Material = b.Material;
+                Material = Store->HitMaterial(b.Shape, sk, b.Material);
                 maxFraction = f;
                 return true;
             }

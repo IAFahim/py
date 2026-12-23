@@ -1,5 +1,205 @@
 # Py performance
 
+## Sharing job threads with other systems, 22 December 2026
+
+py's step used to hold every Unity job thread it borrowed for the whole step: helpers spun on `Common.Pause()` between phases and never gave the thread back, and `PyWorld.Workers = 0` took every job thread. While py ran a serial phase no Gi, tl or SA job could run. The character and vehicle passes were split into exactly one range per worker, so one thread busy with something else doubled the pass.
+
+### What changed
+
+- Unity: `PyWorld.Workers = 0` and `PyJobs.ScheduleStep(world)` now take at most `JobsUtility.JobWorkerCount - 1` job threads; `-n` leaves `n` free and a positive number is used as given (`PyJobs.Team`).
+- Unity: a helper that finds nothing to claim for `StepHelpers.IdleSpins` pauses (default 16,384) leaves the step (`StepPool.Wait` returns false). The leader already runs every id nobody claimed, so this never changes results. .NET keeps its threads, which park.
+- Unity: the character and vehicle passes are split into four pieces per worker (at least 16 characters or 4 vehicles a piece), each character piece with its own query scratch.
+- .NET: `Py.Character.Bench` claims its character pieces dynamically, four per worker by default (fifth argument: a list of pieces per worker to alternate in one process).
+
+### How long are py's serial gaps?
+
+A helper that leaves ends its job index, so its idle budget has to outlast py's serial gaps or the rest of the step runs on fewer threads. Unity can hand the same thread another join index of the step while indices remain, and it then spins a new budget there, so a thread can spend up to one budget per index before other jobs get it (py#141). Measured in .NET (leader timestamps around every `StepTeam.Phase`, 4 workers, a falling and settling box pile, shared Xeon VM):
+
+| Boxes | Step | Phases | Median gap | 90th percentile | Longest gap | Gaps per step |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1,000 | 6.5 ms | 98 | 0.2 µs | 19 µs | 64 µs | 0.46 ms |
+| 4,000 | 10.5 ms | 122 | 0 µs | 1.9 µs | 271 µs | 0.55 ms |
+| 10,000 | 35–52 ms | 123 | 0.1 µs | 1.5 µs | 782 µs | 1.2 ms |
+
+The longest gap is the serial work before `Prepare`, and it grows with the body count. 16,384 `Thread.SpinWait(1)` calls took 0.72 ms here, so the default keeps helpers through every gap up to about 10,000 boxes on this machine; larger scenes, and processors whose `pause` is shorter (ARM), lose helpers at that gap. Running the Unity host on .NET with the stub job system (`World.Step(4)` on 4,000 boxes) gave the same digest at every budget; with a budget of 0 or 1,024 the process used about one core and the step ran nearly serially, as expected. The timings of that run were too noisy (load average 2–11 from other jobs) to quote.
+
+### Character pieces under contention
+
+`Py.Character.Bench 10000 20 <workers> "" 1,4`: one process alternates one and four pieces per worker, six rounds of 20 frames each, median character ms per frame. Each round swaps which variant runs first, so both meet the same input changes and jumps. Measured 24 December 2026 on a Ryzen 5 8500G with the process pinned to cores 0 to 3 (`taskset -c 0-3`); "busy core" adds a spinning process pinned to core 3, the case where another system holds a thread. Separate runs:
+
+| Workers | Busy core | 1 piece per worker | 4 pieces per worker |
+|---:|---|---|---|
+| 4 | no | 3.56, 3.41, 3.33, 4.20 | 3.36, 3.37, 3.19, 3.11 |
+| 4 | yes | 5.37, 5.36, 5.32, 5.25 | 4.22, 4.44, 4.25, 4.30 |
+| 3 | no | 4.07, 3.94 | 4.03, 3.87 |
+| 3 | yes | 4.62, 5.14 | 4.56, 4.49 |
+
+Four pieces were faster in all 12 pairs: 17 to 21% with 4 workers and a busy core, 1 to 26% otherwise. Eight pieces per worker were about the same as four (3.03 against 2.98 ms idle, 4.34 against 4.09 ms busy). An earlier measurement on a shared VM ran the two variants on different ticks; these runs replace it. The digest is the same for 1 worker, 4 workers with 1 piece and 4 workers with 4 pieces (`a2273ac260f6876a` at 3,000 characters).
+
+## Closed-form ground probe on boxes (opt-in), 22 December 2026
+
+`CharacterSystem.PlanarGround` is off by default. When it is on, the ground probe in `GroundDetection` computes its hit on a box in closed form instead of running the capsule–box sweep. Nothing else changes: every other body the probe meets, and every other query of the update, goes through the same path as before. With the setting off, every golden and digest is unchanged.
+
+The setting works on the character's own scoped queries. With `UseWorldQueries` on, the probe always runs the full sweep, so those two query modes give different bits when the setting is on. A box face more than 256 m from the box centre also uses the full sweep, because float rounding there can exceed the probe tolerance. `PlatformerSnapshot` saves and restores the setting along with `Rest`. With the setting off, the cast loop is a separate copy that never tests it.
+
+### What it computes
+
+`PlanarBoxCast.Cast` takes the moving capsule or sphere, the sweep and one box at its current pose (static, kinematic or dynamic). It answers only when the whole capsule segment lies outside exactly one face slab of the box and inside the other two slabs, which means the closest feature is that face. Then the first contact is where the lowest end of the segment reaches the face plane plus both radii. The fraction uses the same step as the sweep, `(gap − tolerance / 2) / closing speed`, and the lowest end must still be over the face at that fraction. A sweep that moves away from the face, or stops short of it while staying over it, is a miss. In every other case it returns "unknown" and the full sweep runs. Those cases include touching or penetrating starts, a level capsule, leaving the face during the sweep, and two or more outside slabs.
+
+This is not a reuse of last frame's hit. It needs no per-character state, nothing in snapshots and no invalidation. The probe still gathers its region, so the gather happens no matter what. The full sweep needed about 2 distance calls per ground hit, and the closed form replaces them with three quaternion rotations and a few multiplies.
+
+### Correctness bounds
+
+- Over 20,000 random box, capsule and sphere sweeps, 14,067 were decided: 8,944 hits and 5,123 misses. Every decided case agreed with `Narrow.CastShape` on hit or miss. The largest differences were 5.2e-7 m along the sweep, 1.4e-6 in `1 − n·n'` and 2.2e-5 m in the contact point. The boxes include rotated, bevelled, axis-aligned and very flat ones, up to 200 m from the origin.
+- One update from the same saved state, done 20 times in `Town` (100 characters), with the setting on and off: no character changed its grounded flag, and the largest position difference was 0. Snapping rounds both results to the same position. The runs do diverge over hundreds of frames, because the ground normal differs in its last bits, so `town-planar` has its own golden.
+- Determinism: `town-planar` gives the same digests at 1 and 4 workers and with `DOTNET_EnableHWIntrinsic=0`. `PlanarGroundTests` checks shuffled batches on 4 contexts, a 4-thread update, rollback and resimulation, and 0 B on warm ticks.
+
+### Results
+
+`Py.Character.Bench ab N F planar` runs two worlds in one process, one with the setting off (A) and one with it on (B). Their frames alternate. It was pinned to one core (`taskset -c 2`) of the shared 4-core Xeon, with other workers busy, and the bench reports ns per character update.
+
+| Characters | Rounds | A ns | B ns | B/A |
+|---|---|---|---|---|
+| 10,000, 60 frames per round | 5 | 1,056 to 1,101 | 981 to 1,029 | 0.912, 0.929, 0.935, 0.937, 0.941 |
+| 10,000, 60 frames per round, another run | 6 | 1,354 to 1,562 | 1,264 to 1,455 | 0.919, 0.925, 0.931, 0.931, 0.931, 0.934 |
+| 100,000, 20 frames per round | 3 | 1,147 to 1,281 | 1,071 to 1,239 | 0.918, 0.933, 0.967 |
+
+An A/A run (both off) gave 0.990 to 1.005. In the bench scene, the closed form answers 86% of ground-probe box tests, almost all of them hits. The other 13% fall back to the sweep. The default path is unchanged: processes alternating main and this branch, `Py.Character.Bench 10000 120 1`, gave 9.98, 9.98, 10.01, 9.94 and 11.44 ms on main, against 10.16, 9.91, 10.05, 10.73 and 11.76 ms on the branch.
+
+The earlier estimate of 20 to 30% assumed the probe also skipped a region gather. It cannot, because the movement casts need the same region in the same update. A temporary build that cast against the floor twice measured the floor sweep at 107 to 120 ns per update (0.93 floor sweeps per update), so 7% is close to the most this saves.
+
+```sh
+dotnet build py.slnx -c Release
+taskset -c 2 dotnet benchmarks/Py.Character.Bench/bin/Release/net10.0/Py.Character.Bench.dll ab 10000 60 planar 1 6
+taskset -c 2 dotnet benchmarks/Py.Character.Bench/bin/Release/net10.0/Py.Character.Bench.dll ab 100000 20 planar 1 3
+```
+
+## Region reuse across frames and the rigid-body step: measured, not changed, 22 December 2026
+
+### Reusing a character's region across frames
+
+A character's candidate list could be kept from one frame to the next with the same bits. Candidates are sorted by id in `CandidateBlocks.Pack`, and every query tests them again with `DynamicGrid.Accept`. So any kept list that is a superset of this frame's list gives identical hits. The list stays a superset while each body's bounds have moved less than the fat margin, minus the character's own movement. Proving that needs a drift bound: the largest change in any dynamic body's bounds since the list was gathered. That bound could be computed in the grid build.
+
+Measured in the bench scene (`Py.Character.Bench`, after 60 warm frames, 60 frames sampled), the largest per-frame bounds displacement of any dynamic body was:
+
+- 10,000 characters: median 0.25 m, range 0.18 to 0.71 m.
+- 100,000 characters: median 0.46 m, range 0.22 to 1.09 m.
+
+The median body moves 0.12 m per frame and the 95th percentile 0.165 m, so even a drift bound per grid cell grows by about 0.12 to 0.17 m per frame near a moving character. Add the character's own movement of about 0.12 m, and a kept list needs a fat margin of at least about 0.3 to 0.6 m to survive a single frame. The query-margin sweep in `character-query-margin` already measured what a fatter region costs: a 0.75 m margin is 6 to 9% slower than 0.1 m because every query carries more candidates. That is about as much as reuse would save (the whole gather is about 210 ns of a 1 µs update, run 1.17 times). In a moving crowd it does not pay. Where bodies are still it would, but resting characters already skip the work (`CharacterSystem.Rest`). No code was added.
+
+### Rigid-body step, `solver 10000`, one worker
+
+Laps from a `-p:PyPhases=true` build of main, settled ms per step (`taskset -c 2`, shared VM):
+
+| Stage | persistent off, sleeping on (the bench default) | persistent off, `nosleep` | persistent on, `nosleep` |
+|---|---:|---:|---:|
+| step (settled) | 37.3 | 39.3 | 28.6 |
+| narrow | 14.3 (38%) | 14.5 (37%) | 5.1 (18%) |
+| solve | 9.3 (25%) | 12.2 (31%) | 10.9 (38%) |
+| prepare | 4.6 (12%) | 5.0 (13%) | 5.2 (18%) |
+| pairs | 3.1 (8%) | 3.1 (8%) | 3.5 (12%) |
+| store warm | 2.5 (7%) | 1.1 (3%) | 1.1 (4%) |
+
+The bench turns persistent contacts off, although they are the library default since PR 87. With them on and sleeping on (`solver 10000 persist`), the pile sleeps completely and a settled step takes 2.0 ms. Persistent contacts reuse 97.3% of the manifolds there. So "skip settled islands" is already what the default does. In the bench default the pile is one island in which 9,056 of 10,000 boxes keep sliding at 2 to 6 cm/s, so no island can be skipped without changing results. Once narrowphase is reused, the contact solve is the largest stage: 10.9 ms for 81,300 points: about 134 ns per point per step, or 34 ns per point for each of the 4 substeps. It already runs 4-lane SoA blocks in `Vector128`. The earlier 8-wide attempt was slower (see `core/perf`). No same-bits change was tried in this pass.
+
+## Long ropes in blocks, 22 December 2026
+
+A joint group is solved in index order on one worker, so one long rope used to stay on one worker. Now a group of 128 joints or more is cut into blocks of 32 consecutive joints. The blocks are coloured greedily so that no two blocks of a colour write the same body (a rope gets two colours), and each colour is one stage: stage 0 holds every small group and the first colour's blocks, stage 1 the next colour's, with a barrier between stages. Blocks of a stage are spread over the workers and fed to the ball-joint lanes like groups. The block plan depends only on the scene, and it is used on every worker count, one included (also on netstandard2.1), so a long rope gives the same bits on any worker count.
+
+This changes the results of groups of 128 joints or more against main: their joints are no longer solved strictly in index order (inside a block they are). Groups under 128 joints keep main's bits, and so do all goldens (byte-identical on 1 and 4 workers) and the 50-chain bench (`7E4B866A7FC20468`). How well a rope holds is unchanged within the printed precision: a free-hanging rope of 1,000 links after 600 ticks has a worst gap of 26.15 cm and a mean gap of 10.57 cm on both main and the branch, 200 links 5.06 and 1.86 cm on both, two ropes of 400 links 10.34 and 4.09 cm on both. Up to 8 colours are tried; a group that needs more stays one unit, in index order.
+
+`ParallelJointTests` runs a 300-link rope with a hinge weight and six short fixed chains on 1, 2, 4 and a changing worker count, lanes and scalar, and gets the same digest every tick; putting all blocks in one stage makes it fail. `AHangingRopeOfAThousandLinksHolds` checks the gaps above.
+
+`dotnet run -c Release --project benchmarks/Py.Bench -- chains hang free chains=<n> links=<n>` (new options: `hang` starts the links straight down, `free` drops the ground). Same VM, main `9811e99` (groups and ball-joint lanes) against this branch, two alternating rounds of one run each, median ms:
+
+| Scene | main 1 worker | branch 1 worker | main 4 workers | branch 4 workers |
+|---|---|---|---|---|
+| 1 rope of 1,000 links | 2.069, 2.067 | 0.892, 0.834 | 2.318, 2.361 | 0.518, 0.503 |
+| 1 rope of 200 links | 0.410, 0.429 | 0.439, 0.415 | 0.502, 0.508 | 0.240, 0.250 |
+| 2 ropes of 400 links | 1.636, 1.644 | 0.613, 0.588 | 1.147, 1.151 | 0.607, 0.597 |
+| 50 chains of 20 (unchanged path) | 1.160, 1.198 | 1.158, 1.189 | 0.576, 0.578 | 0.561, 0.580 |
+
+On one worker the gain is the ball-joint lanes, which can now take four blocks of one rope at a time (on main a single rope is one group, so the lanes never fill). Four workers add the rest. Two ropes of 400 links stay at about 0.6 ms on four workers: each of the two stages has only 13 blocks, and there are two barriers per pass.
+
+One worker with the lanes off (scalar joints, or no SIMD) used to skip the joint plan. It now runs the group search every step once 128 joints are active, because a coloured group must give the same bits there as on many workers. On 1,000 separate one-joint chains with SIMD off that costs about 6% of the step (median of 7 paired runs). With more workers or the lanes on, main already ran the same search.
+
+## One pool for py, Gi and tl, 22 December 2026
+
+A game frame runs py, Gi `Process` pieces (Gi PR #215), tl and bond on the same cores. Until now py's step held its own team for the whole step: `Step(workers)` woke py's own threads, and `Open`/`Join` blocked every joined thread until the step ended. A host that also ran Gi or tl on its own threads had to pick between running them one after the other (py's serial phases leave the other cores idle) and running them at once (more threads than cores, which py measured as up to 1.9x slower, see "Barrier: short spin, then park" below).
+
+`World.Help(World* world)` lets any thread give py one piece of work and leave. It claims one free worker id of the phase that is open now, runs that id's range, and returns at once: 1 if it ran a piece, 0 if a step is open but nothing is free right now (py is in a serial part, or every id of the phase is taken), and -1 if no step is open (never opened, already finished, or the world never stepped). It never waits on a barrier, never sleeps and allocates nothing. The leader still runs every id that nobody claimed, so a step never depends on a helper showing up, staying or coming back.
+
+### Why the bits stay the same
+
+Every phase of the step is split into `Workers` ids, fixed when the step is opened. Id `k` always runs the same range, `Count * k / Workers` to `Count * (k + 1) / Workers` (or takes pieces from a shared counter, for the tree and bullet pieces, whose output does not depend on the thread), and writes only into `Scratch[k]` or its own part of the output. The leader merges the per-id results in id order after the phase. One compare-exchange on the phase's 64-bit mask hands each id to exactly one thread, and the leader does not move on until every claimed id has reported back. `Help` calls the same `StepShared.Run(s, phase, id)` as the leader, `Join` and py's own threads, so a helper changes which thread runs an id and nothing else. That is why `StepHelpTests.HelpersAtRandomGiveTheSameBits` (0 to 8 helper threads that call `Help` in bursts with random spins, yields and 1 ms sleeps between them, while every tick picks a worker count from 1 to 64 and leads through `Open`/`Join`, `Step(workers)` or `Open` with a second `Join`, and digests through `Digest()` or `Digest(workers)`, which the helpers also help) gets the single-thread digest on every tick.
+
+Two small changes make a call at any time safe:
+
+- `Open` used to clear the whole team (`Team = default`), so for a moment the claim mask read 0 and a thread calling in could have taken id 0 of the previous step's last phase. `Open` now marks every id taken first and then resets the counters; the mask only ever opens inside a phase. A new world's team starts closed with every id taken, and the shared block is filled before its pointer is published.
+- `Close` marks every id taken too. After a step that threw, a helper can no longer pick up the rest of the abandoned phase.
+
+A helper that arrives late to one step may take an id of the next step's phase: that is a correct piece of the step that is open, and the leader waits for it as for any other.
+
+Tests (`tests/Py.Tests/StepHelpTests.cs`): random helpers as above with 0, 1, 2, 3, 5 and 8 threads; helpers that each run 1 to 3 pieces and then leave for good never hold a step (4 helpers on 4 ids, 8 on 64, 3 on 2, 60 ticks each, digests equal); `Help` returns -1 before a world first steps, after `Step()`, `Step(4)` and a finished `Join`, and 0 while a step is open (also with 1 worker, where every phase runs on the leader); 0 B allocated on the helper thread and on the leader over 40 warm steps, and no native memory kept.
+
+### Sharing one pool
+
+The host owns `cores - 1` threads (one core stays for the main thread and rendering). For each frame:
+
+1. One pool thread opens py and leads it: `World.Open(world, poolSize)` then `World.Join(world)`. Open py before the other threads start polling, so that 0 means "come back" and -1 means "py is done".
+2. Every other pool thread loops: `Help` py first, because py's step is usually the longest chain in the frame; when `Help` returns 0, run one piece of other work instead (a Gi `ProcessPiece`, a tl chunk, a Bond.Bind range); when nothing else is left, pause briefly and try py again; stop when `Help` returns -1 and nothing else is left.
+3. The leader joins the other work once `Join` returns.
+
+```csharp
+for (int idle = 0; ; idle++)
+{
+    int r = World.Help(world);
+    if (r > 0 || TakeOtherPiece())
+    {
+        idle = 0;
+        continue;
+    }
+    if (r < 0) return;
+    if (idle < 64) Thread.SpinWait(16);
+    else Thread.Yield();
+}
+```
+
+Gi (#215) already has this shape: `World.BeginProcess(world, pieces)` once on one thread, `World.ProcessPiece(world, piece)` from any threads for each piece in any order (hand them out with an atomic counter), then `World.FinishProcess(world)` once after the last piece. tl's `TlWorkers` still starts its own threads; until it takes a host runner (planned as a `TlWorkers` constructor that takes the host's chunk runner), give tl `new TlWorkers(1)` and run its tick as one piece of the frame, so it does not add threads beside the pool. Gi `Process(f)` is only read by frame f+1, so its pieces can also fill py's serial phases of the next frame.
+
+Rules:
+
+- Keep one pool. py's own threads (`Step(workers)`), tl's and the host's together must not outnumber the cores.
+- `Help` takes one id at a time and gives the thread back after it, so a piece of other work should be short (Gi uses about 8 pieces per worker); a long piece taken while py waits on its next phase delays the step by up to that piece.
+- Read, change, restore or dispose the world only after every `Help` call on it has returned, as for `Join`. After a step that threw, wait for helpers that were inside a piece before you restore and reopen.
+- In .NET an exception inside a helped piece reaches the caller of `Help` and the leader's `Join` throws as before. Under Burst it ends the program, as for any Burst job.
+- In Unity, `PyJobs.ScheduleStep` still lends job threads for the whole step. A host scheduler can instead schedule one job that leads (`Open`, `Join`) and an `IJobParallelFor` whose jobs run the loop above over py and its own Burst pieces.
+
+### Measured
+
+`benchmarks/Py.SharedPool.Bench`: a 4,000-box pile with ball joints, 90 steps in, restored from a snapshot before every frame so that each frame steps the same state (the digest is checked on every frame), plus a synthetic job set of 32 integer pieces, about 2.2 ms on one thread, standing in for Gi and tl pieces (the job results are checked on every frame too). Five ways to run a frame on `workers` threads, interleaved: each round runs every mode for 30 frames, in a different order each round, 6 rounds; medians over the 180 frames of each mode:
+
+- separate pools, py then jobs: `world.Step(workers)` on py's own threads, then the jobs on a pool of `workers` threads;
+- separate pools, at the same time: the jobs on their own `workers` threads while py steps on its own (twice as many threads as workers);
+- one pool, `World.Help`: one pool of `workers` threads, as in the loop above;
+- py alone on its own pool, and py alone on one pool with `World.Help` (no jobs), to compare the two ways of stepping.
+
+The busy column adds one thread that spins for the whole run (a core taken by something else). This VM's 4 cores were shared with other agents' builds and tests during every run (load average about 4), with no cores reserved, so treat these as indicative. Two runs of each case, a few minutes apart:
+
+| Workers, busy threads | py then jobs | at the same time | one pool, Help | py alone, own pool | py alone, Help |
+|---|---|---|---|---|---|
+| 4, 0 | 3.58, 3.74 | 3.29, 3.41 | **3.12, 3.17** | 2.89, 3.05 | 2.91, 2.93 |
+| 4, 1 | 4.22, 4.36 | 4.17, 4.30 | 4.16, 4.31 | 3.12, 3.23 | 3.23, 3.24 |
+| 3, 0 | 3.41, 3.36 | 3.16, 3.08 | **3.00, 2.98** | 2.63, 2.60 | 2.65, 2.64 |
+| 3, 1 | 4.60, 4.38 | 4.30, 3.83 | **3.71, 3.61** | 3.61, 3.47 | 3.61, 3.41 |
+
+- With free cores, the shared pool finishes py plus 2.2 core-ms of jobs in 0.1 to 0.4 ms more than py alone: most of the job set runs in py's serial phases and in the gaps of its phases. Against today's two pools it is 11 to 15 % faster than one after the other and 3 to 7 % faster than both at once.
+- With a busy core and 3 workers (3 + 1 threads on 4 cores), the shared pool is 6 to 14 % faster than two pools at once and 18 to 19 % faster than one after the other, and close to py alone.
+- With a busy core and 4 workers (5 threads on 4 cores, plus the other agents), every way is oversubscribed and all three land within noise of each other. Size the pool to the cores that are really free.
+- py alone steps as fast through `Help` as through its own threads (within noise in every case), so a host loses nothing by moving py onto its pool.
+
+Run it with `dotnet run -c Release --project benchmarks/Py.SharedPool.Bench -- --workers 4 --busy 0` (also `--boxes`, `--rounds`, `--frames`, `--job-us`, `--pieces`).
+
 ## Contact solve against a C baseline, 22 December 2026
 
 `benchmarks/c-baseline/solve.c` is the 8-wide contact solve (`ContactSolver.WarmStartWide` and `SolveWide`: gathers, 4x4 transposes, friction, normal, masked scatters) written in C with AVX intrinsics, operation for operation in the C# order, no FMA (`-ffp-contract=off`). `dotnet run -c Release --project benchmarks/Py.Bench -- solve-corpus N file` drops N boxes (sleeping off, library defaults otherwise), steps 240 ticks, writes the colour table, the soft parameters, the 64-byte body states and the contact blocks, runs one warm start, solve and relax over the regular colours in C#, writes the result, then times that trio (median of 21 after 250 warm-up runs). `benchmarks/c-baseline/solve.sh file` builds the C file with gcc and clang (`-O3 -march=native -ffp-contract=off -fno-math-errno`), runs the same trio from the same input, checks that every state and block byte equals the C# output, and times it the same way.
@@ -156,7 +356,7 @@ Joints used to be solved on the calling thread in index order, three passes per 
 
 The results are main's bits on any worker count. Every moving body meets its joints in the same order as before, and no two workers touch the same moving body. Static, sleeping and kinematic sides are read from a private copy and never written: main wrote `V - p * 0` back to them, which changes at most the sign of a zero. The goldens (`pile`, `pile-persist`, `crowd`, `town`, `town-rest`, `cars`, `soak`) are byte-identical on 1 and 4 workers, the chain bench prints main's digest on 1 to 4 workers, and `ParallelJointTests` checks 240 ticks of every joint type (ball, ball drive, cone-twist, hinge with limits, motor and servo, fixed, prismatic with limits, motor and drive, distance, rope, DOF), anchored to the world, a static body and a moving kinematic body, with contacts, breaking joints, a removed body, a joint added between two chains and a disabled joint. Those runs give the same digest every tick on 1, 2, 3, 4 and a changing worker count, with and without sleeping, and end on the digest main gives.
 
-Fewer than 64 active joints or one group keep the old single-thread loop, and so does one worker unless the ball-joint lanes apply (see the section above). One long rope is one group, so it stays on one worker.
+Fewer than 64 active joints or one group keep the old single-thread loop, and so does one worker unless the ball-joint lanes apply or a group has 128 joints or more (see the sections above).
 
 Same shared 4-core Xeon VM (2.10 GHz, AVX-512, .NET 10, load 2 to 4). Main is `e6faa30` built in a separate worktree with the same bench source; main and the branch ran alternately, three rounds each of three 600-tick runs. Median step, ms:
 
@@ -953,6 +1153,48 @@ Rest makes a standing crowd about 4 times cheaper and fits it in 16.6 ms on 4 wo
 ## Remaining (idle-rest profile)
 
 Bench `Step` 15 %, `QuietAround` (neighbour gather) 12.6 %, `ProcessStatefulHits` 11 %, `TryRest` 8.7 %, `CharacterMath.Exp` in `ControlVelocity` 5.6 %, `DynamicGrid.Build` 5.6 %. The neighbour gather is the next target: a resting character that saw no movers last frame could skip it when the grid reports no moved cells.
+
+# Lower update rates for far characters (`perf/character-lod`)
+
+Opt-in and off by default: `CharacterSystem.Lods` stays empty until `SetUpdateEvery(i, n)` gives some character an interval above 1, and every existing golden and digest is unchanged. The new `town-lod` golden is the `town` scenario with a moving view point: characters within 8 m of it update every tick, within 16 m every 2nd, the rest every 4th, and every 13th character every 8th. It matches at 1 and 4 workers, with `DOTNET_EnableHWIntrinsic=0` and on netstandard, and leaves `town` at tick 0.
+
+## Semantics
+
+- The host sets the interval (1 to 64) per character each tick, from its own cameras and players; py stays engine-free. Setting the same interval again does nothing.
+- A character whose turn it is not holds still: no work, pose, velocity, ground, stateful hits and rest state untouched. Holding is collision-safe by construction (it never moves into anything on its own), other characters and bodies collide with it where it stands, and deferred pushes from others still reach it. Moving it along its last velocity without a cast could tunnel, and with a cast it would cost most of an update, so it was not done; hosts can draw `Pose.pos + Velocity * Waited * dt` for a smooth picture.
+- On its turn it runs the full update with `dt` times the ticks since its last update. Movement is swept, so a long step cannot tunnel: `FastFarCharacterNeverTunnelsThroughAThinWall` runs five characters at 30 m/s into a 0.1 m wall at intervals 1, 2, 4 and 8 (4.8 m per update at 8) and none passes.
+- Turns are spread: when the interval changes to `n`, the next turn comes after `1 + body % n` ticks, then every `n`. The time already missed is kept, so a character that comes near catches up on the next tick with the whole missed time, and flipping between intervals cannot starve it (at most `n` ticks between turns).
+- A character with a parent (on a tracked moving platform) updates every tick whatever its interval, because platforms are tracked one tick at a time.
+- The rule reads only the character's own 3-byte `CharacterLod` (interval, next turn, ticks missed). No global tick, so it is the same on any thread split and for any host (`UpdateRange`, a hand-written loop over `UpdateCharacter`, the backend overloads). `Save` and `Restore` carry `Lods`; restoring a snapshot taken before any interval was set empties it again.
+- Between turns a far character does not see button taps shorter than its interval, and its hit events move on only on its turns. `ExternalAcceleration` is applied once with the long `dt`.
+
+## Results
+
+`Py.Character.Bench lod N F WORKERS EVERY [spread|block|none]`: two benches in one process stepped frame by frame in alternating order, one with every character at 1, one with intervals, characters ms per frame. `spread` makes every 10th character near, `block` the first 10 % (one corner of the grid, all in the first worker's range), `none` makes all far. `taskset -c 2` (1 worker) or `2,3` (2 workers), 200 frames after 60 warm-up frames, 0 B allocated.
+
+| Case | every tick, ns per character per tick | lod, ns | lod / every tick |
+|---|---|---|---|
+| 10k, 1 worker, spread: 10 % at 1, 90 % at 4 (8 runs) | 1,533 to 1,903 | 662 to 800 | 0.414, 0.417, 0.421, 0.424, 0.428, 0.430, 0.432, 0.435 |
+| 10k, 2 workers, spread (5 runs) | 872 to 1,888 | 382 to 770 | 0.408, 0.417, 0.438, 0.444, 0.446 |
+| 10k, 2 workers, block (5 runs) | 919 to 1,527 | 435 to 694 | 0.422, 0.429, 0.459, 0.472, 0.473 |
+| 100k, 1 worker, spread, 60 frames | 1,825 | 775 | 0.425 |
+| 10k, 1 worker, all at 2 | 1,814 | 1,076 | 0.593 |
+| 10k, 1 worker, all at 4 | 1,554 | 539 | 0.347 |
+| 10k, 1 worker, all at 8 | 1,747 | 440 | 0.252 |
+| 10k, 1 worker, all at 64 | 1,713 | 300 | 0.175 |
+
+The far share alone runs at 0.35 of its old cost at 4 (2.9x) and 0.25 at 8 (4x). The mixed crowd lands at 0.41 to 0.44 (2.30 to 2.42x) rather than the ideal 0.1 + 0.9 / 4 = 0.325 for two reasons, both measured:
+
+- A skipped character costs 10 to 14 ns (best of 20 passes over 10k characters all held, through the bench's own `StepFor` + `UpdateCharacter` loop; most of it is `StepFor` reading the world body).
+- A catch-up update with 4 ticks of `dt` costs about 1.35 times a 1-tick update (from the all-at-4 row: 539 = 0.25 U4 + 0.75 × 12, U1 = 1,554, so U4 ≈ 2,100 ns). Its sweeps are 4 times longer, so it gathers a larger region, meets more candidates and slides along more hits.
+
+With `block`, the near characters all fall in the first worker's contiguous range, so that worker carries 0.1 + 0.4 of its range at full rate and the frame waits for it: 0.42 to 0.47 against 0.41 to 0.45 for `spread` on 2 workers. A host whose near set is clustered should hand ranges by turn (or interleave), not by index.
+
+Default path (intervals never set) against main `e080b7d`, `Py.Character.Bench 10000 300 1`, separate processes, 8 alternating pairs: main median 15.99 ms, branch 16.04 ms; pair ratios 0.93 to 1.09, median 1.01. That is parity on this VM. The only change on that path is one load and a predictable branch at the top of `UpdateCharacter`. Its tier-1 code grows from 189 to 222 bytes and still inlines no phase (`UpdateAwake` and `TakeTurn` are `NoInlining`), so the inlining cliff found with rest does not come back. `SetUpdateEvery` with interval 1 on an empty `Lods` costs 1.2 ns and `UpdateEvery` 1.1 ns (`Py.Character.Bench methods`).
+
+## Memory
+
+3 bytes per character (`CharacterLod`), only once an interval is set, and the same in snapshots. `CharacterContext` gains one counter (`Skips`) and stays 256 bytes.
 
 # Smaller character query margin (`character-query-margin`)
 

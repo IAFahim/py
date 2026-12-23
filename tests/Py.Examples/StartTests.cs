@@ -108,6 +108,15 @@ public class StartTests
     }
 
     [Fact]
+    public void FarCharactersUpdateLessOftenAndStillWalk()
+    {
+        var r = CharacterBlocks.CrowdWithFarCharacters(120);
+        Assert.True(r.HeroForward > 5f, $"forward {r.HeroForward}");
+        Assert.Equal(40, r.Grounded);
+        Assert.True(r.Skipped > 40 * 120 / 4, $"skipped {r.Skipped}");
+    }
+
+    [Fact]
     public void AHandBuiltUpdateWalksLikeTheFullOne()
     {
         var r = CharacterBlocks.WalkByHand(120);

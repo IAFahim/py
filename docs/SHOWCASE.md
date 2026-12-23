@@ -47,7 +47,7 @@ Open `dist/Py-Showcase.html` in a current Chromium browser. Keep the file outsid
 
 - **Lab** has 21 experiments, 47 takes and 5,839 recorded frames. Drag to orbit. Scroll or pinch to zoom. Pause with Space, move one frame with the arrow keys, then change a setting. A paused comparison keeps the frame where possible. Each plot shows the entire recording with a moving time marker. The result describes the whole take.
 - **Arcade** has sixteen distinct games and 200 generated levels per game. Select a game and level, set both sliders and click **Play shot**. After a miss, adjust one control and try again. **Show solution** loads a winning input pair. **Next level** appears after a win. Progress is saved in browser storage when available. The 3,200 levels are variations of those sixteen games.
-- **Unity** covers the imported Playground sample. Its 18 physics bodies include the runner, car, ground, ramp, ten crates and four balls. The interactive browser scenes use their own C# setups.
+- **Unity** covers the imported Playground sample. The camera capture shows its first 18 physics bodies: the runner, car, ground, ramp, ten crates and four balls. The current sample also has a hinged gate and a wrecking ball on a rope. The interactive browser scenes use their own C# setups.
 
 The renderer uses WebGL 2. A simplified canvas view is available when WebGL is disabled. It approximates silhouettes and depth, so use WebGL when judging contacts. The physics calculations do not depend on the renderer.
 

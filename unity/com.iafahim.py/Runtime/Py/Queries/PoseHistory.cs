@@ -202,7 +202,7 @@ namespace Py
                         scratch[k] = scratch[k - 1];
                         k--;
                     }
-                    scratch[k] = new RayHit { Fraction = f, Position = start + delta * f, Normal = nrm, Body = p.Body, SubKey = sk, Material = p.Material };
+                    scratch[k] = new RayHit { Fraction = f, Position = start + delta * f, Normal = nrm, Body = p.Body, SubKey = sk, Material = shapes.HitMaterial(p.Shape, sk, p.Material) };
                 }
             }
             for (int k = 0; k < n; k++)
@@ -238,7 +238,7 @@ namespace Py
                         scratch[k] = scratch[k - 1];
                         k--;
                     }
-                    scratch[k] = new CastHit { Fraction = f, Position = pos, Normal = nrm, Body = p.Body, SubKey = sk, Material = p.Material };
+                    scratch[k] = new CastHit { Fraction = f, Position = pos, Normal = nrm, Body = p.Body, SubKey = sk, Material = shapes.HitMaterial(p.Shape, sk, p.Material) };
                 }
             }
             for (int k = 0; k < n; k++)
@@ -286,7 +286,7 @@ namespace Py
                     continue;
                 }
                 ref var hp = ref poses[bi];
-                h = new RayHit { Fraction = best, Position = start + delta * best, Normal = bn, Body = hp.Body, SubKey = bk, Material = hp.Material };
+                h = new RayHit { Fraction = best, Position = start + delta * best, Normal = bn, Body = hp.Body, SubKey = bk, Material = shapes.HitMaterial(hp.Shape, bk, hp.Material) };
                 found++;
             }
             return found;

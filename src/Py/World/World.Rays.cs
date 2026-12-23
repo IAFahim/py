@@ -30,7 +30,7 @@ namespace Py
 
     public unsafe partial struct World
     {
-        const int RayBlock = 16;
+        public const int RayBlock = 16;
         const int RayLanes = 16;
         const int RayPending = 64;
 
@@ -205,7 +205,7 @@ namespace Py
                     hit.Normal = slot.Normal;
                     hit.SubKey = slot.SubKey;
                     ref var b = ref Bodies.Ptr[slot.Body];
-                    hit.Material = b.Material;
+                    hit.Material = Shapes.HitMaterial(b.Shape, slot.SubKey, b.Material);
                     hit.PointVelocity = default;
                     if (b.IsDynamic)
                     {

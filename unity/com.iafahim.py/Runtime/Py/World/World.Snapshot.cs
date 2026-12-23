@@ -36,7 +36,7 @@ namespace Py
             public float SleepVelocity;
             public float SleepTime;
             public int Persistent;
-            public int Reserved;
+            public int MaterialPairCount;
         }
 
         internal struct PersistentState
@@ -51,7 +51,7 @@ namespace Py
 
         public unsafe struct SnapshotLayout
         {
-            public const int Segments = 20;
+            public const int Segments = 21;
             internal SnapshotHeader Header;
             internal PersistentState Persist;
             public fixed long Ptr[Segments];
@@ -76,6 +76,7 @@ namespace Py
             h.WarmCount = WarmContacts.Length;
             h.TouchCount = Touching.Length;
             h.MaterialCount = Materials.Length;
+            h.MaterialPairCount = materialPairs.Length;
             h.FreeCount = freeList.Length;
             h.ShapeCount = Shapes.Shapes.Length;
             h.Gravity = Gravity;
@@ -115,7 +116,8 @@ namespace Py
                     + Pad((long)Materials.Length * sizeof(Material))
                     + Pad((long)freeList.Length * sizeof(int))
                     + Pad((long)ContactCache.Length * sizeof(CachedManifold))
-                    + Pad((long)GapCache.Length * sizeof(CachedGap)));
+                    + Pad((long)GapCache.Length * sizeof(CachedGap))
+                    + Pad((long)materialPairs.Length * sizeof(MaterialPair)));
             }
         }
 
@@ -166,6 +168,7 @@ namespace Py
             Segment(l, ref k, freeList.Ptr, (long)freeList.Length * sizeof(int));
             Segment(l, ref k, ContactCache.Ptr, (long)ContactCache.Length * sizeof(CachedManifold));
             Segment(l, ref k, GapCache.Ptr, (long)GapCache.Length * sizeof(CachedGap));
+            Segment(l, ref k, materialPairs.Ptr, (long)materialPairs.Length * sizeof(MaterialPair));
         }
 
         public static void CaptureRange(SnapshotLayout* l, byte* dst, long lo, long hi)
@@ -346,6 +349,7 @@ namespace Py
             Size(ref WarmContacts, h->WarmCount);
             Size(ref Touching, h->TouchCount);
             Size(ref Materials, h->MaterialCount);
+            Size(ref materialPairs, h->MaterialPairCount);
             Size(ref freeList, h->FreeCount);
             var persist = persistent ? *(PersistentState*)(src + Pad(sizeof(SnapshotHeader))) : default;
             Size(ref ContactCache, persist.Manifolds);

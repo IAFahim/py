@@ -308,7 +308,7 @@ For your own jobs that read or change the world, the world pointer is in the `Py
 
 ### The Playground sample
 
-In the Package Manager, select py, open **Samples** and import **Playground**. Then choose **py Playground > Build Scene**. It makes a scene and a SubScene with a ground, a ramp, crates, balls, a character and a car, and creates the assets in `Settings/`. Press Play: WASD moves the character, Space jumps, the arrow keys drive the car and Right Shift is the handbrake. The sample's [README](unity/com.iafahim.py/Samples~/Playground/README.md) lists which asset changes what.
+In the Package Manager, select py, open **Samples** and import **Playground**. Then choose **py Playground > Build Scene**. It makes a scene and a SubScene with a ground, a ramp, crates, balls, a gate on a sprung hinge, a wrecking ball on a rope, a character and a car, and creates the assets in `Settings/`. Press Play: WASD moves the character, Space jumps, the arrow keys drive the car and Right Shift is the handbrake. The sample's [README](unity/com.iafahim.py/Samples~/Playground/README.md) lists which asset changes what.
 
 If a second Play session shows only sky, set **Edit > Project Settings > Editor > Enter Play Mode Settings > When entering Play Mode** to **Reload Code and Scene**. This was seen on the Linux Vulkan Editor of Unity 7000.0.0a23.
 
@@ -327,7 +327,7 @@ In this mode Unity Physics steps its own bodies; py supplies the queries, the ch
 - `PyStepSystem` and `PyJobs.ScheduleStep(world, workers, dependsOn)` run the whole step as Burst jobs. The recorded runs give the same bits as the managed .NET step at 1 to 64 workers.
 - On IL2CPP, step through the jobs. In the recorded Linux players, 10,000 bodies took 19.55 ms per step with `World.Step` on one worker and 6.59 ms through the Burst jobs.
 - Compile your own jobs that step or query py with `[BurstCompile(FloatPrecision.High, FloatMode.Strict)]`. `Fast` and `Deterministic` change the results.
-- Job threads that help a step spin between phases. Lower `PyWorld.Workers` to leave some threads for other jobs.
+- Job threads that help a step spin between phases. By default py leaves one job thread free (`PyWorld.Workers = 0`), and an idle helper gives its thread back after `StepHelpers.IdleSpins` spins; see [docs/UNITY.md](docs/UNITY.md#burst).
 - The `CallCountingDelayMs` setting below is for .NET hosts only. It does not affect IL2CPP or Burst.
 
 ### Determinism and rollback in Unity
@@ -344,6 +344,19 @@ In this mode Unity Physics steps its own bodies; py supplies the queries, the ch
 ## Vehicles
 
 `Py.Vehicles` has wheel casts, suspension, tyre friction, an engine and a gearbox, after Unity Vehicles. `VehicleSim` holds a world and its cars; set `sim.Inputs[car]` and call `sim.Step()`. [Cars.Build and Cars.Drive](tests/Py.Examples/Netcode.cs) set up and drive a car with the `VehiclePresets.Car` preset. Tuning is in [docs/vehicles.md](docs/vehicles.md).
+
+## Timelines
+
+Games built on timelines drive py with four blocks: one-tick impulses and jumps (`SetVelocityAlong`, `Kicks`), forces and accelerations held while a clip plays (`AddForce`, `AddAcceleration`), held velocities, and scoped overrides (`Scopes`) that change a layer, mask, mode, gravity, damping, material, mass or character setting and restore it when the clip ends, is stopped, is seeked past or is rolled back. Overlapping overrides stack in a fixed order and restore the right value in any end order. A clip holds its override every tick, so it lapses one tick after the clip stops:
+
+```csharp
+public static void Ghost(ref Scopes scopes, ulong clip, int body, long tick)
+{
+    scopes.Begin(clip, body, ScopeSlots.CollidesWith, ScopeOp.AndNot, Wall, until: tick + 1);
+}
+```
+
+py does not reference tl; the clips and kinds that drive these blocks live in bond. [docs/TIMELINE.md](docs/TIMELINE.md) has the semantics, the slots, rollback and costs.
 
 ## Multiplayer and rollback
 
@@ -390,10 +403,10 @@ To keep your game deterministic:
 
 ## What it holds
 
-- **Core** (`src/Py`): math with deterministic trig, shapes (sphere, capsule, box, cylinder, convex hull, triangle, quad, mesh, heightfield, compound), collision filters and materials shaped like Unity Physics, a BVH broadphase, and queries (raycast, shape cast, signed point and shape distances, overlap) with GJK and EPA.
+- **Core** (`src/Py`): math with deterministic trig, shapes (sphere, capsule, box, cylinder, convex hull, triangle, quad, mesh, heightfield, compound), collision filters, per-triangle mesh surfaces, material-pair overrides for friction and restitution, a BVH broadphase, and queries (raycast, shape cast, signed point and shape distances, overlap) with GJK and EPA.
 - **Characters** (`src/Py.Character`): kinematic collide-and-slide, grounding, steps, slopes, ground snapping, moving platforms, and pushing other bodies.
 - **Vehicles** (`src/Py.Vehicles`): wheel casts, suspension, tyre friction, engine and gearbox.
-- **Rigid bodies** (`World.Step`): swept pair finding, contact manifolds, a soft-step solver with friction, restitution and warm starting, speculative contacts, joints (ball, distance and rope, hinge with limits and motor, prismatic, cone-twist, fixed, breakable, ball drives), and contact and trigger events.
+- **Rigid bodies** (`World.Step`): swept pair finding, contact manifolds, a soft-step solver with friction, restitution and warm starting, speculative contacts, joints (ball, distance and rope, hinge with limits and motor, prismatic, cone-twist, fixed, breakable, ball drives, force-limited grab drives), and contact and trigger events.
 - **Time**: everything steps by tick. Layer and mode spans (for example "hurt box active from tick 10 to 20") are a pure function of the tick, so rewind and resimulation give the same bits as a straight run.
 - **Gameplay**: [powered ragdolls](docs/GETTING_STARTED.md#power-a-ragdoll-from-animation) with per-bone drives and physical hit reactions, water, wind, gravity zones and explosions, projectiles and bullet bodies, destruction, ropes and cloth, dynamic triangle meshes, and a platformer layer.
 - **Netcode**: snapshots and deltas, quantised body state with relevancy, lag compensation, render interpolation and error smoothing, and a tested client/server prediction loop for cars.
@@ -437,5 +450,6 @@ The README examples alone: `dotnet test tests/Py.Examples -c Release`.
 - [docs/UNITY.md](docs/UNITY.md): how the Unity package is built, synced, tested and verified.
 - [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md): netcode models and gameplay physics with compiled examples.
 - [docs/MECHANICS.md](docs/MECHANICS.md): pick building blocks by player action.
+- [docs/TIMELINE.md](docs/TIMELINE.md): physics building blocks for timelines: impulses, forces, held velocities and scoped overrides with restore and rollback.
 - [docs/PERF.md](docs/PERF.md) and [docs/ARM.md](docs/ARM.md): performance and cross-platform determinism runs.
 - [PLAN.md](PLAN.md): the plan to production readiness. [docs/ref](docs/ref): write-ups of the Unity packages py follows.

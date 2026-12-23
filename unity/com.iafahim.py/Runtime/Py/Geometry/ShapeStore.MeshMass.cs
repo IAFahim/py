@@ -4,10 +4,13 @@ namespace Py
 {
     public unsafe partial struct ShapeStore
     {
-        public int AddClosedMesh(ReadOnlySpan<V3> vertices, ReadOnlySpan<int> indices, float radius = 0f)
+        public int AddClosedMesh(ReadOnlySpan<V3> vertices, ReadOnlySpan<int> indices, float radius = 0f) =>
+            AddClosedMesh(vertices, indices, default, radius);
+
+        public int AddClosedMesh(ReadOnlySpan<V3> vertices, ReadOnlySpan<int> indices, ReadOnlySpan<ushort> triangleMaterials, float radius = 0f)
         {
             int vbase = Vertices.Length;
-            int id = AddMesh(vertices, indices, radius);
+            int id = AddMesh(vertices, indices, triangleMaterials, radius);
             ref var s = ref Shapes.Ptr[id];
             s.Mass = ClosedMeshMass(Vertices.Ptr + vbase, vertices.Length, Triangles.Ptr + s.Data2, s.Count2, vbase, s.LocalBounds, out bool inward);
             if (inward)

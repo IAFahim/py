@@ -397,3 +397,21 @@ public static class Triggers
         }
     }
 }
+
+public static class SurfaceMaterials
+{
+    public static int AddTerrain(ref World world, out ushort rubberId)
+    {
+        var ice = Material.Default;
+        ice.Friction = 0.05f;
+        ushort iceId = world.AddMaterial(ice);
+        rubberId = world.AddMaterial(Material.Default);
+
+        V3[] vertices = { new V3(-8, 0, -8), new V3(-8, 0, 8), new V3(8, 0, -8), new V3(8, 0, 8) };
+        int[] indices = { 0, 1, 2, 2, 1, 3 };
+        ushort[] surfaces = { iceId, 0 };
+        int mesh = world.Shapes.AddMesh(vertices, indices, surfaces);
+        world.SetMaterialPair(rubberId, iceId, friction: 0.08f, restitution: 0.1f);
+        return world.AddStatic(mesh, Pose.Identity, Filter.Default);
+    }
+}

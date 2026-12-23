@@ -21,6 +21,7 @@ namespace Py
         public Buf<Motion> Motions;
         public Buf<Aabb> Bounds;
         public Buf<Material> Materials;
+        Buf<MaterialPair> materialPairs;
         public Buf<ModeSpan> Spans;
         public Buf<Push> Pushes;
         public Buf<int> StaticIds;
@@ -66,6 +67,7 @@ namespace Py
         int bulletCount;
         Buf<BulletPath> bulletPaths;
         Buf<BulletHit> bulletHits;
+        Buf<int> scopeRefresh;
 
         public static World Create(int capacity = 1024)
         {
@@ -420,6 +422,7 @@ namespace Py
             Motions.Dispose();
             Bounds.Dispose();
             Materials.Dispose();
+            materialPairs.Dispose();
             Spans.Dispose();
             Pushes.Dispose();
             StaticIds.Dispose();
@@ -437,6 +440,7 @@ namespace Py
             TorqueZ.Dispose();
             bulletPaths.Dispose();
             bulletHits.Dispose();
+            scopeRefresh.Dispose();
             DisposeDynamics();
         }
     }

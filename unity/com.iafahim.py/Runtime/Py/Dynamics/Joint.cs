@@ -10,7 +10,8 @@ namespace Py
         Hinge,
         Fixed,
         Prismatic,
-        Dof
+        Dof,
+        Grab
     }
 
     public static class JointLocks
@@ -71,6 +72,10 @@ namespace Py
 
         public const int World = -1;
 
+        internal readonly float GrabStiffness => MinDistance;
+        internal readonly float GrabDamping => MaxDistance;
+        internal readonly float GrabMaxForce => MaxMotorTorque;
+
         static Joint Make(JointType type, int bodyA, int bodyB, Pose frameA, Pose frameB) => new Joint
         {
             Type = type,
@@ -83,6 +88,24 @@ namespace Py
 
         public static Joint Ball(int bodyA, V3 anchorA, int bodyB, V3 anchorB) =>
             Make(JointType.BallSocket, bodyA, bodyB, new Pose(Q.Identity, anchorA), new Pose(Q.Identity, anchorB));
+
+        public static Joint Grab(int bodyA, V3 anchorA, int bodyB, V3 target, float stiffness, float damping, float maxForce,
+            JointDrive angular = default)
+        {
+            var j = Make(JointType.Grab, bodyA, bodyB, new Pose(Q.Identity, anchorA), new Pose(Q.Identity, target));
+            j.MinDistance = M.Max(0f, stiffness);
+            j.MaxDistance = M.Max(0f, damping);
+            j.MaxMotorTorque = M.Max(0f, maxForce);
+            if (angular.MaxTorque > 0f && (angular.Stiffness > 0f || angular.Damping > 0f))
+            {
+                j.EnableDrive = 1;
+                angular.Stiffness = M.Max(0f, angular.Stiffness);
+                angular.Damping = M.Max(0f, angular.Damping);
+                angular.Target = M.Normalize(angular.Target);
+                j.Drive = angular;
+            }
+            return j;
+        }
 
         public static Joint Distance(int bodyA, V3 anchorA, int bodyB, V3 anchorB, float minDistance, float maxDistance)
         {
