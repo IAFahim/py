@@ -392,6 +392,7 @@ public static unsafe class Program
         if (args.Length > 0 && args[0] == "rollback") return RollbackBench.Run(args.Length > 1 ? int.Parse(args[1]) : 10_000, args.Length > 2 ? int.Parse(args[2]) : 120);
         if (args.Length > 0 && args[0] == "platformer") return PlatformerBench.Run(args.Length > 1 ? int.Parse(args[1]) : 10_000, args.Length > 2 ? int.Parse(args[2]) : 120);
         if (args.Length > 0 && args[0] == "cast-corpus") return CastCorpus.Run(args.Length > 1 ? int.Parse(args[1]) : 10_000, args.Length > 2 ? int.Parse(args[2]) : 60, args.Length > 3 ? args[3] : "cast-corpus.bin");
+        if (args.Length > 0 && args[0] == "ab") return RunAb(int.Parse(args[1]), int.Parse(args[2]), args[3], args.Length > 4 ? int.Parse(args[4]) : 1, args.Length > 5 ? int.Parse(args[5]) : 5);
         if (args.Length > 0 && args[0] == "lod") return RunLod(args.Length > 1 ? int.Parse(args[1]) : 10_000, args.Length > 2 ? int.Parse(args[2]) : 200, args.Length > 3 ? ParseWorkers(args[3]) : new[] { 1 }, args.Length > 4 ? int.Parse(args[4]) : 4, args.Length > 5 ? args[5] : "spread");
         if (args.Length > 0 && args[0] == "phases") return RunPhases(args.Length > 1 ? int.Parse(args[1]) : 10_000, args.Length > 2 ? int.Parse(args[2]) : 120);
         int count = args.Length > 0 ? int.Parse(args[0]) : 100_000;
@@ -434,6 +435,44 @@ public static unsafe class Program
         var result = new int[parts.Length];
         for (int i = 0; i < parts.Length; i++) result[i] = int.Parse(parts[i]);
         return result;
+    }
+
+    static void Toggle(Bench b, string toggle)
+    {
+        if (toggle == "planar") b.Sys->PlanarGround = true;
+        else if (toggle != "none") throw new ArgumentException(toggle);
+    }
+
+    static int RunAb(int count, int frames, string toggle, int workers, int rounds)
+    {
+        Console.WriteLine($"py character A/B: {count} characters, {frames} frames per round, {rounds} rounds, {workers} worker(s), B = {toggle}, frames alternate A and B in one process");
+        using var a = new Bench(count, workers);
+        using var b = new Bench(count, workers);
+        Toggle(b, toggle);
+        for (int i = 0; i < 60; i++)
+        {
+            a.Step();
+            b.Step();
+        }
+        long alloc = 0;
+        for (int r = 0; r < rounds; r++)
+        {
+            a.ResetTimers();
+            b.ResetTimers();
+            long alloc0 = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < frames; i++)
+            {
+                if ((i & 1) == 0) { a.Step(); b.Step(); }
+                else { b.Step(); a.Step(); }
+            }
+            alloc += GC.GetAllocatedBytesForCurrentThread() - alloc0;
+            double ta = a.CharacterMs * 1e6 / ((double)frames * count), tb = b.CharacterMs * 1e6 / ((double)frames * count);
+            Console.WriteLine($"  round {r + 1}: A {ta:F1} ns, B {tb:F1} ns per character, B/A {tb / ta:F3}");
+        }
+        var (ga, sa, ba) = a.Check();
+        var (gb, sb, bb) = b.Check();
+        Console.WriteLine($"  A grounded {ga}, speed {sa:F3}, bad {ba}, digest {a.Digest():X16}; B grounded {gb}, speed {sb:F3}, bad {bb}, digest {b.Digest():X16}; alloc {alloc} B");
+        return ba + bb > 0 ? 1 : 0;
     }
 
     static int RunLod(int count, int frames, int[] counts, int every, string near)

@@ -15,6 +15,7 @@ namespace Py.Character
         PlatformerParams parameters;
         DefaultRules rules;
         CharacterRest rest;
+        bool planarGround;
         ulong bodyKey;
         long tick;
         int shapeCount;
@@ -38,6 +39,7 @@ namespace Py.Character
             parameters = controller.Params;
             rules = controller.Base;
             rest = system.Rest;
+            planarGround = system.PlanarGround;
             bodyKey = BodyKey(world);
             tick = world.Tick;
             shapeCount = world.Shapes.Shapes.Length;
@@ -56,6 +58,7 @@ namespace Py.Character
             system.Restore(characters);
             system.RestoreRoster(world, bodies, colliders, platforms);
             system.Rest = rest;
+            system.PlanarGround = planarGround;
             controller.States.CopyFrom(states);
             controller.Inputs.CopyFrom(inputs);
             controller.Params = parameters;
