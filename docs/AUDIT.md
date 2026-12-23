@@ -14,10 +14,10 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Module | Types | Methods | Kernels | Wrappers | Benchmarked | Missing | Alloc yes | Alloc no | Alloc measured | Alloc unknown | SIMD |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Py | 76 | 603 | 343 | 67 | 603 | 0 | 449 | 0 | 153 | 1 | 185 |
+| Py | 76 | 604 | 344 | 67 | 604 | 0 | 450 | 0 | 153 | 1 | 186 |
 | Py.Character | 34 | 245 | 109 | 37 | 245 | 0 | 108 | 0 | 137 | 0 | 49 |
 | Py.Vehicles | 23 | 117 | 69 | 20 | 117 | 0 | 94 | 0 | 20 | 3 | 18 |
-| all | 133 | 965 | 521 | 124 | 965 | 0 | 651 | 0 | 310 | 4 | 252 |
+| all | 133 | 966 | 522 | 124 | 966 | 0 | 652 | 0 | 310 | 4 | 253 |
 
 ## Py
 
@@ -954,8 +954,9 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `World.WorkersFor(int)` | instance | Py.Micro: StepStageBench.WorkersFor | measured | no |
 | `World.Step()` | instance | Py.Micro: BulletBench.RestoreStepThousandBullets; Py.Micro: BulletBench.RestoreStepNoBullets; +16 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing | via ContactSolver.SolveHalf |
 | `World.Step(int)` | wrapper -> StepPool.Begin | Py.Micro: BulletMovingBench.RestoreStepSerial; Py.Micro: BulletMovingBench.RestoreStepFourWorkers; +10 more | yes: Py.Tests: BulletMovingTests.WarmStepsAgainstMovingBodiesAllocateNothing (allocates in StepPool.Grow on another path) | via ContactSolver.SolveHalf |
-| `World.Open(World*, int)` | kernel | Py.Micro: StepStageBench.OpenAndJoin | yes: Py.Tests: StepTeamTests.JoinedStepsAllocateNothingWarm | no |
-| `World.Join(World*)` | kernel | Py.Micro: StepStageBench.OpenAndJoin | yes: Py.Tests: StepTeamTests.JoinedStepsAllocateNothingWarm | via ContactSolver.SolveHalf |
+| `World.Open(World*, int)` | kernel | Py.Micro: StepStageBench.OpenAndJoin; Py.Micro: StepStageBench.OpenHelpAndJoin | yes: Py.Tests: StepHelpTests.HelpAllocatesNothingWarm | no |
+| `World.Join(World*)` | kernel | Py.Micro: StepStageBench.OpenAndJoin; Py.Micro: StepStageBench.OpenHelpAndJoin | yes: Py.Tests: StepHelpTests.HelpAllocatesNothingWarm | via ContactSolver.SolveHalf |
+| `World.Help(World*)` | kernel | Py.Micro: StepStageBench.HelpWithNoStepOpen; Py.Micro: StepStageBench.OpenHelpAndJoin | yes: Py.Tests: StepHelpTests.HelpAllocatesNothingWarm | via M.Max |
 | `World.TrySetCollider(int, int, ushort, in Filter)` | instance | Py.Micro: ColliderEditBench.Unchanged; Py.Micro: ColliderEditBench.Static; +2 more | yes: Py.Tests: WorldScratchTests.WarmColliderTracksAllocateNothingForEditsOrSimulation | via Wide.OverlapMask |
 | `World.CaptureDelta(byte*, int, byte*, byte*)` | wrapper -> SnapshotDelta.Encode | Py.Micro: DeltaBench.CaptureDelta | yes: Py.Tests: SnapshotDeltaTests.WarmDeltasAllocateNothing | via SnapshotDelta.Pack |
 | `World.CaptureDelta(byte*, int, byte*, int, byte*, int)` | wrapper -> SnapshotDelta.MaxEncodedSize | Py.Micro: DeltaBench.CaptureDeltaBounded | yes: Py.Tests: SnapshotDeltaTests.WarmDeltasAllocateNothing | via SnapshotDelta.Pack |

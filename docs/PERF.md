@@ -1,5 +1,82 @@
 # Py performance
 
+## One pool for py, Gi and tl, 22 December 2026
+
+A game frame runs py, Gi `Process` pieces (Gi PR #215), tl and bond on the same cores. Until now py's step held its own team for the whole step: `Step(workers)` woke py's own threads, and `Open`/`Join` blocked every joined thread until the step ended. A host that also ran Gi or tl on its own threads had to pick between running them one after the other (py's serial phases leave the other cores idle) and running them at once (more threads than cores, which py measured as up to 1.9x slower, see "Barrier: short spin, then park" below).
+
+`World.Help(World* world)` lets any thread give py one piece of work and leave. It claims one free worker id of the phase that is open now, runs that id's range, and returns at once: 1 if it ran a piece, 0 if a step is open but nothing is free right now (py is in a serial part, or every id of the phase is taken), and -1 if no step is open (never opened, already finished, or the world never stepped). It never waits on a barrier, never sleeps and allocates nothing. The leader still runs every id that nobody claimed, so a step never depends on a helper showing up, staying or coming back.
+
+### Why the bits stay the same
+
+Every phase of the step is split into `Workers` ids, fixed when the step is opened. Id `k` always runs the same range, `Count * k / Workers` to `Count * (k + 1) / Workers` (or takes pieces from a shared counter, for the tree and bullet pieces, whose output does not depend on the thread), and writes only into `Scratch[k]` or its own part of the output. The leader merges the per-id results in id order after the phase. One compare-exchange on the phase's 64-bit mask hands each id to exactly one thread, and the leader does not move on until every claimed id has reported back. `Help` calls the same `StepShared.Run(s, phase, id)` as the leader, `Join` and py's own threads, so a helper changes which thread runs an id and nothing else. That is why `StepHelpTests.HelpersAtRandomGiveTheSameBits` (0 to 8 helper threads that call `Help` in bursts with random spins, yields and 1 ms sleeps between them, while every tick picks a worker count from 1 to 64 and leads through `Open`/`Join`, `Step(workers)` or `Open` with a second `Join`, and digests through `Digest()` or `Digest(workers)`, which the helpers also help) gets the single-thread digest on every tick.
+
+Two small changes make a call at any time safe:
+
+- `Open` used to clear the whole team (`Team = default`), so for a moment the claim mask read 0 and a thread calling in could have taken id 0 of the previous step's last phase. `Open` now marks every id taken first and then resets the counters; the mask only ever opens inside a phase. A new world's team starts closed with every id taken, and the shared block is filled before its pointer is published.
+- `Close` marks every id taken too. After a step that threw, a helper can no longer pick up the rest of the abandoned phase.
+
+A helper that arrives late to one step may take an id of the next step's phase: that is a correct piece of the step that is open, and the leader waits for it as for any other.
+
+Tests (`tests/Py.Tests/StepHelpTests.cs`): random helpers as above with 0, 1, 2, 3, 5 and 8 threads; helpers that each run 1 to 3 pieces and then leave for good never hold a step (4 helpers on 4 ids, 8 on 64, 3 on 2, 60 ticks each, digests equal); `Help` returns -1 before a world first steps, after `Step()`, `Step(4)` and a finished `Join`, and 0 while a step is open (also with 1 worker, where every phase runs on the leader); 0 B allocated on the helper thread and on the leader over 40 warm steps, and no native memory kept.
+
+### Sharing one pool
+
+The host owns `cores - 1` threads (one core stays for the main thread and rendering). For each frame:
+
+1. One pool thread opens py and leads it: `World.Open(world, poolSize)` then `World.Join(world)`. Open py before the other threads start polling, so that 0 means "come back" and -1 means "py is done".
+2. Every other pool thread loops: `Help` py first, because py's step is usually the longest chain in the frame; when `Help` returns 0, run one piece of other work instead (a Gi `ProcessPiece`, a tl chunk, a Bond.Bind range); when nothing else is left, pause briefly and try py again; stop when `Help` returns -1 and nothing else is left.
+3. The leader joins the other work once `Join` returns.
+
+```csharp
+for (int idle = 0; ; idle++)
+{
+    int r = World.Help(world);
+    if (r > 0 || TakeOtherPiece())
+    {
+        idle = 0;
+        continue;
+    }
+    if (r < 0) return;
+    if (idle < 64) Thread.SpinWait(16);
+    else Thread.Yield();
+}
+```
+
+Gi (#215) already has this shape: `World.BeginProcess(world, pieces)` once on one thread, `World.ProcessPiece(world, piece)` from any threads for each piece in any order (hand them out with an atomic counter), then `World.FinishProcess(world)` once after the last piece. tl's `TlWorkers` still starts its own threads; until it takes a host runner (planned as a `TlWorkers` constructor that takes the host's chunk runner), give tl `new TlWorkers(1)` and run its tick as one piece of the frame, so it does not add threads beside the pool. Gi `Process(f)` is only read by frame f+1, so its pieces can also fill py's serial phases of the next frame.
+
+Rules:
+
+- Keep one pool. py's own threads (`Step(workers)`), tl's and the host's together must not outnumber the cores.
+- `Help` takes one id at a time and gives the thread back after it, so a piece of other work should be short (Gi uses about 8 pieces per worker); a long piece taken while py waits on its next phase delays the step by up to that piece.
+- Read, change, restore or dispose the world only after every `Help` call on it has returned, as for `Join`. After a step that threw, wait for helpers that were inside a piece before you restore and reopen.
+- In .NET an exception inside a helped piece reaches the caller of `Help` and the leader's `Join` throws as before. Under Burst it ends the program, as for any Burst job.
+- In Unity, `PyJobs.ScheduleStep` still lends job threads for the whole step. A host scheduler can instead schedule one job that leads (`Open`, `Join`) and an `IJobParallelFor` whose jobs run the loop above over py and its own Burst pieces.
+
+### Measured
+
+`benchmarks/Py.SharedPool.Bench`: a 4,000-box pile with ball joints, 90 steps in, restored from a snapshot before every frame so that each frame steps the same state (the digest is checked on every frame), plus a synthetic job set of 32 integer pieces, about 2.2 ms on one thread, standing in for Gi and tl pieces (the job results are checked on every frame too). Five ways to run a frame on `workers` threads, interleaved: each round runs every mode for 30 frames, in a different order each round, 6 rounds; medians over the 180 frames of each mode:
+
+- separate pools, py then jobs: `world.Step(workers)` on py's own threads, then the jobs on a pool of `workers` threads;
+- separate pools, at the same time: the jobs on their own `workers` threads while py steps on its own (twice as many threads as workers);
+- one pool, `World.Help`: one pool of `workers` threads, as in the loop above;
+- py alone on its own pool, and py alone on one pool with `World.Help` (no jobs), to compare the two ways of stepping.
+
+The busy column adds one thread that spins for the whole run (a core taken by something else). This VM's 4 cores were shared with other agents' builds and tests during every run (load average about 4), with no cores reserved, so treat these as indicative. Two runs of each case, a few minutes apart:
+
+| Workers, busy threads | py then jobs | at the same time | one pool, Help | py alone, own pool | py alone, Help |
+|---|---|---|---|---|---|
+| 4, 0 | 3.58, 3.74 | 3.29, 3.41 | **3.12, 3.17** | 2.89, 3.05 | 2.91, 2.93 |
+| 4, 1 | 4.22, 4.36 | 4.17, 4.30 | 4.16, 4.31 | 3.12, 3.23 | 3.23, 3.24 |
+| 3, 0 | 3.41, 3.36 | 3.16, 3.08 | **3.00, 2.98** | 2.63, 2.60 | 2.65, 2.64 |
+| 3, 1 | 4.60, 4.38 | 4.30, 3.83 | **3.71, 3.61** | 3.61, 3.47 | 3.61, 3.41 |
+
+- With free cores, the shared pool finishes py plus 2.2 core-ms of jobs in 0.1 to 0.4 ms more than py alone: most of the job set runs in py's serial phases and in the gaps of its phases. Against today's two pools it is 11 to 15 % faster than one after the other and 3 to 7 % faster than both at once.
+- With a busy core and 3 workers (3 + 1 threads on 4 cores), the shared pool is 6 to 14 % faster than two pools at once and 18 to 19 % faster than one after the other, and close to py alone.
+- With a busy core and 4 workers (5 threads on 4 cores, plus the other agents), every way is oversubscribed and all three land within noise of each other. Size the pool to the cores that are really free.
+- py alone steps as fast through `Help` as through its own threads (within noise in every case), so a host loses nothing by moving py onto its pool.
+
+Run it with `dotnet run -c Release --project benchmarks/Py.SharedPool.Bench -- --workers 4 --busy 0` (also `--boxes`, `--rounds`, `--frames`, `--job-us`, `--pieces`).
+
 ## Contact solve against a C baseline, 22 December 2026
 
 `benchmarks/c-baseline/solve.c` is the 8-wide contact solve (`ContactSolver.WarmStartWide` and `SolveWide`: gathers, 4x4 transposes, friction, normal, masked scatters) written in C with AVX intrinsics, operation for operation in the C# order, no FMA (`-ffp-contract=off`). `dotnet run -c Release --project benchmarks/Py.Bench -- solve-corpus N file` drops N boxes (sleeping off, library defaults otherwise), steps 240 ticks, writes the colour table, the soft parameters, the 64-byte body states and the contact blocks, runs one warm start, solve and relax over the regular colours in C#, writes the result, then times that trio (median of 21 after 250 warm-up runs). `benchmarks/c-baseline/solve.sh file` builds the C file with gcc and clang (`-O3 -march=native -ffp-contract=off -fno-math-errno`), runs the same trio from the same input, checks that every state and block byte equals the C# output, and times it the same way.
