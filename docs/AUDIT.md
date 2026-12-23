@@ -14,10 +14,10 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Module | Types | Methods | Kernels | Wrappers | Benchmarked | Missing | Alloc yes | Alloc no | Alloc measured | Alloc unknown | SIMD |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Py | 80 | 643 | 353 | 69 | 643 | 0 | 469 | 0 | 173 | 1 | 191 |
+| Py | 80 | 649 | 359 | 69 | 649 | 0 | 475 | 0 | 173 | 1 | 197 |
 | Py.Character | 35 | 248 | 109 | 37 | 248 | 0 | 109 | 0 | 139 | 0 | 49 |
 | Py.Vehicles | 23 | 117 | 69 | 20 | 117 | 0 | 94 | 0 | 20 | 3 | 18 |
-| all | 138 | 1008 | 531 | 126 | 1008 | 0 | 672 | 0 | 332 | 4 | 258 |
+| all | 138 | 1014 | 537 | 126 | 1014 | 0 | 678 | 0 | 332 | 4 | 264 |
 
 ## Py
 
@@ -725,7 +725,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 |---|---|---|---|---|
 | `Q.operator Multiply(Q, Q)` | kernel | Py.Vehicles.Bench: Program.MeasureWorld | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `Q.operator Multiply(Q, V3)` | kernel | Py.Character.Bench: DetectLedge.Run; Py.Vehicles.Bench: RotateOp.Run; +1 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
-| `Q.Equals(Q)` | instance | Py.Micro: MathBench.EqualsQ | yes: Py.Tests: WorldScratchTests.WarmColliderTracksAllocateNothingForEditsOrSimulation via World.TrySetCollider | no |
+| `Q.Equals(Q)` | instance | Py.Micro: MathBench.EqualsQ | yes: Py.Tests: PoweredRagdollTests.PoweredTicksAllocateZeroManagedBytesAfterWarmup via Ragdoll.Drive | no |
 | `Q.Equals(object?)` | instance | not counted | unknown | no |
 | `Q.GetHashCode()` | instance | not counted | unknown | no |
 | `Q.ToString()` | instance | not counted | no: Q.ToString | no |
@@ -738,6 +738,12 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `Ragdoll.AddShapes(ref ShapeStore, ReadOnlySpan<RagdollBone>, Span<int>)` | kernel | Py.Micro: RagdollBench.CreateHumanoid | measured | via M.Max |
 | `Ragdoll.BindPose(ReadOnlySpan<RagdollBone>, Pose, Span<Pose>)` | kernel | Py.Micro: RagdollBench.CreateHumanoid; Py.Micro: RagdollBench.BindPose | yes: Py.Tests: RagdollTests.WarmPathsAllocateNothing | no |
 | `Ragdoll.Create(ref World, ReadOnlySpan<RagdollBone>, ReadOnlySpan<int>, ReadOnlySpan<Pose>, Filter, Span<int>, Span<int>)` | kernel | Py.Micro: RagdollBench.CreateHumanoid | measured | no |
+| `Ragdoll.DriveJoint(ref Joint, Q, in BoneGains, float)` | kernel | Py.Micro: PoweredRagdollBench.DriveJoint | yes: Py.Tests: PoweredRagdollTests.PoweredTicksAllocateZeroManagedBytesAfterWarmup via Ragdoll.Drive | via M.Max |
+| `Ragdoll.Drive(ref World, ReadOnlySpan<int>, ReadOnlySpan<Q>, ReadOnlySpan<BoneGains>, float)` | kernel | Py.Micro: PoweredRagdollBench.Drive100; Py.Micro: PoweredRagdollBench.StepPowered100 | yes: Py.Tests: PoweredRagdollTests.PoweredTicksAllocateZeroManagedBytesAfterWarmup | via M.Max |
+| `Ragdoll.RootPullDelta(V3, V3, V3, float, float, float, float, float)` | kernel | Py.Micro: PoweredRagdollBench.RootPullDelta | yes: Py.Tests: PoweredRagdollTests.PoweredTicksAllocateZeroManagedBytesAfterWarmup via Ragdoll.PullRoot | via M.Max |
+| `Ragdoll.PullRoot(ref World, int, in Pose, float, float, float, float)` | kernel | Py.Micro: PoweredRagdollBench.PullRoot | yes: Py.Tests: PoweredRagdollTests.PoweredTicksAllocateZeroManagedBytesAfterWarmup | via M.Max |
+| `Ragdoll.RecoveryPose(in Joint, in Pose, in Pose, Q, float, out Pose)` | kernel | Py.Micro: PoweredRagdollBench.RecoveryPose | yes: Py.Tests: PoweredRagdollTests.PoweredTicksAllocateZeroManagedBytesAfterWarmup via Ragdoll.Snap | via M.Min |
+| `Ragdoll.Snap(ref World, ReadOnlySpan<int>, ReadOnlySpan<Q>, ReadOnlySpan<float>, int)` | kernel | Py.Micro: PoweredRagdollBench.Snap | yes: Py.Tests: PoweredRagdollTests.PoweredTicksAllocateZeroManagedBytesAfterWarmup | via M.Min |
 | `Ragdoll.SetPoses(ref World, ReadOnlySpan<int>, ReadOnlySpan<Pose>, ReadOnlySpan<Pose>, float)` | kernel | Py.Micro: RagdollBench.SetPoses | yes: Py.Tests: RagdollTests.WarmPathsAllocateNothing | no |
 | `Ragdoll.GetPoses(in World, ReadOnlySpan<int>, Span<Pose>)` | kernel | Py.Micro: RagdollBench.GetPoses | yes: Py.Tests: RagdollTests.WarmPathsAllocateNothing | no |
 
@@ -998,7 +1004,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `World.AddJoint(in Joint)` | instance | Py.Micro: GrabBench.Add; Py.Micro: WorldEditBench.AddJoint; +1 more | yes: Py.Tests: DestructionTests.UpdateAllocatesNothingWarmWithAndWithoutBreaks via Destructibles.Update | no |
 | `World.GetManifold(int)` | instance | Py.Micro: WorldEditBench.GetManifold | measured | no |
 | `World.WorkersFor(int)` | instance | Py.Micro: StepStageBench.WorkersFor | measured | no |
-| `World.Step()` | instance | Py.Micro: BulletBench.RestoreStepThousandBullets; Py.Micro: BulletBench.RestoreStepNoBullets; +17 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing | via ContactSolver.SolveHalf |
+| `World.Step()` | instance | Py.Micro: BulletBench.RestoreStepThousandBullets; Py.Micro: BulletBench.RestoreStepNoBullets; +18 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing | via ContactSolver.SolveHalf |
 | `World.Step(int)` | wrapper -> StepPool.Begin | Py.Micro: BulletMovingBench.RestoreStepSerial; Py.Micro: BulletMovingBench.RestoreStepFourWorkers; +10 more | yes: Py.Tests: BulletMovingTests.WarmStepsAgainstMovingBodiesAllocateNothing (allocates in StepPool.Grow on another path) | via ContactSolver.SolveHalf |
 | `World.Open(World*, int)` | kernel | Py.Micro: StepStageBench.OpenAndJoin; Py.Micro: StepStageBench.OpenHelpAndJoin | yes: Py.Tests: StepHelpTests.HelpAllocatesNothingWarm | no |
 | `World.Join(World*)` | kernel | Py.Micro: StepStageBench.OpenAndJoin; Py.Micro: StepStageBench.OpenHelpAndJoin | yes: Py.Tests: StepHelpTests.HelpAllocatesNothingWarm | via ContactSolver.SolveHalf |
@@ -1041,8 +1047,8 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `World.Restore(byte*)` | instance | Py.Micro: BulletBench.RestoreStepThousandBullets; Py.Micro: BulletBench.RestoreStepNoBullets; +11 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing (allocates in StepPool.Grow on another path) | via M.Min |
 | `World.Restore(byte*, int)` | wrapper -> Broadphase.RestBounds | Py.Micro: SnapshotBench.RestoreWorkers4; Py.Micro: RewindBench.RestoreBackAndForthWorkers4; +1 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.Restore (allocates in StepPool.Grow on another path) | via M.Min |
 | `World.Create(int)` | kernel | Py.Micro: DestructiblesBench.CreateAddDispose; Py.Micro: NetPartsBench.CreateSimAddCarsDispose; +6 more | measured | no |
-| `World.BodyRef(int)` | instance | Py.Vehicles.Bench: BodyLoadOp.Run; Py.Vehicles.Bench: Program.MeasureWorld | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via BodyStates.QuantiseWorldBodies | no |
-| `World.MotionRef(int)` | instance | Py.Micro: NetPartsBench.CreateServerAndClientDispose; Py.Micro: NetPartsBench.SimStep; +5 more | yes: Py.Tests: RagdollTests.WarmPathsAllocateNothing via Ragdoll.SetPoses | no |
+| `World.BodyRef(int)` | instance | Py.Micro: PoweredRagdollBench.PullRoot; Py.Micro: PoweredRagdollBench.Snap; +2 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via BodyStates.QuantiseWorldBodies | no |
+| `World.MotionRef(int)` | instance | Py.Micro: NetPartsBench.CreateServerAndClientDispose; Py.Micro: NetPartsBench.SimStep; +6 more | yes: Py.Tests: RagdollTests.WarmPathsAllocateNothing via Ragdoll.SetPoses | no |
 | `World.AddMaterial(in Material)` | instance | Py.Micro: WorldEditBench.AddMaterial | measured | no |
 | `World.AddStatic(int, Pose, Filter, ushort, ulong)` | instance | Py.Micro: NetPartsBench.CreateServerAndClientDispose; Py.Micro: NetPartsBench.SimStep; +3 more | yes: Py.Tests: DestructionTests.UpdateAllocatesNothingWarmWithAndWithoutBreaks via Destructibles.Update | no |
 | `World.AddDynamic(int, Pose, float, Filter, ushort, ulong)` | instance | Py.Micro: NetPartsBench.CreateSimAddCarsDispose; Py.Micro: NetPartsBench.CreateServerAndClientDispose; +4 more | yes: Py.Tests: DestructionTests.UpdateAllocatesNothingWarmWithAndWithoutBreaks via Destructibles.Update | no |
