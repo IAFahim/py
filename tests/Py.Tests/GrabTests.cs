@@ -207,16 +207,23 @@ public unsafe class GrabTests
         finally { w.Dispose(); }
     }
 
+    const int RigCount = 272;
+
+    static V3 RigOrigin(int rig) => new V3(rig * 2f, 1.2f, 0f);
+
     static World MixedRigs()
     {
-        var w = World.Create(256);
+        var w = World.Create(RigCount * 3 + 1);
         w.Solver.SleepVelocity = -1f;
+        var floorCenter = new V3(RigCount, -0.5f, 0f);
+        int floor = w.Shapes.AddBox(floorCenter, new V3(RigCount + 1f, 0.5f, 2f), Q.Identity);
+        w.AddStatic(floor, Pose.Identity, Filter.Default);
         int shape = w.Shapes.AddSphere(default, 0.2f);
-        for (int i = 0; i < 64; i++)
+        for (int i = 0; i < RigCount; i++)
         {
-            var origin = V3.Right * (i * 2f);
+            var origin = RigOrigin(i);
             int a = w.AddDynamic(shape, new Pose(Q.Identity, origin), 1f, Filter.Zero);
-            int b = w.AddDynamic(shape, new Pose(Q.Identity, origin - V3.Up), 1f, Filter.Zero);
+            int b = w.AddDynamic(shape, new Pose(Q.Identity, origin - V3.Up), 1f, Filter.Default);
             w.AddJoint(Joint.Grab(a, default, Joint.World, origin, 400f, 35f, 80f, Hold));
             w.AddJoint(Joint.Ball(a, V3.Down * 0.5f, b, V3.Up * 0.5f));
             int c = w.AddDynamic(shape, new Pose(Q.Identity, origin + V3.Forward), 1f, Filter.Zero);
@@ -237,15 +244,16 @@ public unsafe class GrabTests
             serial.ScalarJoints = parallel.ScalarJoints = scalar;
             for (int tick = 0; tick < 90; tick++)
             {
-                for (int i = 0; i < 64; i++)
+                for (int i = 0; i < RigCount; i++)
                 {
-                    var target = V3.Right * (i * 2f) + Circle(tick) * 0.15f;
+                    var target = RigOrigin(i) + Circle(tick) * 0.15f;
                     serial.SetGrabTarget(i * 3, target);
                     parallel.SetGrabTarget(i * 3, target);
                 }
                 serial.Step();
                 parallel.Step(4);
                 Assert.Equal(4, parallel.JointParts);
+                if (tick == 0) Assert.Equal(RigCount, parallel.ColorLaneCount(0));
                 Assert.Equal(serial.Digest(), parallel.Digest());
             }
         }
