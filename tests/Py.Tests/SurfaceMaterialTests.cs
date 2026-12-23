@@ -11,8 +11,13 @@ public unsafe class SurfaceMaterialTests
         return world.Shapes.AddMesh(vertices, [0, 1, 2, 2, 1, 3], [first, second]);
     }
 
-    [Fact]
-    public void TwoTrianglesOfTheSameRampHaveDifferentGrip()
+    static int HeightTerrain(ref World world, ushort first, ushort second) =>
+        world.Shapes.AddHeightfield([0, 0, 0, 0, 0, 0], 2, 3, new V3(24, 1, 12), [first, second]);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TwoSurfacesOfTheSameRampHaveDifferentGrip(bool heightfield)
     {
         var world = World.Create();
         try
@@ -22,10 +27,11 @@ public unsafe class SurfaceMaterialTests
             ushort ice = world.AddMaterial(surface);
             surface.Friction = 1f;
             ushort grass = world.AddMaterial(surface);
-            int terrain = Terrain(ref world, ice, grass);
+            int terrain = heightfield ? HeightTerrain(ref world, ice, grass) : Terrain(ref world, ice, grass);
             var rotation = M.EulerXyz(new V3(0f, 0f, 0.24f));
             var ramp = new Pose(rotation, V3.Zero);
-            world.AddStatic(terrain, ramp, Filter.Default, grass);
+            var terrainPose = heightfield ? new Pose(rotation, ramp.Apply(new V3(-12, 0, -12))) : ramp;
+            world.AddStatic(terrain, terrainPose, Filter.Default, grass);
             int box = world.Shapes.AddBox(V3.Zero, new V3(0.4f), Q.Identity);
             int slider = world.AddDynamic(box, new Pose(rotation, ramp.Apply(new V3(0, 0.4f, -6))), 1f, Filter.Default, grass);
             int grip = world.AddDynamic(box, new Pose(rotation, ramp.Apply(new V3(0, 0.4f, 6))), 1f, Filter.Default, grass);
@@ -103,8 +109,11 @@ public unsafe class SurfaceMaterialTests
         }
     }
 
-    [Fact]
-    public void RaysCastsAndDistancesUseTheWinningTriangleAndInheritZero()
+    [Theory]
+    [InlineData(ShapeType.Mesh)]
+    [InlineData(ShapeType.Heightfield)]
+    [InlineData(ShapeType.Compound)]
+    public void RaysCastsAndDistancesUseTheWinningSurfaceAndInheritZero(ShapeType shapeType)
     {
         var world = World.Create();
         var history = PoseHistory.Create(4, 4);
@@ -113,8 +122,25 @@ public unsafe class SurfaceMaterialTests
         {
             ushort bodyMaterial = world.AddMaterial(Material.Default);
             ushort triangleMaterial = world.AddMaterial(Material.Default);
-            int mesh = Terrain(ref world, triangleMaterial, 0);
-            int body = world.AddStatic(mesh, Pose.Identity, Filter.Default, bodyMaterial);
+            int shape;
+            var pose = Pose.Identity;
+            if (shapeType == ShapeType.Heightfield)
+            {
+                shape = HeightTerrain(ref world, triangleMaterial, 0);
+                pose.pos = new V3(-12, 0, -12);
+            }
+            else if (shapeType == ShapeType.Compound)
+            {
+                int box = world.Shapes.AddBox(new V3(0, -0.25f, 0), new V3(10, 0.25f, 5), Q.Identity);
+                shape = world.Shapes.AddCompound(
+                    [new ChildShape { Shape = box, Local = new Pose(Q.Identity, new V3(0, 0, -6)) },
+                     new ChildShape { Shape = box, Local = new Pose(Q.Identity, new V3(0, 0, 6)) }], [triangleMaterial, 0]);
+            }
+            else
+            {
+                shape = Terrain(ref world, triangleMaterial, 0);
+            }
+            int body = world.AddStatic(shape, pose, Filter.Default, bodyMaterial);
             int sphere = world.Shapes.AddSphere(V3.Zero, 0.25f);
             world.UpdateBroadphase();
             Assert.True(history.Track(body));
@@ -129,7 +155,7 @@ public unsafe class SurfaceMaterialTests
                 var ray = new RayInput(start, start - V3.Up * 5f, Filter.Default);
                 ushort material = (i & 1) == 0 ? triangleMaterial : bodyMaterial;
                 Assert.True(world.CastRay(ray, out var hit));
-                Assert.Equal(i & 1, hit.SubKey);
+                Assert.Equal(shapeType == ShapeType.Heightfield ? (i & 1) * 2 : i & 1, hit.SubKey);
                 Assert.Equal(material, hit.Material);
                 found.Clear();
                 var all = new AllCollector<RayHit>(1f, found);
@@ -164,6 +190,152 @@ public unsafe class SurfaceMaterialTests
         {
             found.Dispose();
             history.Dispose();
+            world.Dispose();
+        }
+    }
+
+    [Fact]
+    public void HeightfieldCellsFollowRowsAndBothTrianglesShareTheCellMaterial()
+    {
+        using var store = ShapeStore.Create();
+        int plain = store.AddHeightfield(new float[12], 4, 3, new V3(1f));
+        int painted = store.AddHeightfield(new float[12], 4, 3, new V3(1f), [1, 2, 0, 3, 4, 5]);
+        int second = store.AddHeightfield(new float[4], 2, 2, new V3(1f), [6]);
+        int zero = store.AddHeightfield(new float[4], 2, 2, new V3(1f), [0]);
+        ushort[] materials = [1, 2, 9, 3, 4, 5];
+        for (int i = 0; i < materials.Length; i++)
+        {
+            Assert.Equal(materials[i], store.HitMaterial(painted, i * 2, 9));
+            Assert.Equal(materials[i], store.HitMaterial(painted, i * 2 + 1, 9));
+        }
+        Assert.Equal((ushort)6, store.HitMaterial(second, 1, 9));
+        Assert.Equal((ushort)9, store.HitMaterial(plain, 0, 9));
+        Assert.Equal((ushort)9, store.HitMaterial(zero, 0, 9));
+        Assert.Equal((ushort)9, store.HitMaterial(painted, -1, 9));
+        Assert.Equal((ushort)9, store.HitMaterial(painted, 12, 9));
+    }
+
+    [Fact]
+    public void MeshContactsClusterSeparatelyAcrossACellMaterialBoundary()
+    {
+        var world = World.Create();
+        var manifolds = default(Buf<Manifold>);
+        var scratch = default(Buf<V3>);
+        try
+        {
+            ushort ice = world.AddMaterial(Material.Default);
+            ushort grass = world.AddMaterial(Material.Default);
+            int terrain = world.Shapes.AddHeightfield([0, 0, 0, 0, 0, 0], 3, 2, new V3(1f), [ice, grass]);
+            int mesh = world.Shapes.AddMesh([new(0.1f, 0, 0.1f), new(1.9f, 0, 0.1f), new(1.0f, 0, 0.9f)], [0, 1, 2]);
+            Contacts.MeshPair(world.Shapes, terrain, Pose.Identity, mesh, Pose.Identity, 0.01f, ref manifolds, ref scratch);
+            Assert.Equal(2, manifolds.Length);
+            Assert.Equal(ice, world.Shapes.HitMaterial(terrain, manifolds[0].KeyA, 0));
+            Assert.Equal(grass, world.Shapes.HitMaterial(terrain, manifolds[1].KeyA, 0));
+        }
+        finally
+        {
+            manifolds.Dispose();
+            scratch.Dispose();
+            world.Dispose();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CompoundMetalChildBouncesWhileTheWoodChildInherits(bool reverse)
+    {
+        var world = World.Create();
+        try
+        {
+            world.Gravity = V3.Zero;
+            ushort wood = world.AddMaterial(Material.Default);
+            var elastic = Material.Default;
+            elastic.Restitution = 0.75f;
+            elastic.RestitutionCombine = CombinePolicy.Maximum;
+            ushort metal = world.AddMaterial(elastic);
+            int box = world.Shapes.AddBox(new V3(0, -0.5f, 0), new V3(1, 0.5f, 1), Q.Identity);
+            int sphere = world.Shapes.AddSphere(V3.Zero, 0.5f);
+            ChildShape[] children =
+            [
+                new ChildShape { Shape = box, Local = new Pose(Q.Identity, new V3(-2, 0, 0)) },
+                new ChildShape { Shape = box, Local = new Pose(Q.Identity, new V3(2, 0, 0)) }
+            ];
+            int plain = world.Shapes.AddCompound(children);
+            int compound = world.Shapes.AddCompound(children, [0, metal]);
+            int zero = world.Shapes.AddCompound(children, [0, 0]);
+            Assert.Equal(wood, world.Shapes.HitMaterial(plain, 1, wood));
+            Assert.Equal(wood, world.Shapes.HitMaterial(zero, 1, wood));
+            Assert.Equal(wood, world.Shapes.HitMaterial(compound, 2, wood));
+            if (!reverse) world.AddStatic(compound, Pose.Identity, Filter.Default, wood);
+            int left = world.AddDynamic(sphere, new Pose(Q.Identity, new V3(-2, 0.7f, 0)), 1f, Filter.Default, wood);
+            int right = world.AddDynamic(sphere, new Pose(Q.Identity, new V3(2, 0.7f, 0)), 1f, Filter.Default, wood);
+            if (reverse) world.AddStatic(compound, Pose.Identity, Filter.Default, wood);
+            world.MotionRef(left).Linear = world.MotionRef(right).Linear = new V3(0, -8, 0);
+            for (int i = 0; i < 8; i++) world.Step();
+            Assert.InRange(world.MotionRef(left).Linear.y, -0.1f, 0.1f);
+            Assert.InRange(world.MotionRef(right).Linear.y, 5.5f, 6.5f);
+        }
+        finally
+        {
+            world.Dispose();
+        }
+    }
+
+    [Fact]
+    public void PaintedHeightfieldAndCompoundsReplayAcrossWorkersWithoutAllocating()
+    {
+        var world = World.Create(256);
+        try
+        {
+            ushort ice = world.AddMaterial(Material.Default);
+            ushort grass = world.AddMaterial(Material.Default);
+            int floor = HeightTerrain(ref world, ice, grass);
+            world.AddStatic(floor, new Pose(Q.Identity, new V3(-12, 0, -12)), Filter.Default);
+            int box = world.Shapes.AddBox(V3.Zero, new V3(0.2f), Q.Identity);
+            int compound = world.Shapes.AddCompound([new ChildShape { Shape = box, Local = Pose.Identity }], [grass]);
+            world.SetMaterialPair(ice, grass, 0.05f, 0.1f);
+            for (int i = 0; i < 128; i++)
+            {
+                int body = world.AddDynamic(i % 2 == 0 ? box : compound,
+                    new Pose(Q.Identity, new V3(i % 16 - 8, 0.22f, i / 16 - 4)), 1f, Filter.Default);
+                world.MotionRef(body).Linear = new V3(0.5f, 0, 0);
+            }
+            world.Step(4);
+            var snapshot = new byte[world.SnapshotSize];
+            var digests = new ulong[24];
+            fixed (byte* saved = snapshot)
+            {
+                world.Capture(saved, 4);
+                for (int i = 0; i < digests.Length; i++)
+                {
+                    world.Step(1);
+                    digests[i] = world.Digest();
+                }
+                world.Restore(saved, 4);
+                for (int i = 0; i < digests.Length; i++)
+                {
+                    world.Step(4);
+                    Assert.Equal(digests[i], world.Digest(4));
+                }
+                foreach (int workers in new[] { 1, 4 })
+                {
+                    world.Restore(saved, workers);
+                    for (int i = 0; i < digests.Length; i++) world.Step(workers);
+                    var ray = new RayInput(new V3(0, 2, -10), new V3(0, -2, -10), Filter.Default);
+                    world.CastRay(ray, out _);
+                    long before = GC.GetAllocatedBytesForCurrentThread();
+                    for (int i = 0; i < digests.Length; i++)
+                    {
+                        world.Step(workers);
+                        world.CastRay(ray, out _);
+                    }
+                    Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
+                }
+            }
+        }
+        finally
+        {
             world.Dispose();
         }
     }
