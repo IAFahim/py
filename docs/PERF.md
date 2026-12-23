@@ -1031,6 +1031,48 @@ Rest makes a standing crowd about 4 times cheaper and fits it in 16.6 ms on 4 wo
 
 Bench `Step` 15 %, `QuietAround` (neighbour gather) 12.6 %, `ProcessStatefulHits` 11 %, `TryRest` 8.7 %, `CharacterMath.Exp` in `ControlVelocity` 5.6 %, `DynamicGrid.Build` 5.6 %. The neighbour gather is the next target: a resting character that saw no movers last frame could skip it when the grid reports no moved cells.
 
+# Lower update rates for far characters (`perf/character-lod`)
+
+Opt-in and off by default: `CharacterSystem.Lods` stays empty until `SetUpdateEvery(i, n)` gives some character an interval above 1, and every existing golden and digest is unchanged. The new `town-lod` golden is the `town` scenario with a moving view point: characters within 8 m of it update every tick, within 16 m every 2nd, the rest every 4th, and every 13th character every 8th. It matches at 1 and 4 workers, with `DOTNET_EnableHWIntrinsic=0` and on netstandard, and leaves `town` at tick 0.
+
+## Semantics
+
+- The host sets the interval (1 to 64) per character each tick, from its own cameras and players; py stays engine-free. Setting the same interval again does nothing.
+- A character whose turn it is not holds still: no work, pose, velocity, ground, stateful hits and rest state untouched. Holding is collision-safe by construction (it never moves into anything on its own), other characters and bodies collide with it where it stands, and deferred pushes from others still reach it. Moving it along its last velocity without a cast could tunnel, and with a cast it would cost most of an update, so it was not done; hosts can draw `Pose.pos + Velocity * Waited * dt` for a smooth picture.
+- On its turn it runs the full update with `dt` times the ticks since its last update. Movement is swept, so a long step cannot tunnel: `FastFarCharacterNeverTunnelsThroughAThinWall` runs five characters at 30 m/s into a 0.1 m wall at intervals 1, 2, 4 and 8 (4.8 m per update at 8) and none passes.
+- Turns are spread: when the interval changes to `n`, the next turn comes after `1 + body % n` ticks, then every `n`. The time already missed is kept, so a character that comes near catches up on the next tick with the whole missed time, and flipping between intervals cannot starve it (at most `n` ticks between turns).
+- A character with a parent (on a tracked moving platform) updates every tick whatever its interval, because platforms are tracked one tick at a time.
+- The rule reads only the character's own 3-byte `CharacterLod` (interval, next turn, ticks missed). No global tick, so it is the same on any thread split and for any host (`UpdateRange`, a hand-written loop over `UpdateCharacter`, the backend overloads). `Save` and `Restore` carry `Lods`; restoring a snapshot taken before any interval was set empties it again.
+- Between turns a far character does not see button taps shorter than its interval, and its hit events move on only on its turns. `ExternalAcceleration` is applied once with the long `dt`.
+
+## Results
+
+`Py.Character.Bench lod N F WORKERS EVERY [spread|block|none]`: two benches in one process stepped frame by frame in alternating order, one with every character at 1, one with intervals, characters ms per frame. `spread` makes every 10th character near, `block` the first 10 % (one corner of the grid, all in the first worker's range), `none` makes all far. `taskset -c 2` (1 worker) or `2,3` (2 workers), 200 frames after 60 warm-up frames, 0 B allocated.
+
+| Case | every tick, ns per character per tick | lod, ns | lod / every tick |
+|---|---|---|---|
+| 10k, 1 worker, spread: 10 % at 1, 90 % at 4 (8 runs) | 1,533 to 1,903 | 662 to 800 | 0.414, 0.417, 0.421, 0.424, 0.428, 0.430, 0.432, 0.435 |
+| 10k, 2 workers, spread (5 runs) | 872 to 1,888 | 382 to 770 | 0.408, 0.417, 0.438, 0.444, 0.446 |
+| 10k, 2 workers, block (5 runs) | 919 to 1,527 | 435 to 694 | 0.422, 0.429, 0.459, 0.472, 0.473 |
+| 100k, 1 worker, spread, 60 frames | 1,825 | 775 | 0.425 |
+| 10k, 1 worker, all at 2 | 1,814 | 1,076 | 0.593 |
+| 10k, 1 worker, all at 4 | 1,554 | 539 | 0.347 |
+| 10k, 1 worker, all at 8 | 1,747 | 440 | 0.252 |
+| 10k, 1 worker, all at 64 | 1,713 | 300 | 0.175 |
+
+The far share alone runs at 0.35 of its old cost at 4 (2.9x) and 0.25 at 8 (4x). The mixed crowd lands at 0.41 to 0.44 (2.30 to 2.42x) rather than the ideal 0.1 + 0.9 / 4 = 0.325 for two reasons, both measured:
+
+- A skipped character costs 10 to 14 ns (best of 20 passes over 10k characters all held, through the bench's own `StepFor` + `UpdateCharacter` loop; most of it is `StepFor` reading the world body).
+- A catch-up update with 4 ticks of `dt` costs about 1.35 times a 1-tick update (from the all-at-4 row: 539 = 0.25 U4 + 0.75 × 12, U1 = 1,554, so U4 ≈ 2,100 ns). Its sweeps are 4 times longer, so it gathers a larger region, meets more candidates and slides along more hits.
+
+With `block`, the near characters all fall in the first worker's contiguous range, so that worker carries 0.1 + 0.4 of its range at full rate and the frame waits for it: 0.42 to 0.47 against 0.41 to 0.45 for `spread` on 2 workers. A host whose near set is clustered should hand ranges by turn (or interleave), not by index.
+
+Default path (intervals never set) against main `e080b7d`, `Py.Character.Bench 10000 300 1`, separate processes, 8 alternating pairs: main median 15.99 ms, branch 16.04 ms; pair ratios 0.93 to 1.09, median 1.01. That is parity on this VM. The only change on that path is one load and a predictable branch at the top of `UpdateCharacter`. Its tier-1 code grows from 189 to 222 bytes and still inlines no phase (`UpdateAwake` and `TakeTurn` are `NoInlining`), so the inlining cliff found with rest does not come back. `SetUpdateEvery` with interval 1 on an empty `Lods` costs 1.2 ns and `UpdateEvery` 1.1 ns (`Py.Character.Bench methods`).
+
+## Memory
+
+3 bytes per character (`CharacterLod`), only once an interval is set, and the same in snapshots. `CharacterContext` gains one counter (`Skips`) and stays 256 bytes.
+
 # Smaller character query margin (`character-query-margin`)
 
 ## What changed
