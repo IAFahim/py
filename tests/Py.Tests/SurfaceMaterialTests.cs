@@ -52,10 +52,32 @@ public unsafe class SurfaceMaterialTests
         }
     }
 
+    static int PaintedFloor(ref World world, ShapeType shapeType, ushort material, out Pose pose)
+    {
+        pose = Pose.Identity;
+        if (shapeType == ShapeType.Heightfield)
+        {
+            pose.pos = new V3(-12, 0, -12);
+            return HeightTerrain(ref world, material, 0);
+        }
+        if (shapeType == ShapeType.Compound)
+        {
+            int box = world.Shapes.AddBox(new V3(0, -0.25f, 0), new V3(10, 0.25f, 5), Q.Identity);
+            return world.Shapes.AddCompound(
+                [new ChildShape { Shape = box, Local = new Pose(Q.Identity, new V3(0, 0, -6)) },
+                 new ChildShape { Shape = box, Local = new Pose(Q.Identity, new V3(0, 0, 6)) }], [material, 0]);
+        }
+        return Terrain(ref world, material, 0);
+    }
+
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void RestitutionOverrideBeatsCombineForEitherBodyOrder(bool reverse)
+    [InlineData(ShapeType.Mesh, false)]
+    [InlineData(ShapeType.Mesh, true)]
+    [InlineData(ShapeType.Heightfield, false)]
+    [InlineData(ShapeType.Heightfield, true)]
+    [InlineData(ShapeType.Compound, false)]
+    [InlineData(ShapeType.Compound, true)]
+    public void RestitutionOverrideBeatsCombineForEitherBodyOrder(ShapeType shapeType, bool reverse)
     {
         var world = World.Create();
         try
@@ -64,17 +86,18 @@ public unsafe class SurfaceMaterialTests
             ushort ballMaterial = world.AddMaterial(Material.Default);
             ushort floorMaterial = world.AddMaterial(Material.Default);
             int sphere = world.Shapes.AddSphere(V3.Zero, 0.5f);
-            int mesh = Terrain(ref world, floorMaterial, 0);
+            int floor = PaintedFloor(ref world, shapeType, floorMaterial, out var floorPose);
+            Assert.Equal(floorMaterial, world.Shapes.HitMaterial(floor, 0, 0));
             var pose = new Pose(Q.Identity, new V3(0, 0.7f, -6));
             int body;
             if (reverse)
             {
                 body = world.AddDynamic(sphere, pose, 1f, Filter.Default, ballMaterial);
-                world.AddStatic(mesh, Pose.Identity, Filter.Default);
+                world.AddStatic(floor, floorPose, Filter.Default);
             }
             else
             {
-                world.AddStatic(mesh, Pose.Identity, Filter.Default);
+                world.AddStatic(floor, floorPose, Filter.Default);
                 body = world.AddDynamic(sphere, pose, 1f, Filter.Default, ballMaterial);
             }
             world.MotionRef(body).Linear = new V3(0, -8, 0);
@@ -122,24 +145,7 @@ public unsafe class SurfaceMaterialTests
         {
             ushort bodyMaterial = world.AddMaterial(Material.Default);
             ushort triangleMaterial = world.AddMaterial(Material.Default);
-            int shape;
-            var pose = Pose.Identity;
-            if (shapeType == ShapeType.Heightfield)
-            {
-                shape = HeightTerrain(ref world, triangleMaterial, 0);
-                pose.pos = new V3(-12, 0, -12);
-            }
-            else if (shapeType == ShapeType.Compound)
-            {
-                int box = world.Shapes.AddBox(new V3(0, -0.25f, 0), new V3(10, 0.25f, 5), Q.Identity);
-                shape = world.Shapes.AddCompound(
-                    [new ChildShape { Shape = box, Local = new Pose(Q.Identity, new V3(0, 0, -6)) },
-                     new ChildShape { Shape = box, Local = new Pose(Q.Identity, new V3(0, 0, 6)) }], [triangleMaterial, 0]);
-            }
-            else
-            {
-                shape = Terrain(ref world, triangleMaterial, 0);
-            }
+            int shape = PaintedFloor(ref world, shapeType, triangleMaterial, out var pose);
             int body = world.AddStatic(shape, pose, Filter.Default, bodyMaterial);
             int sphere = world.Shapes.AddSphere(V3.Zero, 0.25f);
             world.UpdateBroadphase();
