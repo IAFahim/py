@@ -59,6 +59,25 @@ namespace Py.Vehicles.Tests
             }
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void WheelsReportTheSurfaceOfTheMeshTriangle(bool shapeCast)
+        {
+            using WorldFleet fleet = new WorldFleet(1, shapeWheels: shapeCast);
+            ushort mud = fleet.World.AddMaterial(Material.Default);
+            int mesh = fleet.World.Shapes.AddMesh(
+                [new(-12, 0, -12), new(0, 0, 12), new(12, 0, -12)],
+                [0, 1, 2], [mud]);
+            Assert.True(fleet.World.TrySetCollider(fleet.Ground, mesh, 0, Filter.Default));
+            for (int f = 0; f < 10; f++) fleet.Step(Dt);
+            for (int w = 0; w < 4; w++)
+            {
+                Assert.Equal(1, fleet.Contacts[w].Grounded);
+                Assert.Equal((uint)mud, fleet.Contacts[w].Surface);
+            }
+        }
+
         [Fact]
         public void ADisabledVehicleKeepsItsStateAndPushesNothing()
         {

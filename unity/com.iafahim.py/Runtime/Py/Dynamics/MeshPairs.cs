@@ -62,6 +62,8 @@ namespace Py
                     Normals = normals,
                     Boxes = boxes,
                     Keys = keys,
+                    TrianglesW = store.MaterialTriangles == 0 ? null : tris,
+                    TrianglesT = store.MaterialTriangles != 0 && t.Type == ShapeType.Mesh ? store.Triangles.Ptr + t.Data2 : null,
                     Margin = margin,
                     RadiusW = w.Radius,
                     RadiusT = t.Radius,
@@ -131,6 +133,8 @@ namespace Py
             public V3* Normals;
             public Aabb* Boxes;
             public int* Keys;
+            public Tri* TrianglesW;
+            public Tri* TrianglesT;
             public int Count;
             public float Margin;
             public float RadiusW;
@@ -144,7 +148,7 @@ namespace Py
             {
                 MeshWeld(Out->Ptr + Raw, Out->Length - Raw, Scratch->Ptr + ScratchStart, RadiusT, Margin);
                 Scratch->Length = ScratchStart;
-                Cluster(ref *Out, Start, Raw, ref *Scratch);
+                Cluster(ref *Out, Start, Raw, TrianglesW, TrianglesT, ref *Scratch);
                 Scratch->Length = ScratchStart;
                 Raw = Out->Length;
             }
@@ -345,7 +349,7 @@ namespace Py
         static ulong PairKey(in Manifold m) => ((ulong)(uint)m.KeyA << 32) | (uint)m.KeyB;
 
         [SkipLocalsInit]
-        static void Cluster(ref Buf<Manifold> output, int start, int raw, ref Buf<V3> scratch)
+        static void Cluster(ref Buf<Manifold> output, int start, int raw, Tri* trianglesA, Tri* trianglesB, ref Buf<V3> scratch)
         {
             int count = output.Length - start;
             var order = stackalloc int[count];
@@ -377,13 +381,17 @@ namespace Py
                 used[i] = true;
                 var seed = output.Ptr[start + order[i]];
                 var nc = seed.Normal;
+                ushort materialA = trianglesA == null ? (ushort)0 : trianglesA[seed.KeyA].Material;
+                ushort materialB = trianglesB == null ? (ushort)0 : trianglesB[seed.KeyB].Material;
                 int pc = 0;
                 for (int j = i; j < live; j++)
                 {
                     if (j > i)
                     {
                         if (used[j]) continue;
-                        if (M.Dot(output.Ptr[start + order[j]].Normal, nc) < MeshClusterCos) continue;
+                        ref var candidate = ref output.Ptr[start + order[j]];
+                        if (M.Dot(candidate.Normal, nc) < MeshClusterCos || (trianglesA != null && trianglesA[candidate.KeyA].Material != materialA) ||
+                            (trianglesB != null && trianglesB[candidate.KeyB].Material != materialB)) continue;
                         used[j] = true;
                     }
                     var src = output.Ptr + start + order[j];

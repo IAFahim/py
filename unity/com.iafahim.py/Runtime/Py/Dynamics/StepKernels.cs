@@ -56,6 +56,10 @@ namespace Py
         public Material* Materials;
         public WarmContact* Warm;
         public int WarmCount;
+        internal int MaterialPairCount;
+        internal Shape* SurfaceShapes;
+        internal Tri* Triangles;
+        internal MaterialPair* MaterialPairs;
     }
 
     public unsafe struct SweepJob
@@ -815,8 +819,51 @@ namespace Py
             return lo;
         }
 
+        public static int Prepare(in PrepareJob job, int start, int end, out bool bouncy, out bool reports) =>
+            job.SurfaceShapes == null && job.MaterialPairCount == 0
+                ? Prepare<BodyMaterials>(job, start, end, out bouncy, out reports)
+                : Prepare<SurfaceMaterials>(job, start, end, out bouncy, out reports);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static void CombineMaterials(Material* materials, ushort a, ushort b, out float friction, out float restitution)
+        {
+            ref var ma = ref materials[a];
+            ref var mb = ref materials[b];
+            friction = Material.Combine(ma.Friction, mb.Friction, ma.FrictionCombine, mb.FrictionCombine);
+            restitution = Material.Combine(ma.Restitution, mb.Restitution, ma.RestitutionCombine, mb.RestitutionCombine);
+        }
+
+        interface IContactMaterials
+        {
+            bool UsesSurfaces { get; }
+        }
+
+        struct BodyMaterials : IContactMaterials
+        {
+            public readonly bool UsesSurfaces => false;
+        }
+
+        struct SurfaceMaterials : IContactMaterials
+        {
+            public readonly bool UsesSurfaces => true;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Tri* MeshTriangles(in PrepareJob job, int shape)
+        {
+            ref var s = ref job.SurfaceShapes[shape];
+            return s.Type == ShapeType.Mesh ? job.Triangles + s.Data2 : null;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static ushort ContactMaterial(Tri* triangles, int key, ushort fallback)
+        {
+            ushort material = triangles == null ? (ushort)0 : triangles[key].Material;
+            return material == 0 ? fallback : material;
+        }
+
         [SkipLocalsInit]
-        public static int Prepare(in PrepareJob job, int start, int end, out bool bouncy, out bool reports)
+        static int Prepare<T>(in PrepareJob job, int start, int end, out bool bouncy, out bool reports) where T : struct, IContactMaterials
         {
             bouncy = false;
             reports = false;
@@ -838,10 +885,19 @@ namespace Py
                 while (cursor < warmCount && (warm[cursor].BodyA < a || (warm[cursor].BodyA == a && warm[cursor].BodyB < b))) cursor++;
                 int warmEnd = cursor;
                 while (warmEnd < warmCount && warm[warmEnd].BodyA == a && warm[warmEnd].BodyB == b) warmEnd++;
-                ref var ma = ref job.Materials[bodies[a].Material];
-                ref var mb = ref job.Materials[bodies[b].Material];
-                float friction = Material.Combine(ma.Friction, mb.Friction, ma.FrictionCombine, mb.FrictionCombine);
-                float restitution = Material.Combine(ma.Restitution, mb.Restitution, ma.RestitutionCombine, mb.RestitutionCombine);
+                ushort materialA = bodies[a].Material, materialB = bodies[b].Material;
+                CombineMaterials(job.Materials, materialA, materialB, out float bodyFriction, out float bodyRestitution);
+                Tri* trianglesA = null, trianglesB = null;
+                if (default(T).UsesSurfaces)
+                {
+                    if (job.SurfaceShapes != null)
+                    {
+                        trianglesA = MeshTriangles(job, bodies[a].Shape);
+                        trianglesB = MeshTriangles(job, bodies[b].Shape);
+                    }
+                    if (job.MaterialPairCount != 0)
+                        MaterialPair.Apply(job.MaterialPairs, job.MaterialPairCount, materialA, materialB, ref bodyFriction, ref bodyRestitution);
+                }
                 int ia = map[a], ib = map[b];
                 ref var A = ref sb[ia];
                 ref var B = ref sb[ib];
@@ -851,6 +907,18 @@ namespace Py
                 {
                     int mi = info.FirstConstraint + k;
                     ref var m = ref job.Manifolds[mi];
+                    float friction = bodyFriction, restitution = bodyRestitution;
+                    if (default(T).UsesSurfaces && (trianglesA != null || trianglesB != null))
+                    {
+                        ushort surfaceA = ContactMaterial(trianglesA, m.KeyA, materialA);
+                        ushort surfaceB = ContactMaterial(trianglesB, m.KeyB, materialB);
+                        if (surfaceA != materialA || surfaceB != materialB)
+                        {
+                            CombineMaterials(job.Materials, surfaceA, surfaceB, out friction, out restitution);
+                            if (job.MaterialPairCount != 0)
+                                MaterialPair.Apply(job.MaterialPairs, job.MaterialPairCount, surfaceA, surfaceB, ref friction, ref restitution);
+                        }
+                    }
                     int slot = job.Slots[mi];
                     var c = job.Blocks + (slot >> ContactBlock.Shift);
                     int l = slot & ContactBlock.Mask;

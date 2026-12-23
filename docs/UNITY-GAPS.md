@@ -29,5 +29,6 @@ Character: grounding, step handling, slopes, snapping, collide-and-slide, moving
 
 ## Still open
 
+- Per-triangle material IDs and material-pair overrides are available through the Py runtime API. The Unity collider inspector assigns one material per body.
 - Contact modification (surface velocity, per-contact softness) inside the solver. A kinematic conveyor covers the common case.
 - Character friction surfaces and teleporters are one line of game code each (scale the target velocity; `SetPose` plus `PoseInterp` reset) and were left out.

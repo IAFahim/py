@@ -277,7 +277,7 @@ namespace Py.Character
                         }
                     }
                     if (!Narrow.CastShape(w.Shapes, input.Shape, input.Start, input.Translation, other.Shape, other.Pose, 1f, out float f, out var p, out var nrm, out int sk)) continue;
-                    c.Add(new CastHit { Fraction = f, Position = p, Normal = nrm, Body = body, SubKey = sk, Material = other.Material });
+                    c.Add(new CastHit { Fraction = f, Position = p, Normal = nrm, Body = body, SubKey = sk, Material = w.Shapes.HitMaterial(other.Shape, sk, other.Material) });
                 }
             }
         }
@@ -303,7 +303,7 @@ namespace Py.Character
                     int body = bodies[k * CandidateBlocks.Lanes + l];
                     ref var other = ref w.Bodies.Ptr[body];
                     if (!Narrow.RayShape(w.Shapes, other.Shape, other.Pose, input.Start, delta, 1f, out float f, out var nrm, out int sk)) continue;
-                    c.Add(new RayHit { Fraction = f, Position = input.Start + delta * f, Normal = nrm, Body = body, SubKey = sk, Material = other.Material });
+                    c.Add(new RayHit { Fraction = f, Position = input.Start + delta * f, Normal = nrm, Body = body, SubKey = sk, Material = w.Shapes.HitMaterial(other.Shape, sk, other.Material) });
                 }
             }
         }
@@ -326,7 +326,7 @@ namespace Py.Character
                     int body = bodies[k * CandidateBlocks.Lanes + l];
                     ref var other = ref w.Bodies.Ptr[body];
                     if (!Narrow.DistanceShape(w.Shapes, input.Shape, input.Pose, other.Shape, other.Pose, input.MaxDistance, out float d, out var p, out var nrm, out int sk)) continue;
-                    c.Add(new DistanceHit { Distance = d, Position = p, Normal = nrm, Body = body, SubKey = sk, Material = other.Material });
+                    c.Add(new DistanceHit { Distance = d, Position = p, Normal = nrm, Body = body, SubKey = sk, Material = w.Shapes.HitMaterial(other.Shape, sk, other.Material) });
                 }
             }
         }
