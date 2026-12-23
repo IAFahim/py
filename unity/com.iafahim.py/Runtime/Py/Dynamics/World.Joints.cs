@@ -221,8 +221,13 @@ namespace Py
         }
 
         const int JointsPerWorker = 32;
+        const int BlockJoints = 32;
+        const int BigGroup = 4 * BlockJoints;
+        const int MaxJointStages = 8;
 
-        internal readonly int JointParts => dyn.Shared == null || dyn.Shared->JointSplit == null ? 0 : dyn.Shared->Workers;
+        internal readonly int JointParts => dyn.JointStages == 0 ? 0 : dyn.Shared->Workers;
+
+        internal readonly int JointStages => dyn.JointStages;
 
         internal bool ScalarJoints
         {
@@ -242,9 +247,11 @@ namespace Py
         {
             var s = dyn.Shared;
             s->JointSplit = null;
+            dyn.JointStages = 0;
             int w = s->Workers;
             bool lanes = JointLanesOn;
-            if ((w < 2 && !lanes) || active < JointsPerWorker * 2) return;
+            bool many = w >= 2 || lanes;
+            if (active < (many ? JointsPerWorker * 2 : BigGroup)) return;
             int n = Joints.Length;
             int slots = dyn.SolverBodies.Length;
             if (dyn.JointSlotStamp.Length < slots)
@@ -252,18 +259,14 @@ namespace Py
                 int old = dyn.JointSlotStamp.Length;
                 dyn.JointSlotStamp.Resize(slots);
                 dyn.JointSlotFirst.Resize(slots);
+                dyn.JointSlotMask.Resize(slots);
                 for (int i = old; i < slots; i++) dyn.JointSlotStamp.Ptr[i] = 0;
             }
-            if (++dyn.JointStamp == int.MaxValue)
-            {
-                dyn.JointSlotStamp.AsSpan().Clear();
-                dyn.JointStamp = 1;
-            }
-            int stamp = dyn.JointStamp;
+            int stamp = NextJointStamp();
             dyn.JointRoot.Resize(n);
             dyn.JointOrder.Resize(active);
+            dyn.JointScratch.Resize(active);
             var root = dyn.JointRoot.Ptr;
-            var order = dyn.JointOrder.Ptr;
             var mark = dyn.JointSlotStamp.Ptr;
             var first = dyn.JointSlotFirst.Ptr;
             var preps = dyn.JointPreps.Ptr;
@@ -275,43 +278,149 @@ namespace Py
                 if (jp.WriteA != 0) Link(root, mark, first, stamp, jp.A, i);
                 if (jp.WriteB != 0) Link(root, mark, first, stamp, jp.B, i);
             }
-            int groups = 0;
+            dyn.JointCount.Resize(n);
+            var count = dyn.JointCount.Ptr;
+            for (int i = 0; i < n; i++) count[i] = 0;
+            int groups = 0, big = 0;
             for (int i = 0; i < n; i++)
             {
                 if (preps[i].Active == 0) continue;
                 int r = Find(root, i);
                 root[i] = r;
                 if (r == i) groups++;
+                if (++count[r] == BigGroup) big++;
             }
-            if (groups < (w < 2 ? JointLanes.Width : 2)) return;
-            dyn.JointCount.Resize(n);
-            dyn.JointGroups.Resize(groups + 1);
-            var count = dyn.JointCount.Ptr;
-            var starts = dyn.JointGroups.Ptr;
-            for (int i = 0; i < n; i++) count[i] = 0;
-            for (int i = 0; i < n; i++) if (preps[i].Active != 0) count[root[i]]++;
-            int at = 0, g = 0;
+            if (big == 0 && (!many || groups < (w < 2 ? JointLanes.Width : 2))) return;
+            var grouped = dyn.JointScratch.Ptr;
+            int at = 0;
             for (int i = 0; i < n; i++)
             {
                 if (preps[i].Active == 0 || root[i] != i) continue;
                 int c = count[i];
                 count[i] = at;
-                starts[g++] = at;
                 at += c;
             }
-            starts[groups] = active;
-            for (int i = 0; i < n; i++) if (preps[i].Active != 0) order[count[root[i]]++] = i;
-            dyn.JointSplit.Resize(w + 1);
-            var split = dyn.JointSplit.Ptr;
-            split[0] = 0;
-            int part = 1;
-            for (g = 0; g < groups && part < w; g++)
+            for (int i = 0; i < n; i++) if (preps[i].Active != 0) grouped[count[root[i]]++] = i;
+            dyn.JointUnits.Resize(active + 1);
+            dyn.JointUnitStage.Resize(active + 1);
+            var units = dyn.JointUnits.Ptr;
+            var unitStage = dyn.JointUnitStage.Ptr;
+            int unitCount = 0, stages = 1, from = 0;
+            for (int i = 0; i < n; i++)
             {
-                int end = starts[g + 1];
-                while (part < w && (long)end * w >= (long)active * part) split[part++] = g + 1;
+                if (preps[i].Active == 0 || root[i] != i) continue;
+                int end = count[i];
+                int size = end - from;
+                int colors = size >= BigGroup ? ColorBlocks(grouped, from, end, units + unitCount, unitStage + unitCount) : 0;
+                if (colors > 0)
+                {
+                    unitCount += (size + BlockJoints - 1) / BlockJoints;
+                    if (colors > stages) stages = colors;
+                }
+                else
+                {
+                    units[unitCount] = from;
+                    unitStage[unitCount++] = 0;
+                }
+                from = end;
             }
-            while (part <= w) split[part++] = groups;
+            if (stages == 1 && !many) return;
+            dyn.JointGroups.Resize(unitCount + 1);
+            dyn.JointStageStart.Resize(stages + 1);
+            var starts = dyn.JointGroups.Ptr;
+            var stageStart = dyn.JointStageStart.Ptr;
+            var order = dyn.JointOrder.Ptr;
+            for (int k = 0; k <= stages; k++) stageStart[k] = 0;
+            for (int u = 0; u < unitCount; u++) stageStart[unitStage[u] + 1]++;
+            for (int k = 0; k < stages; k++) stageStart[k + 1] += stageStart[k];
+            int* fill = stackalloc int[MaxJointStages + 1];
+            for (int k = 0; k <= stages; k++) fill[k] = stageStart[k];
+            dyn.JointUnitAt.Resize(unitCount);
+            var unitAt = dyn.JointUnitAt.Ptr;
+            for (int u = 0; u < unitCount; u++) unitAt[fill[unitStage[u]]++] = u;
+            at = 0;
+            for (int k = 0; k < unitCount; k++)
+            {
+                int u = unitAt[k];
+                int start = units[u];
+                int end = u + 1 < unitCount ? units[u + 1] : active;
+                starts[k] = at;
+                for (int p = start; p < end; p++) order[at++] = grouped[p];
+            }
+            starts[unitCount] = active;
+            int ways = w < 1 ? 1 : w;
+            dyn.JointSplit.Resize(stages * (ways + 1));
+            var split = dyn.JointSplit.Ptr;
+            for (int k = 0; k < stages; k++)
+            {
+                var row = split + k * (ways + 1);
+                int u0 = stageStart[k], u1 = stageStart[k + 1];
+                int p0 = starts[u0], total = starts[u1] - p0;
+                row[0] = u0;
+                int part = 1;
+                for (int u = u0; u < u1 && part < ways; u++)
+                {
+                    long done = starts[u + 1] - p0;
+                    while (part < ways && done * ways >= (long)total * part) row[part++] = u + 1;
+                }
+                while (part <= ways) row[part++] = u1;
+            }
+            dyn.JointStages = stages;
             s->JointSplit = split;
+        }
+
+        int NextJointStamp()
+        {
+            if (++dyn.JointStamp == int.MaxValue)
+            {
+                dyn.JointSlotStamp.AsSpan().Clear();
+                dyn.JointStamp = 1;
+            }
+            return dyn.JointStamp;
+        }
+
+        int ColorBlocks(int* grouped, int from, int end, int* units, int* stage)
+        {
+            int stamp = NextJointStamp();
+            var mark = dyn.JointSlotStamp.Ptr;
+            var masks = dyn.JointSlotMask.Ptr;
+            var preps = dyn.JointPreps.Ptr;
+            int used = 0, b = 0;
+            for (int start = from; start < end; start += BlockJoints, b++)
+            {
+                int stop = start + BlockJoints < end ? start + BlockJoints : end;
+                ulong taken = 0;
+                for (int p = start; p < stop; p++)
+                {
+                    ref var jp = ref preps[grouped[p]];
+                    if (jp.WriteA != 0 && mark[jp.A] == stamp) taken |= masks[jp.A];
+                    if (jp.WriteB != 0 && mark[jp.B] == stamp) taken |= masks[jp.B];
+                }
+                if (taken == ulong.MaxValue) return 0;
+                int c = M.TrailingZeros(~taken);
+                if (c >= MaxJointStages) return 0;
+                ulong bit = 1ul << c;
+                for (int p = start; p < stop; p++)
+                {
+                    ref var jp = ref preps[grouped[p]];
+                    if (jp.WriteA != 0) Paint(mark, masks, stamp, jp.A, bit);
+                    if (jp.WriteB != 0) Paint(mark, masks, stamp, jp.B, bit);
+                }
+                units[b] = start;
+                stage[b] = c;
+                if (c >= used) used = c + 1;
+            }
+            return used;
+        }
+
+        static void Paint(int* mark, ulong* masks, int stamp, int slot, ulong bit)
+        {
+            if (mark[slot] != stamp)
+            {
+                mark[slot] = stamp;
+                masks[slot] = 0;
+            }
+            masks[slot] |= bit;
         }
 
         static void Link(int* root, int* mark, int* first, int stamp, int slot, int joint)
@@ -352,16 +461,28 @@ namespace Py
             if (Joints.Length == 0) return;
             var s = dyn.Shared;
             var job = JointJobFor(h, soft);
-            if (s->JointSplit != null)
+            if (dyn.JointStages == 0)
             {
-                job.Order = dyn.JointOrder.Ptr;
-                job.Groups = dyn.JointGroups.Ptr;
-                job.Lanes = JointLanesOn;
-                s->Joint = job;
-                StepTeam.Phase(s, phase);
+                if (phase == StepPhase.JointWarmStart) WarmStartJointRange(job, 0, Joints.Length);
+                else SolveJointRange(job, 0, Joints.Length, phase == StepPhase.JointSolve);
+                return;
             }
-            else if (phase == StepPhase.JointWarmStart) WarmStartJointRange(job, 0, Joints.Length);
-            else SolveJointRange(job, 0, Joints.Length, phase == StepPhase.JointSolve);
+            job.Order = dyn.JointOrder.Ptr;
+            job.Groups = dyn.JointGroups.Ptr;
+            job.Lanes = JointLanesOn;
+            int w = s->Workers;
+            var split = dyn.JointSplit.Ptr;
+            for (int k = 0; k < dyn.JointStages; k++)
+            {
+                var row = split + k * (w + 1);
+                if (w < 2 || row[w] - row[0] < 2) JointGroupRange(job, row[0], row[w], phase);
+                else
+                {
+                    s->Joint = job;
+                    s->JointSplit = row;
+                    StepTeam.Phase(s, phase);
+                }
+            }
         }
 
         void WarmStartJoints(float h, Soft soft) => RunJoints(h, soft, StepPhase.JointWarmStart);

@@ -31,8 +31,36 @@ namespace Py.Unity
         public void Execute(int index) => Py.World.Join(World);
     }
 
+    [BurstCompile(FloatPrecision.High, FloatMode.Strict)]
+    public unsafe struct PyRaycastJob : IJobParallelFor
+    {
+        [NativeDisableUnsafePtrRestriction] public World* World;
+        [NativeDisableUnsafePtrRestriction] public RayCastInput* Inputs;
+        [NativeDisableUnsafePtrRestriction] public RayCastHit* Hits;
+        public int Count;
+        public int Batch;
+
+        public void Execute(int index)
+        {
+            int start = index * Batch;
+            int end = Count - start > Batch ? start + Batch : Count;
+            World->CastRays(Inputs, Hits, start, end - start);
+        }
+    }
+
     public static unsafe class PyJobs
     {
+        public const int RayBatch = 64;
+
+        public static JobHandle ScheduleRaycasts(World* world, RayCastInput* inputs, RayCastHit* hits, int count, int batch = RayBatch, JobHandle dependsOn = default)
+        {
+            if (count <= 0) return dependsOn;
+            if (batch < 1) batch = RayBatch;
+            batch = (int)(((long)batch + World.RayBlock - 1) / World.RayBlock * World.RayBlock);
+            int jobs = (int)(((long)count + batch - 1) / batch);
+            return new PyRaycastJob { World = world, Inputs = inputs, Hits = hits, Count = count, Batch = batch }.Schedule(jobs, 1, dependsOn);
+        }
+
         public static int Workers
         {
             get
@@ -42,12 +70,21 @@ namespace Py.Unity
             }
         }
 
+        public static int Team(int workers) => Team(workers, JobsUtility.JobWorkerCount);
+
+        public static int Team(int workers, int jobWorkers)
+        {
+            if (workers > 0) return workers > World.MaxWorkers ? World.MaxWorkers : workers;
+            int spare = workers == 0 ? 1 : workers == int.MinValue ? int.MaxValue : -workers;
+            int team = spare >= jobWorkers ? 1 : jobWorkers - spare;
+            return team > World.MaxWorkers ? World.MaxWorkers : team;
+        }
+
         public static JobHandle ScheduleStep(World* world, int workers = 0, JobHandle dependsOn = default)
         {
-            if (workers > World.MaxWorkers) workers = World.MaxWorkers;
-            int most = workers > 0 ? workers : Workers;
+            int most = Team(workers);
             if (most < 2) return new PyStepJob { World = world }.Schedule(dependsOn);
-            dependsOn = new PyOpenJob { World = world, Workers = workers, Most = most }.Schedule(dependsOn);
+            dependsOn = new PyOpenJob { World = world, Workers = workers > 0 ? most : 0, Most = most }.Schedule(dependsOn);
             return new PyJoinJob { World = world }.Schedule(most, 1, dependsOn);
         }
     }

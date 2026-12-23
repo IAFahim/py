@@ -6,4 +6,4 @@ The files under `Runtime/Py`, `Runtime/Py.Character` and `Runtime/Py.Vehicles` a
 
 See `docs/UNITY.md` in the repository for install, the Burst story and the first-run checklist.
 
-No code is needed to put py in a scene: add **py > py World**, **py Body**, **py Character** or **py Vehicle** to objects in a SubScene and give each an asset from **Create > py**. The **Playground** sample (Package Manager > py > Samples) builds a scene with crates, balls, a character and a car from the menu **py Playground > Build Scene**.
+No code is needed to put py in a scene: add **py > py World**, **py Body**, **py Character** or **py Vehicle** to objects in a SubScene and give each an asset from **Create > py**. The **Playground** sample (Package Manager > py > Samples) builds a scene with crates, balls, a hinged gate, a wrecking ball on a rope, a character and a car from the menu **py Playground > Build Scene**.

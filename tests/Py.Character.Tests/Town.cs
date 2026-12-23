@@ -19,6 +19,7 @@ public unsafe sealed class Town : IDisposable
     public bool RebuildTree;
     public bool GenericQueries;
     public bool Backend;
+    public bool Lod;
 
     public Town(int characters, int contexts)
     {
@@ -95,9 +96,24 @@ public unsafe sealed class Town : IDisposable
         R.Mot(Lift).Linear = new V3(0f, 0f, 2f * t);
     }
 
+    public void SetLod()
+    {
+        if (!Lod) return;
+        M.SinCos(TickIndex * 0.01f, out float sn, out float cs);
+        var view = new V3(sn * 12f, 0f, cs * 12f);
+        for (int i = 0; i < Count; i++)
+        {
+            var d = R.S(i).Pose.pos - view;
+            float sq = d.x * d.x + d.z * d.z;
+            int every = i % 13 == 0 ? 8 : sq < 64f ? 1 : sq < 256f ? 2 : 4;
+            R.System.SetUpdateEvery(i, every);
+        }
+    }
+
     public void Step(int batchSize = 0, int[]? order = null, int[]? assign = null)
     {
         SetInputs();
+        SetLod();
         if (Backend)
         {
             StepBackend(batchSize);

@@ -206,6 +206,17 @@ namespace Py.Unity
             return Math.Min(limit, 1 + (count - 1) / grain);
         }
 
+        internal const int PiecesPerWorker = 4;
+
+        internal static int PiecesFor(int workers, int count, int grain)
+        {
+            if (workers <= 1) return 1;
+            int pieces = workers * PiecesPerWorker;
+            int most = count / grain;
+            if (most < pieces) pieces = most;
+            return pieces < workers ? workers : pieces;
+        }
+
         public static int AddShape(ref ShapeStore shapes, in PyBodyDefinition body) => AddShape(ref shapes, body, default);
 
         static int AddShape(ref ShapeStore shapes, in PyBodyDefinition body, PySuspendedShape saved)

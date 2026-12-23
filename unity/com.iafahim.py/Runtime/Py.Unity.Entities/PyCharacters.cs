@@ -232,13 +232,13 @@ namespace Py.Unity
             [NativeDisableUnsafePtrRestriction] public World* World;
             [NativeDisableUnsafePtrRestriction] public PyCharacterHost* Host;
             [NativeDisableUnsafePtrRestriction] public CharacterContext* Contexts;
-            public int Workers;
+            public int Pieces;
 
             public void Execute(int index)
             {
                 long count = Host->Count;
-                int start = (int)(index * count / Workers);
-                int end = (int)((index + 1) * count / Workers);
+                int start = (int)(index * count / Pieces);
+                int end = (int)((index + 1) * count / Pieces);
                 Host->Advance(ref *World, ref Contexts[index], start, end, World->FixedDelta);
             }
         }
@@ -256,6 +256,7 @@ namespace Py.Unity
             public PyControllerPass Pass;
             [NativeDisableUnsafePtrRestriction] public CharacterContext* Contexts;
             public int Workers;
+            public int Pieces;
 
             public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask)
             {
@@ -280,7 +281,7 @@ namespace Py.Unity
                 }
                 if (unfilteredChunkIndex == 0)
                 {
-                    if (Workers > 1) Host->Finish(ref *World, Contexts, Workers);
+                    if (Workers > 1) Host->Finish(ref *World, Contexts, Pieces);
                     else Host->Tick(ref *World, World->FixedDelta);
                 }
                 var states = chunk.GetComponentDataPtrRW(ref States);
@@ -372,17 +373,18 @@ namespace Py.Unity
             inputs.Update(ref state);
             states.Update(ref state);
             int workers = PyBodies.WorkersFor(py.Workers, host->Count, 64);
-            if (workers > 1 && workers > contextCount)
+            int pieces = PyBodies.PiecesFor(workers, host->Count, 16);
+            if (workers > 1 && pieces > contextCount)
             {
                 if (contexts != null) state.CompleteDependency();
-                contexts = (CharacterContext*)PyMemory.Realloc(contexts, contextCount * sizeof(CharacterContext), workers * sizeof(CharacterContext), 64);
-                for (; contextCount < workers; contextCount++) contexts[contextCount] = CharacterContext.Create(0, contextCount);
+                contexts = (CharacterContext*)PyMemory.Realloc(contexts, contextCount * sizeof(CharacterContext), pieces * sizeof(CharacterContext), 64);
+                for (; contextCount < pieces; contextCount++) contexts[contextCount] = CharacterContext.Create(0, contextCount);
             }
             var frame = bindings.Binding.Driven;
             var job = new Control
             {
                 World = world, Host = host, Bodies = bodies, Controls = controls, Inputs = inputs, States = states,
-                Workers = workers, Contexts = contexts, Driven = frame != null && frame->Prepared ? frame : null
+                Workers = workers, Pieces = pieces, Contexts = contexts, Driven = frame != null && frame->Prepared ? frame : null
             };
             var dep = platformerJobs.Gather(ref state, world, host, state.Dependency);
             if (workers > 1 || liveQuery.CalculateChunkCountWithoutFiltering() > 1)
@@ -390,7 +392,7 @@ namespace Py.Unity
                 job.Pass = PyControllerPass.Gather;
                 dep = job.Schedule(liveQuery, dep);
                 if (workers > 1)
-                    dep = new Advance { World = world, Host = host, Contexts = contexts, Workers = workers }.Schedule(workers, 1, dep);
+                    dep = new Advance { World = world, Host = host, Contexts = contexts, Pieces = pieces }.Schedule(pieces, 1, dep);
                 job.Pass = PyControllerPass.Simulate;
             }
             dep = job.Schedule(liveQuery, dep);

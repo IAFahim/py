@@ -80,6 +80,12 @@ namespace Py
             }
         }
 
+        public static int Help(World* world)
+        {
+            var s = world->dyn.Shared;
+            return s == null ? -1 : StepTeam.Help(s);
+        }
+
         internal readonly int StepJoined => dyn.Shared == null ? 0 : Volatile.Read(ref dyn.Shared->Team.Arrived);
 
         internal readonly int StepWorkersOut => dyn.Shared == null ? -1 : Volatile.Read(ref dyn.Shared->Team.Away);
@@ -103,9 +109,13 @@ namespace Py
         {
             if (dyn.Shared == null)
             {
-                dyn.SharedRaw = (IntPtr)PyMemory.Alloc(sizeof(StepShared) + 64, 64);
-                dyn.Shared = (StepShared*)(((long)dyn.SharedRaw + 63) & ~63L);
-                *dyn.Shared = default;
+                var raw = PyMemory.Alloc(sizeof(StepShared) + 64, 64);
+                var shared = (StepShared*)(((long)raw + 63) & ~63L);
+                *shared = default;
+                StepTeam.Init(shared);
+                dyn.SharedRaw = (IntPtr)raw;
+                Interlocked.MemoryBarrier();
+                dyn.Shared = shared;
             }
             if (dyn.Workers.Length < workers)
             {
