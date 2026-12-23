@@ -15,9 +15,9 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | Module | Types | Methods | Kernels | Wrappers | Benchmarked | Missing | Alloc yes | Alloc no | Alloc measured | Alloc unknown | SIMD |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | Py | 76 | 604 | 344 | 67 | 604 | 0 | 450 | 0 | 153 | 1 | 186 |
-| Py.Character | 34 | 245 | 109 | 37 | 245 | 0 | 108 | 0 | 137 | 0 | 49 |
+| Py.Character | 34 | 245 | 109 | 37 | 245 | 0 | 109 | 0 | 136 | 0 | 49 |
 | Py.Vehicles | 23 | 117 | 69 | 20 | 117 | 0 | 94 | 0 | 20 | 3 | 18 |
-| all | 133 | 966 | 522 | 124 | 966 | 0 | 652 | 0 | 310 | 4 | 253 |
+| all | 133 | 966 | 522 | 124 | 966 | 0 | 653 | 0 | 309 | 4 | 253 |
 
 ## Py
 
@@ -1213,7 +1213,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `CharacterSystem.FinishDeferred(CharacterContext*, int)` | instance | Py.Character.Bench: Bench.Step; Py.Character.Bench: ApplyRange.Run | measured | no |
 | `CharacterSystem.WriteBack(ref World)` | instance | Py.Bench: SoakBench.Run; Py.Bench: Soak.Frame; +4 more | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing | no |
 | `CharacterSystem.WriteBack(ref World, int, int)` | instance | Py.Character.Bench: Bench.Step | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing via CharacterSystem.WriteBack | no |
-| `CharacterSystem.Tick<R>(ref World, ref R, ref CharacterContext, float)` | instance | Py.Character.Bench: Tick.Run | measured | via M.Max |
+| `CharacterSystem.Tick<R>(ref World, ref R, ref CharacterContext, float)` | instance | Py.Character.Bench: Tick.Run | yes: Py.Character.Tests: PlanarGroundTests.PlanarGroundWarmTicksAllocateNothing | via M.Max |
 | `CharacterSystem.StatefulCount(int)` | instance | Py.Character.Bench: StatefulCount.Run | measured | no |
 | `CharacterSystem.StatefulAt(int, int)` | instance | Py.Character.Bench: StatefulAt.Run | yes: Py.Character.Tests: BodyRetirementTests.ReleasingReferencesDoesNotAllocate | no |
 | `CharacterSystem.Save(ref CharacterSnapshot)` | instance | Py.Micro: PlatformerSnapshotBench.FixedSave; Py.Character.Bench: SystemUpdateRange.Run; +5 more | yes: Py.Character.Tests: CharacterSnapshotTests.SparseRollbackUsesLessNativeStorageAndNoWarmAllocations | no |
