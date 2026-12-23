@@ -60,6 +60,48 @@ public unsafe class RaycastJobTests
     static int Bits(float f) => System.BitConverter.SingleToInt32Bits(f);
 
     [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    [InlineData(7)]
+    public void ScheduledRaycastsKeepTheBlockOrderOverManyMeshes(int batch)
+    {
+        const int count = 64;
+        var w = World.Create(64);
+        var quad = new[] { new V3(-10f, 0f, -10f), new V3(10f, 0f, -10f), new V3(10f, 0f, 10f), new V3(-10f, 0f, 10f) };
+        var tris = new[] { 0, 2, 1, 0, 3, 2 };
+        int mesh = w.Shapes.AddMesh(quad, tris);
+        for (int i = 0; i < 8; i++) w.AddStatic(mesh, Pose.Identity, Filter.Default);
+        w.AddKinematic(mesh, Pose.Identity, Filter.Default);
+        w.UpdateBroadphase();
+        var rays = (RayCastInput*)NativeMemory.AllocZeroed(count, (nuint)sizeof(RayCastInput));
+        var expected = (RayCastHit*)NativeMemory.AllocZeroed(count, (nuint)sizeof(RayCastHit));
+        var actual = (RayCastHit*)NativeMemory.AllocZeroed(count, (nuint)sizeof(RayCastHit));
+        try
+        {
+            var rng = new System.Random(5);
+            for (int i = 0; i < count; i++)
+                rays[i] = new RayCastInput
+                {
+                    Origin = new V3((float)rng.NextDouble() * 16f - 8f, 3f, (float)rng.NextDouble() * 16f - 8f),
+                    Direction = new V3(0f, -1f, 0f),
+                    MaxDistance = 7f,
+                    Filter = Filter.Default,
+                    IgnoreBody = -1
+                };
+            w.CastRays(rays, expected, 0, count);
+            PyJobs.ScheduleRaycasts(&w, rays, actual, count, batch).Complete();
+            Same(expected, actual, count);
+        }
+        finally
+        {
+            NativeMemory.Free(rays);
+            NativeMemory.Free(expected);
+            NativeMemory.Free(actual);
+            w.Dispose();
+        }
+    }
+
+    [Theory]
     [InlineData(true, 64)]
     [InlineData(true, 7)]
     [InlineData(true, 1)]

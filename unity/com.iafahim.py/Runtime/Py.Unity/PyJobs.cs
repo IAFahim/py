@@ -56,6 +56,7 @@ namespace Py.Unity
         {
             if (count <= 0) return dependsOn;
             if (batch < 1) batch = RayBatch;
+            batch = (int)(((long)batch + World.RayBlock - 1) / World.RayBlock * World.RayBlock);
             int jobs = (int)(((long)count + batch - 1) / batch);
             return new PyRaycastJob { World = world, Inputs = inputs, Hits = hits, Count = count, Batch = batch }.Schedule(jobs, 1, dependsOn);
         }
