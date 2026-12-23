@@ -14,10 +14,10 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Module | Types | Methods | Kernels | Wrappers | Benchmarked | Missing | Alloc yes | Alloc no | Alloc measured | Alloc unknown | SIMD |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Py | 80 | 634 | 352 | 69 | 634 | 0 | 465 | 0 | 168 | 1 | 188 |
+| Py | 80 | 640 | 352 | 69 | 640 | 0 | 468 | 0 | 171 | 1 | 190 |
 | Py.Character | 35 | 248 | 109 | 37 | 248 | 0 | 109 | 0 | 139 | 0 | 49 |
 | Py.Vehicles | 23 | 117 | 69 | 20 | 117 | 0 | 94 | 0 | 20 | 3 | 18 |
-| all | 138 | 999 | 530 | 126 | 999 | 0 | 668 | 0 | 327 | 4 | 255 |
+| all | 138 | 1005 | 530 | 126 | 1005 | 0 | 671 | 0 | 330 | 4 | 257 |
 
 ## Py
 
@@ -770,21 +770,24 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
-| `ShapeStore.AddMesh(ReadOnlySpan<V3>, ReadOnlySpan<int>, float)` | wrapper -> M.Min | Py.Bench: Program.Main | measured | via M.Min |
+| `ShapeStore.AddMesh(ReadOnlySpan<V3>, ReadOnlySpan<int>, float)` | instance | Py.Bench: Program.Main | measured | via M.Min |
+| `ShapeStore.AddMesh(ReadOnlySpan<V3>, ReadOnlySpan<int>, ReadOnlySpan<ushort>, float)` | wrapper -> M.Min | Py.Micro: SurfaceMaterialBench.AddMeshWithMaterials | measured | via M.Min |
 | `ShapeStore.AddHeightfield(ReadOnlySpan<float>, int, int, V3, float)` | wrapper -> M.Min | Py.Micro: NetPartsBench.CreateServerAndClientDispose; Py.Micro: NetPartsBench.SimStep; +1 more | measured | via M.Max |
 | `ShapeStore.AddCompound(ReadOnlySpan<ChildShape>)` | wrapper -> M.Length | Py.Micro: ShapeBuildBench.AddCompound4 | measured | via M.Min |
 | `ShapeStore.AddConvexHull(ReadOnlySpan<V3>, float)` | wrapper -> M.Max | Py.Micro: ShapeBuildBench.AddConvexHull32 | measured | via M.Max |
 | `ShapeStore.AddClosedMesh(ReadOnlySpan<V3>, ReadOnlySpan<int>, float)` | instance | Py.Micro: MeshPairBench.AddClosedMesh | measured | via M.Max |
+| `ShapeStore.AddClosedMesh(ReadOnlySpan<V3>, ReadOnlySpan<int>, ReadOnlySpan<ushort>, float)` | instance | Py.Micro: SurfaceMaterialBench.AddClosedMeshWithMaterials | measured | via M.Max |
 | `ShapeStore.MeshMass(int)` | instance | Py.Micro: MeshPairBench.MeshMass | measured | via M.Max |
 | `ShapeStore.ClosedMeshMass(V3*, int, Tri*, int, int, Aabb, out bool)` | kernel | Py.Micro: MeshPairBench.ClosedMeshMass | measured | via M.Max |
-| `ShapeStore.Create()` | kernel | Py.Micro: MeshPairBench.AddClosedMesh; Py.Micro: ShapeBuildBench.CreateDispose | measured | no |
+| `ShapeStore.Create()` | kernel | Py.Micro: MeshPairBench.AddClosedMesh; Py.Micro: SurfaceMaterialBench.AddMeshWithMaterials; +2 more | measured | no |
+| `ShapeStore.HitMaterial(int, int, ushort)` | instance | Py.Micro: SurfaceMaterialBench.HitMaterial | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | no |
 | `ShapeStore.AddSphere(V3, float)` | instance | Py.Micro: SmallWorldBench.CreateAndStep; Py.Micro: ShapeBuildBench.AddSphere | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing via WheelShapes.AddRoundWheel | no |
 | `ShapeStore.AddCapsule(V3, V3, float)` | wrapper -> M.Min | Py.Micro: ShapeBuildBench.AddCapsule | measured | via M.Max |
 | `ShapeStore.AddBox(V3, V3, Q, float)` | wrapper -> M.Min | Py.Micro: NetPartsBench.CreateSimAddCarsDispose; Py.Micro: NetPartsBench.CreateServerAndClientDispose; +4 more | measured | via M.Min |
 | `ShapeStore.AddCylinder(V3, Q, float, float, int, float)` | wrapper -> M.Min | Py.Micro: ShapeBuildBench.AddCylinder | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing via WheelShapes.AddWheel | via M.Min |
 | `ShapeStore.AddTriangle(V3, V3, V3, float)` | wrapper -> M.Min | Py.Micro: ShapeBuildBench.AddTriangle | measured | via M.Max |
 | `ShapeStore.CapsuleMass(V3, V3, float)` | kernel | Py.Micro: GeometryBench.CapsuleMass; Py.Micro: GeometryBench.MotionFromMass | measured | no |
-| `ShapeStore.Dispose()` | instance | Py.Micro: MeshPairBench.AddClosedMesh; Py.Micro: ShapeBuildBench.CreateDispose | measured | no |
+| `ShapeStore.Dispose()` | instance | Py.Micro: MeshPairBench.AddClosedMesh; Py.Micro: SurfaceMaterialBench.AddMeshWithMaterials; +2 more | measured | no |
 
 ### ShapeTraverse (`src/Py/Queries/ShapeTraverse.cs`)
 
@@ -976,7 +979,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 |---|---|---|---|---|
 | `WorkerScratch.Dispose()` | instance | Py.Micro: StepStageBench.WorkerScratchDispose | measured | no |
 
-### World (`src/Py/Dynamics/Attach.cs`, `src/Py/Dynamics/World.Bullets.cs`, `src/Py/Dynamics/World.Contacts.cs`, `src/Py/Dynamics/World.Sleep.cs`, `src/Py/Dynamics/World.Step.cs`, `src/Py/World/World.Collider.cs`, `src/Py/World/World.Delta.cs`, `src/Py/World/World.Hooks.cs`, `src/Py/World/World.Queries.cs`, `src/Py/World/World.Rays.cs`, `src/Py/World/World.Revive.cs`, `src/Py/World/World.Scopes.cs`, `src/Py/World/World.Snapshot.cs`, `src/Py/World/World.cs`)
+### World (`src/Py/Dynamics/Attach.cs`, `src/Py/Dynamics/World.Bullets.cs`, `src/Py/Dynamics/World.Contacts.cs`, `src/Py/Dynamics/World.Sleep.cs`, `src/Py/Dynamics/World.Step.cs`, `src/Py/World/World.Collider.cs`, `src/Py/World/World.Delta.cs`, `src/Py/World/World.Hooks.cs`, `src/Py/World/World.MaterialPairs.cs`, `src/Py/World/World.Queries.cs`, `src/Py/World/World.Rays.cs`, `src/Py/World/World.Revive.cs`, `src/Py/World/World.Scopes.cs`, `src/Py/World/World.Snapshot.cs`, `src/Py/World/World.cs`)
 
 | Method | Kind | Benchmark | Alloc-free | SIMD |
 |---|---|---|---|---|
@@ -1004,6 +1007,9 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `World.SetMassDirty(int)` | instance | Py.Micro: MassBench.RefreshOnePercent; Py.Micro: MassBench.SetMassDirty | measured | no |
 | `World.RefreshMasses()` | wrapper -> WorldKernels.RefreshMasses | Py.Micro: MassBench.RefreshNoneDirty; Py.Micro: MassBench.RefreshOnePercent | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `World.ApplyForces(float)` | wrapper -> WorldKernels.ApplyForces | Py.Micro: ForceBench.AllBodiesVector; Py.Micro: ForceBench.LinearOnlyVector; +1 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | via WorldKernels.ApplyForces |
+| `World.SetMaterialPair(ushort, ushort, float, float)` | instance | Py.Micro: SurfaceMaterialBench.SetMaterialPair; Py.Micro: SurfaceMaterialBench.RemoveMaterialPair | yes: Py.Tests: SurfaceMaterialTests.SortedPairsRoundTripAndReplayAcrossWorkerCountsWithoutAllocating | no |
+| `World.TryGetMaterialPair(ushort, ushort, out float, out float)` | instance | Py.Micro: SurfaceMaterialBench.TryGetMaterialPair | yes: Py.Tests: SurfaceMaterialTests.SortedPairsRoundTripAndReplayAcrossWorkerCountsWithoutAllocating | no |
+| `World.RemoveMaterialPair(ushort, ushort)` | instance | Py.Micro: SurfaceMaterialBench.RemoveMaterialPair | measured | no |
 | `World.CastRay<C>(in RayInput, ref C)` | instance | Py.Micro: WorldQueryBench.CastRayAll | yes: Py.Vehicles.Tests: AllocationTests.AWarmWorldFrameAllocatesNothing via WorldGround.CastWheel | via Wide.RayMask |
 | `World.CastRay(in RayInput, out RayHit)` | instance | Py.Micro: LagCompBench.RestoreSnapshotAndCastBaseline; Py.Micro: LagCompTickBench.RestoreTick; +2 more | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing via VolumeSet.Explode | via Wide.RayMask |
 | `World.CastShape<C>(in CastInput, ref C)` | instance | Py.Micro: WorldQueryBench.CastShapeBoxAny | yes: Py.Vehicles.Tests: AllocationTests.AWarmWorldFrameAllocatesNothing via WorldGround.CastWheel | via Wide.RayMask |
