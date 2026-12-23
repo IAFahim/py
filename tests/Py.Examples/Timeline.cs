@@ -40,9 +40,10 @@ public static unsafe class TimelineBlocks
         world.AddAcceleration(body, acceleration);
     }
 
-    public static void Tick(ref World world, ref Scopes scopes)
+    public static void Tick(ref World world, ref Scopes scopes, int body, float jump)
     {
         world.ResolveScopes(ref scopes);
+        if (jump > 0f) Jump(ref world, body, jump);
         world.Step();
     }
 
@@ -89,9 +90,10 @@ public static unsafe class TimelineBlocks
             const ulong clip = 1;
             for (int t = 0; t < 90; t++)
             {
-                world.SetVelocityAlong(player, new V3(1f, 0f, 0f), 4f);
                 if (t >= 20 && t < 20 + ghostTicks) Ghost(ref scopes, clip, player, world.Tick);
-                Tick(ref world, ref scopes);
+                world.ResolveScopes(ref scopes);
+                world.SetVelocityAlong(player, new V3(1f, 0f, 0f), 4f);
+                world.Step();
             }
             return world.Bodies[player].Pose.pos.x;
         }

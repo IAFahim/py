@@ -26,26 +26,26 @@ public unsafe class TimelineTests
             float gravity = world.Motions[player].GravityFactor;
             TimelineBlocks.HalfGravity(ref scopes, 1, player);
             TimelineBlocks.Frozen(ref scopes, 2, player);
-            TimelineBlocks.Tick(ref world, ref scopes);
+            TimelineBlocks.Tick(ref world, ref scopes, player, 0f);
             Assert.Equal(gravity * 0.5f, world.Motions[player].GravityFactor);
             Assert.Equal(Modes.Frozen, world.Bodies[player].Mode);
             bytes = (byte*)NativeMemory.Alloc((nuint)world.SnapshotSize);
             TimelineBlocks.Save(world, scopes, bytes, ref saved);
             scopes.End(2);
-            TimelineBlocks.Jump(ref world, player, 5f);
             TimelineBlocks.Wind(ref world, player, new V3(1f, 0f, 0f));
-            TimelineBlocks.Tick(ref world, ref scopes);
+            TimelineBlocks.Tick(ref world, ref scopes, player, 5f);
             Assert.Equal(0u, world.Bodies[player].Mode);
+            Assert.True(world.Motions[player].Linear.y > 4f);
             ulong after = world.Digest();
             TimelineBlocks.Load(ref world, ref scopes, bytes, saved);
             Assert.Equal(Modes.Frozen, world.Bodies[player].Mode);
             scopes.End(2);
-            TimelineBlocks.Jump(ref world, player, 5f);
             TimelineBlocks.Wind(ref world, player, new V3(1f, 0f, 0f));
-            TimelineBlocks.Tick(ref world, ref scopes);
+            TimelineBlocks.Tick(ref world, ref scopes, player, 5f);
+            Assert.True(world.Motions[player].Linear.y > 4f);
             Assert.Equal(after, world.Digest());
             scopes.End(1);
-            TimelineBlocks.Tick(ref world, ref scopes);
+            TimelineBlocks.Tick(ref world, ref scopes, player, 0f);
             Assert.Equal(gravity, world.Motions[player].GravityFactor);
         }
         finally

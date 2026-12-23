@@ -486,8 +486,12 @@ namespace Py
             if (!has) rec = new ScopeBase { Target = target, Slot = slot, Base = live, Written = live };
             if (rec.Written != live) rec.Base = live;
             uint value = Fold(Active.Ptr + start, end - start, rec.Base);
+            if (value != live)
+            {
+                sink.Write(target, slot, value);
+                value = sink.Read(target, slot);
+            }
             rec.Written = value;
-            if (value != live) sink.Write(target, slot, value);
             return true;
         }
 

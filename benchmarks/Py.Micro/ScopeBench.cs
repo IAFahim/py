@@ -61,9 +61,9 @@ namespace Py.Micro
         {
             world.Tick++;
             if ((frame++ & 1) == 0)
-                for (int b = 0; b < Bodies; b++) scopes.Begin(3, b, ScopeSlots.BelongsTo, ScopeOp.Or, 8u);
+                for (int b = 0; b < Bodies; b++) scopes.Begin(3, b, ScopeSlots.CollidesWith, ScopeOp.AndNot, 8u);
             else
-                for (int b = 0; b < Bodies; b++) scopes.End(3, b, ScopeSlots.BelongsTo);
+                for (int b = 0; b < Bodies; b++) scopes.End(3, b, ScopeSlots.CollidesWith);
             world.ResolveScopes(ref scopes);
         }
 

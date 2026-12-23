@@ -51,8 +51,11 @@ namespace Py
                 case ScopeSlots.BelongsTo: b.BaseFilter.BelongsTo = value; break;
                 case ScopeSlots.CollidesWith: b.BaseFilter.CollidesWith = value; break;
                 case ScopeSlots.GroupIndex: b.BaseFilter.GroupIndex = (int)value; break;
-                case ScopeSlots.Mode: b.BaseMode = value; break;
-                case ScopeSlots.Material: b.Material = (ushort)value; break;
+                case ScopeSlots.Mode: b.BaseMode = value & ~Modes.ZoneGravity; break;
+                case ScopeSlots.Material:
+                    if (value >= (uint)World->Materials.Length) return;
+                    b.Material = (ushort)value;
+                    break;
                 case ScopeSlots.GravityFactor: m.GravityFactor = Scopes.BitsFloat(value); break;
                 case ScopeSlots.LinearDamping: m.LinearDamping = Scopes.BitsFloat(value); break;
                 case ScopeSlots.AngularDamping: m.AngularDamping = Scopes.BitsFloat(value); break;

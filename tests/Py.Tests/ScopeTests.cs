@@ -141,6 +141,66 @@ public unsafe class ScopeTests
     }
 
     [Fact]
+    public void AMaterialOutsideTheTableIsNeverWrittenAndTheBaseSurvives()
+    {
+        var w = Scene(out int ball, out _);
+        var s = Scopes.Create();
+        try
+        {
+            ushort authored = w.Bodies[ball].Material;
+            int ice = w.AddMaterial(Material.Default);
+            s.Begin(1, ball, ScopeSlots.Material, ScopeOp.Set, (uint)ice);
+            w.ResolveScopes(ref s);
+            Assert.Equal(ice, w.Bodies[ball].Material);
+            s.Begin(2, ball, ScopeSlots.Material, ScopeOp.Add, 5u, order: 1);
+            w.ResolveScopes(ref s);
+            Assert.Equal(ice, w.Bodies[ball].Material);
+            for (int i = 0; i < 5; i++) w.Step();
+            s.End(2);
+            w.ResolveScopes(ref s);
+            Assert.Equal(ice, w.Bodies[ball].Material);
+            s.End(1);
+            w.ResolveScopes(ref s);
+            Assert.Equal(authored, w.Bodies[ball].Material);
+            s.Begin(3, ball, ScopeSlots.Material, ScopeOp.Set, (uint)w.Materials.Length);
+            w.ResolveScopes(ref s);
+            Assert.Equal(authored, w.Bodies[ball].Material);
+            s.End(3);
+            w.ResolveScopes(ref s);
+            Assert.Equal(authored, w.Bodies[ball].Material);
+            Assert.Equal(0, s.Bases.Length);
+        }
+        finally
+        {
+            s.Dispose();
+            w.Dispose();
+        }
+    }
+
+    [Fact]
+    public void AModeScopeNeverLeavesZoneGravityBehind()
+    {
+        var w = Scene(out int ball, out _);
+        var s = Scopes.Create();
+        try
+        {
+            s.Begin(1, ball, ScopeSlots.Mode, ScopeOp.Or, Modes.ZoneGravity | Modes.NoQuery);
+            w.ResolveScopes(ref s);
+            Assert.Equal(Modes.NoQuery, w.Bodies[ball].Mode);
+            s.End(1);
+            w.ResolveScopes(ref s);
+            Assert.Equal(0u, w.Bodies[ball].BaseMode);
+            Assert.Equal(0u, w.Bodies[ball].Mode);
+            Assert.Equal(0, s.Bases.Length);
+        }
+        finally
+        {
+            s.Dispose();
+            w.Dispose();
+        }
+    }
+
+    [Fact]
     public void EndTargetCancelsEveryScopeOfABody()
     {
         var w = Scene(out int ball, out _);

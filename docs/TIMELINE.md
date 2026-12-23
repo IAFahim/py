@@ -14,13 +14,14 @@ py knows nothing about tl. It gives four engine-free, deterministic blocks that 
 ## One tick
 
 1. tl ticks and its generated system writes the kind columns (forces, kicks, drives, overrides).
-2. The bond bridge (`TimelinePhysics.Bodies`, `TimelinePhysics.Characters`) turns the columns into the calls above.
-3. `world.ResolveScopes(ref scopes)` settles the overrides, then `world.Step()`.
+2. The bond bridge (`TimelinePhysics.Bodies`, `TimelinePhysics.Characters`) begins and ends the scopes from the override columns, and `world.ResolveScopes(ref scopes)` settles them.
+3. Then the bridge applies the kicks, held velocities and forces, and `world.Step()` runs. Kicks come after `ResolveScopes`, so they see this tick's modes: a jump on the tick a freeze ends goes through, and a kick on a frozen body is ignored.
 
 ```csharp
-public static void Tick(ref World world, ref Scopes scopes)
+public static void Tick(ref World world, ref Scopes scopes, int body, float jump)
 {
     world.ResolveScopes(ref scopes);
+    if (jump > 0f) Jump(ref world, body, jump);
     world.Step();
 }
 ```
@@ -73,7 +74,7 @@ public static void Frozen(ref Scopes scopes, ulong clip, int body)
 }
 ```
 
-`scopes.End(key)` ends every entry of a key, `scopes.End(key, target, slot)` one entry, `scopes.EndTarget(target)` every entry on a body (a cancelled ability). `scopes.Forget(target)` drops a target's entries without restoring anything, for a body that no longer exists.
+`scopes.End(key)` ends every entry of a key, `scopes.End(key, target, slot)` one entry, `scopes.EndTarget(target)` every entry on a body (a cancelled ability). `scopes.Forget(target)` drops a target's entries without restoring anything, for a body that no longer exists. Targets are plain body ids, so call it when you remove a body, before a new body can take its id.
 
 ### What a slot holds while scopes are active
 
@@ -92,6 +93,8 @@ public static void Frozen(ref Scopes scopes, ulong clip, int body)
 | `InvMass` | `Motion.InvMass`, inertia refreshed next step | heavy and light potions |
 | `CharacterMass`, `CharacterSnapDistance`, `CharacterMaxSlopeDot` | `CharacterSystem.Props` | heavy boots, no snapping during a launch, steep slopes |
 | `User` and above | nothing; read on demand | anything a game's rules read, such as run speed |
+
+`InvMass` gets its exact bits back when its scopes end. The inverse inertia is recomputed from it in the next step (`1 / InvMass` times the shape's inertia), so after a mass scope it can differ in the last bit from the value `AddDynamic` computed from the authored mass.
 
 A user slot is folded when the game reads it:
 
