@@ -8,6 +8,7 @@ namespace Py.Character
     {
         public static void UpdateCharacter<R, W>(ref R rules, ref W world, ref CharacterStep s) where R : struct, ICharacterRules where W : struct, ICharacterWorld
         {
+            if (s.System->Lods.Length != 0 && !TakeTurn(ref s)) return;
             PrefetchCharacter(ref s);
             if (s.System->Rest.Enabled && s.World != null && TryRest(ref rules, ref world, ref s)) return;
             UpdateAwake(ref rules, ref world, ref s);
@@ -30,6 +31,23 @@ namespace Py.Character
             ParentMomentum(ref world, ref s);
             ProcessStatefulHits(ref s);
             RecordDeferred(ref s);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static bool TakeTurn(ref CharacterStep s)
+        {
+            ref var l = ref s.System->Lods.Ptr[s.Index];
+            int ticks = l.Waited + 1;
+            if (ticks < l.Target && s.State->Parent < 0)
+            {
+                l.Waited = (byte)ticks;
+                s.Context->Skips++;
+                return false;
+            }
+            l.Waited = 0;
+            l.Target = l.Every;
+            if (ticks > 1) s.Dt *= ticks;
+            return true;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]

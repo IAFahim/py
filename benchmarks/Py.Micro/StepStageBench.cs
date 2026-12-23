@@ -154,6 +154,23 @@ namespace Py.Micro
         }
 
         [Benchmark]
+        public int HelpWithNoStepOpen()
+        {
+            fixed (World* world = &w) return World.Help(world);
+        }
+
+        [Benchmark]
+        public void OpenHelpAndJoin()
+        {
+            fixed (World* world = &w)
+            {
+                World.Open(world, 4);
+                World.Help(world);
+                World.Join(world);
+            }
+        }
+
+        [Benchmark]
         public int WorkersFor() => w.WorkersFor(12);
 
         [Benchmark]
