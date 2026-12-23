@@ -631,9 +631,6 @@ namespace Py
             Y(i + 16) * v.X + Y(i + 32) * v.Y + Y(i + 40) * v.Z);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static Vector256<float> Max(Vector256<float> a, Vector256<float> b) => Vector256.ConditionalSelect(Vector256.GreaterThan(a, b), a, b);
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static void TransposeY(Vector256<float> r0, Vector256<float> r1, Vector256<float> r2, Vector256<float> r3, out Vector256<float> c0, out Vector256<float> c1, out Vector256<float> c2, out Vector256<float> c3)
         {
             var t0 = Avx.UnpackLow(r0, r1);
@@ -720,110 +717,183 @@ namespace Py
         [SkipLocalsInit]
         internal static void SolveWide(ContactBlock* blocks, ContactImpulses* impulses, int first, int end, BodyState* st, in SoftParams sp, bool useBias, int track)
         {
+            for (int b = first; b < end; b++) SolveBlockWide(blocks + b, impulses + b, st, sp, useBias, track);
+        }
+
+        [SkipLocalsInit]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void SolveBlockWide(ContactBlock* c, ContactImpulses* t, BodyState* st, in SoftParams sp, bool useBias, int track)
+        {
             bool max = (track & TrackMax) != 0, total = !useBias && (track & TrackTotal) != 0;
-            var zero = Vector256<float>.Zero;
-            var one = Vector256.Create(1f);
-            var invH = Vector256.Create(sp.InvH);
-            var negPush = Vector256.Create(-sp.Pushout);
-            var biasSoft = Vector256.Create(sp.BiasRate);
-            var biasStiff = Vector256.Create(sp.StiffBiasRate);
-            var msSoft = Vector256.Create(sp.MassScale);
-            var msStiff = Vector256.Create(sp.StiffMassScale);
-            var iscSoft = Vector256.Create(sp.ImpulseScale);
-            var iscStiff = Vector256.Create(sp.StiffImpulseScale);
-            for (int b = first; b < end; b++)
+            var raw = stackalloc byte[12 * 32 + 32];
+            var k = (Vector256<float>*)(((nuint)raw + 31) & ~(nuint)31);
+            var vA = GatherY(st, c->A, 0, out var mA);
+            var wA = GatherY(st, c->A, 4);
+            var vB = GatherY(st, c->B, 0, out var mB);
+            var wB = GatherY(st, c->B, 4);
+            var vAx = vA.X; var vAy = vA.Y; var vAz = vA.Z;
+            var wAx = wA.X; var wAy = wA.Y; var wAz = wA.Z;
+            var vBx = vB.X; var vBy = vB.Y; var vBz = vB.Z;
+            var wBx = wB.X; var wBy = wB.Y; var wBz = wB.Z;
+            int np = BlockPoints(c);
             {
-                var c = blocks + b;
-                var t = impulses + b;
-                int* ia = c->A;
-                int* ib = c->B;
-                var vA = GatherY(st, ia, 0, out var mA);
-                var wA = GatherY(st, ia, 4);
-                var vB = GatherY(st, ib, 0, out var mB);
-                var wB = GatherY(st, ib, 4);
-                var dpA = GatherY(st, ia, 8);
-                var dpB = GatherY(st, ib, 8);
-                var thA = GatherY(st, ia, 12);
-                var thB = GatherY(st, ib, 12);
-                var n = LoadY3(c->Nx, c->Ny, c->Nz);
-                var t1 = LoadY3(c->T1x, c->T1y, c->T1z);
-                var t2 = Cross(n, t1);
-                var fr = Y(c->Friction);
+                var nx = Vector256.Load(c->Nx);
+                var ny = Vector256.Load(c->Ny);
+                var nz = Vector256.Load(c->Nz);
+                var ux = Vector256.Load(c->T1x);
+                var uy = Vector256.Load(c->T1y);
+                var uz = Vector256.Load(c->T1z);
+                k[0] = ny * uz - nz * uy;
+                k[1] = nz * ux - nx * uz;
+                k[2] = nx * uy - ny * ux;
+            }
+            for (int q = 0; q < np; q++)
+            {
+                var r = c->P + q * ContactBlock.Row;
+                var rAx = Vector256.Load(r + ContactBlock.RAx);
+                var rAy = Vector256.Load(r + ContactBlock.RAy);
+                var rAz = Vector256.Load(r + ContactBlock.RAz);
+                var rBx = Vector256.Load(r + ContactBlock.RBx);
+                var rBy = Vector256.Load(r + ContactBlock.RBy);
+                var rBz = Vector256.Load(r + ContactBlock.RBz);
+                var maxF = Vector256.Load(c->Friction) * Vector256.Load(r + ContactBlock.Nimp);
+                var dx = (vAx + (wAy * rAz - wAz * rAy)) - (vBx + (wBy * rBz - wBz * rBy));
+                var dy = (vAy + (wAz * rAx - wAx * rAz)) - (vBy + (wBz * rBx - wBx * rBz));
+                var dz = (vAz + (wAx * rAy - wAy * rAx)) - (vBz + (wBx * rBy - wBy * rBx));
+                var v1 = Vector256.Load(c->T1x) * dx + Vector256.Load(c->T1y) * dy + Vector256.Load(c->T1z) * dz;
+                var v2 = k[0] * dx + k[1] * dy + k[2] * dz;
+                var o1 = Vector256.Load(r + ContactBlock.T1imp);
+                var o2 = Vector256.Load(r + ContactBlock.T2imp);
+                var n1 = o1 - Vector256.Load(r + ContactBlock.T1Mass) * v1;
+                var n2 = o2 - Vector256.Load(r + ContactBlock.T2Mass) * v2;
+                var l2 = n1 * n1 + n2 * n2;
+                var mf = maxF * maxF;
+                var f = maxF / Vector256.Sqrt(l2);
+                n1 = Vector256.ConditionalSelect(Vector256.GreaterThan(l2, mf), n1 * f, n1);
+                n2 = Vector256.ConditionalSelect(Vector256.LessThan(mf, l2), n2 * f, n2);
+                var d1 = n1 - o1;
+                var d2 = n2 - o2;
+                n1.Store(r + ContactBlock.T1imp);
+                n2.Store(r + ContactBlock.T2imp);
+                rAx = Vector256.Load(r + ContactBlock.RAx);
+                rAy = Vector256.Load(r + ContactBlock.RAy);
+                rAz = Vector256.Load(r + ContactBlock.RAz);
+                var Px = Vector256.Load(c->T1x) * d1 + k[0] * d2;
+                var Py = Vector256.Load(c->T1y) * d1 + k[1] * d2;
+                var Pz = Vector256.Load(c->T1z) * d1 + k[2] * d2;
+                vAx += Px * mA;
+                vAy += Py * mA;
+                vAz += Pz * mA;
+                var cx = rAy * Pz - rAz * Py;
+                var cy = rAz * Px - rAx * Pz;
+                var cz = rAx * Py - rAy * Px;
+                wAx += Vector256.Load(c->IA) * cx + Vector256.Load(c->IA + 8) * cy + Vector256.Load(c->IA + 16) * cz;
+                wAy += Vector256.Load(c->IA + 8) * cx + Vector256.Load(c->IA + 24) * cy + Vector256.Load(c->IA + 32) * cz;
+                wAz += Vector256.Load(c->IA + 16) * cx + Vector256.Load(c->IA + 32) * cy + Vector256.Load(c->IA + 40) * cz;
+                vBx -= Px * mB;
+                vBy -= Py * mB;
+                vBz -= Pz * mB;
+                rBx = Vector256.Load(r + ContactBlock.RBx);
+                rBy = Vector256.Load(r + ContactBlock.RBy);
+                rBz = Vector256.Load(r + ContactBlock.RBz);
+                cx = rBy * Pz - rBz * Py;
+                cy = rBz * Px - rBx * Pz;
+                cz = rBx * Py - rBy * Px;
+                wBx -= Vector256.Load(c->IB) * cx + Vector256.Load(c->IB + 8) * cy + Vector256.Load(c->IB + 16) * cz;
+                wBy -= Vector256.Load(c->IB + 8) * cx + Vector256.Load(c->IB + 24) * cy + Vector256.Load(c->IB + 32) * cz;
+                wBz -= Vector256.Load(c->IB + 16) * cx + Vector256.Load(c->IB + 32) * cy + Vector256.Load(c->IB + 40) * cz;
+            }
+            {
+                var zero = Vector256<float>.Zero;
+                var dpA = GatherY(st, c->A, 8);
+                var dpB = GatherY(st, c->B, 8);
+                var thA = GatherY(st, c->A, 12);
+                var thB = GatherY(st, c->B, 12);
+                k[3] = thA.X;
+                k[4] = thA.Y;
+                k[5] = thA.Z;
+                k[6] = thB.X;
+                k[7] = thB.Y;
+                k[8] = thB.Z;
                 var stiff = Vector256.Equals(mA, zero) | Vector256.Equals(mB, zero);
-                var biasRate = Vector256.ConditionalSelect(stiff, biasStiff, biasSoft);
-                var massScale = Vector256.ConditionalSelect(stiff, msStiff, msSoft);
-                var impulseScale = Vector256.ConditionalSelect(stiff, iscStiff, iscSoft);
-                var dpn = Dot(n, dpA - dpB);
-                int qe = BlockPoints(c) * ContactBlock.Lanes;
-                for (int q = 0; q < qe; q += ContactBlock.Lanes)
+                k[9] = Vector256.ConditionalSelect(stiff, Vector256.Create(sp.StiffBiasRate), Vector256.Create(sp.BiasRate));
+                k[10] = Vector256.ConditionalSelect(stiff, Vector256.Create(sp.StiffMassScale), Vector256.Create(sp.MassScale));
+                k[11] = Vector256.ConditionalSelect(stiff, Vector256.Create(sp.StiffImpulseScale), Vector256.Create(sp.ImpulseScale));
+                var nx = Vector256.Load(c->Nx);
+                var ny = Vector256.Load(c->Ny);
+                var nz = Vector256.Load(c->Nz);
+                var dpn = nx * (dpA.X - dpB.X) + ny * (dpA.Y - dpB.Y) + nz * (dpA.Z - dpB.Z);
+                for (int q = 0; q < np; q++)
                 {
-                    var r = c->P + (q >> ContactBlock.Shift) * ContactBlock.Row + (q & ContactBlock.Mask);
-                    var rA = LoadY3(r + ContactBlock.RAx, r + ContactBlock.RAy, r + ContactBlock.RAz);
-                    var rB = LoadY3(r + ContactBlock.RBx, r + ContactBlock.RBy, r + ContactBlock.RBz);
-                    var maxF = fr * Y(r + ContactBlock.Nimp);
-                    var dv = (vA + Cross(wA, rA)) - (vB + Cross(wB, rB));
-                    var v1 = Dot(t1, dv);
-                    var v2 = Dot(t2, dv);
-                    var o1 = Y(r + ContactBlock.T1imp);
-                    var o2 = Y(r + ContactBlock.T2imp);
-                    var n1 = o1 - Y(r + ContactBlock.T1Mass) * v1;
-                    var n2 = o2 - Y(r + ContactBlock.T2Mass) * v2;
-                    var l2 = n1 * n1 + n2 * n2;
-                    var clamp = Vector256.GreaterThan(l2, maxF * maxF);
-                    var k = maxF / Vector256.Sqrt(l2);
-                    n1 = Vector256.ConditionalSelect(clamp, n1 * k, n1);
-                    n2 = Vector256.ConditionalSelect(clamp, n2 * k, n2);
-                    var d1 = n1 - o1;
-                    var d2 = n2 - o2;
-                    n1.Store(r + ContactBlock.T1imp);
-                    n2.Store(r + ContactBlock.T2imp);
-                    var P = t1 * d1 + t2 * d2;
-                    vA += P * mA;
-                    wA += SymY(c->IA, Cross(rA, P));
-                    vB -= P * mB;
-                    wB -= SymY(c->IB, Cross(rB, P));
-                }
-                for (int q = 0; q < qe; q += ContactBlock.Lanes)
-                {
-                    var r = c->P + (q >> ContactBlock.Shift) * ContactBlock.Row + (q & ContactBlock.Mask);
-                    var rA = LoadY3(r + ContactBlock.RAx, r + ContactBlock.RAy, r + ContactBlock.RAz);
-                    var rB = LoadY3(r + ContactBlock.RBx, r + ContactBlock.RBy, r + ContactBlock.RBz);
-                    var angA = Cross(rA, n);
-                    var angB = Cross(rB, n);
-                    var sep = Y(r + ContactBlock.Sep) + dpn + Dot(thA, angA) - Dot(thB, angB);
+                    var r = c->P + q * ContactBlock.Row;
+                    var rAx = Vector256.Load(r + ContactBlock.RAx);
+                    var rAy = Vector256.Load(r + ContactBlock.RAy);
+                    var rAz = Vector256.Load(r + ContactBlock.RAz);
+                    var rBx = Vector256.Load(r + ContactBlock.RBx);
+                    var rBy = Vector256.Load(r + ContactBlock.RBy);
+                    var rBz = Vector256.Load(r + ContactBlock.RBz);
+                    var gAx = rAy * nz - rAz * ny;
+                    var gAy = rAz * nx - rAx * nz;
+                    var gAz = rAx * ny - rAy * nx;
+                    var gBx = rBy * nz - rBz * ny;
+                    var gBy = rBz * nx - rBx * nz;
+                    var gBz = rBx * ny - rBy * nx;
+                    var sep = Vector256.Load(r + ContactBlock.Sep) + dpn + (k[3] * gAx + k[4] * gAy + k[5] * gAz) - (k[6] * gBx + k[7] * gBy + k[8] * gBz);
                     var pos = Vector256.GreaterThan(sep, zero);
                     Vector256<float> bias, ms, isc;
                     if (useBias)
                     {
-                        bias = Vector256.ConditionalSelect(pos, sep * invH, Max(biasRate * sep, negPush));
-                        ms = Vector256.ConditionalSelect(pos, one, massScale);
-                        isc = Vector256.ConditionalSelect(pos, zero, impulseScale);
+                        var bs = k[9] * sep;
+                        var np2 = Vector256.Create(-sp.Pushout);
+                        bias = Vector256.ConditionalSelect(pos, sep * Vector256.Create(sp.InvH), Vector256.ConditionalSelect(Vector256.GreaterThan(bs, np2), bs, np2));
+                        ms = Vector256.ConditionalSelect(pos, Vector256.Create(1f), k[10]);
+                        isc = Vector256.ConditionalSelect(pos, zero, k[11]);
                     }
                     else
                     {
-                        bias = Vector256.ConditionalSelect(pos, sep * invH, zero);
-                        ms = one;
+                        bias = Vector256.ConditionalSelect(pos, sep * Vector256.Create(sp.InvH), zero);
+                        ms = Vector256.Create(1f);
                         isc = zero;
                     }
-                    var vn = Dot(n, vA - vB) + Dot(wA, angA) - Dot(wB, angB);
-                    var old = Y(r + ContactBlock.Nimp);
-                    var imp = -Y(r + ContactBlock.NMass) * ms * (vn + bias) - isc * old;
-                    var next = Max(old + imp, zero);
+                    var vn = (nx * (vAx - vBx) + ny * (vAy - vBy) + nz * (vAz - vBz)) + (wAx * gAx + wAy * gAy + wAz * gAz) - (wBx * gBx + wBy * gBy + wBz * gBz);
+                    var old = Vector256.Load(r + ContactBlock.Nimp);
+                    var imp = -Vector256.Load(r + ContactBlock.NMass) * ms * (vn + bias) - isc * old;
+                    var sum = old + imp;
+                    var next = Vector256.ConditionalSelect(Vector256.GreaterThan(sum, zero), sum, zero);
                     imp = next - old;
                     next.Store(r + ContactBlock.Nimp);
-                    if (max) Max(Y(t->MaxN + q), imp).Store(t->MaxN + q);
-                    if (total) (Y(t->TotalN + q) + next).Store(t->TotalN + q);
-                    vA += n * (imp * mA);
-                    wA += SymY(c->IA, angA) * imp;
-                    vB -= n * (imp * mB);
-                    wB -= SymY(c->IB, angB) * imp;
+                    if (max)
+                    {
+                        int at = q * ContactBlock.Lanes;
+                        var m = Vector256.Load(t->MaxN + at);
+                        Vector256.ConditionalSelect(Vector256.GreaterThan(m, imp), m, imp).Store(t->MaxN + at);
+                    }
+                    if (total)
+                    {
+                        int at = q * ContactBlock.Lanes;
+                        (Vector256.Load(t->TotalN + at) + next).Store(t->TotalN + at);
+                    }
+                    var ia = imp * mA;
+                    vAx += nx * ia;
+                    vAy += ny * ia;
+                    vAz += nz * ia;
+                    wAx += (Vector256.Load(c->IA) * gAx + Vector256.Load(c->IA + 8) * gAy + Vector256.Load(c->IA + 16) * gAz) * imp;
+                    wAy += (Vector256.Load(c->IA + 8) * gAx + Vector256.Load(c->IA + 24) * gAy + Vector256.Load(c->IA + 32) * gAz) * imp;
+                    wAz += (Vector256.Load(c->IA + 16) * gAx + Vector256.Load(c->IA + 32) * gAy + Vector256.Load(c->IA + 40) * gAz) * imp;
+                    var ib = imp * mB;
+                    vBx -= nx * ib;
+                    vBy -= ny * ib;
+                    vBz -= nz * ib;
+                    wBx -= (Vector256.Load(c->IB) * gBx + Vector256.Load(c->IB + 8) * gBy + Vector256.Load(c->IB + 16) * gBz) * imp;
+                    wBy -= (Vector256.Load(c->IB + 8) * gBx + Vector256.Load(c->IB + 24) * gBy + Vector256.Load(c->IB + 32) * gBz) * imp;
+                    wBz -= (Vector256.Load(c->IB + 16) * gBx + Vector256.Load(c->IB + 32) * gBy + Vector256.Load(c->IB + 40) * gBz) * imp;
                 }
                 uint wa = Vector256.ExtractMostSignificantBits(Vector256.GreaterThan(mA, zero));
                 uint wb = Vector256.ExtractMostSignificantBits(Vector256.GreaterThan(mB, zero));
-                ScatterY(st, ia, wa, vA, mA, 0);
-                ScatterY(st, ia, wa, wA, zero, 4);
-                ScatterY(st, ib, wb, vB, mB, 0);
-                ScatterY(st, ib, wb, wB, zero, 4);
+                ScatterY(st, c->A, wa, new Y3(vAx, vAy, vAz), mA, 0);
+                ScatterY(st, c->A, wa, new Y3(wAx, wAy, wAz), zero, 4);
+                ScatterY(st, c->B, wb, new Y3(vBx, vBy, vBz), mB, 0);
+                ScatterY(st, c->B, wb, new Y3(wBx, wBy, wBz), zero, 4);
             }
         }
 #endif

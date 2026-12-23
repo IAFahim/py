@@ -99,6 +99,16 @@ namespace Py.Character
     }
 
     [Serializable]
+    public struct CharacterLod
+    {
+        public byte Every;
+        public byte Target;
+        public byte Waited;
+
+        public readonly int Interval => Every > 1 ? Every : 1;
+    }
+
+    [Serializable]
     public struct CharacterRestState
     {
         public Pose Pose;

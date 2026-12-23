@@ -24,6 +24,7 @@ namespace Py.Character
         public float QueryMargin;
         public long RegionGathers;
         public long Rests;
+        public long Skips;
 
         public static CharacterContext Create(int capacity = 32, int id = 0)
         {
@@ -80,6 +81,7 @@ namespace Py.Character
         public int SelfShape;
         public Filter SelfFilter;
         public float Dt;
+        public float TickDt;
 
         public readonly ref CharacterState Body => ref *State;
         public readonly ref CharacterProperties Properties => ref *Props;
