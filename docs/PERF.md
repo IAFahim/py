@@ -1,5 +1,41 @@
 # Py performance
 
+## Sharing job threads with other systems, 22 December 2026
+
+py's step used to hold every Unity job thread it borrowed for the whole step: helpers spun on `Common.Pause()` between phases and never gave the thread back, and `PyWorld.Workers = 0` took every job thread. While py ran a serial phase no Gi, tl or SA job could run. The character and vehicle passes were split into exactly one range per worker, so one thread busy with something else doubled the pass.
+
+### What changed
+
+- Unity: `PyWorld.Workers = 0` and `PyJobs.ScheduleStep(world)` now take at most `JobsUtility.JobWorkerCount - 1` job threads; `-n` leaves `n` free and a positive number is used as given (`PyJobs.Team`).
+- Unity: a helper that finds nothing to claim for `StepHelpers.IdleSpins` pauses (default 16,384) leaves the step (`StepPool.Wait` returns false). The leader already runs every id nobody claimed, so this never changes results. .NET keeps its threads, which park.
+- Unity: the character and vehicle passes are split into four pieces per worker (at least 16 characters or 4 vehicles a piece), each character piece with its own query scratch.
+- .NET: `Py.Character.Bench` claims its character pieces dynamically, four per worker by default (fifth argument: a list of pieces per worker to alternate in one process).
+
+### How long are py's serial gaps?
+
+A helper that leaves ends its job index, so its idle budget has to outlast py's serial gaps or the rest of the step runs on fewer threads. Unity can hand the same thread another join index of the step while indices remain, and it then spins a new budget there, so a thread can spend up to one budget per index before other jobs get it (py#141). Measured in .NET (leader timestamps around every `StepTeam.Phase`, 4 workers, a falling and settling box pile, shared Xeon VM):
+
+| Boxes | Step | Phases | Median gap | 90th percentile | Longest gap | Gaps per step |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1,000 | 6.5 ms | 98 | 0.2 µs | 19 µs | 64 µs | 0.46 ms |
+| 4,000 | 10.5 ms | 122 | 0 µs | 1.9 µs | 271 µs | 0.55 ms |
+| 10,000 | 35–52 ms | 123 | 0.1 µs | 1.5 µs | 782 µs | 1.2 ms |
+
+The longest gap is the serial work before `Prepare`, and it grows with the body count. 16,384 `Thread.SpinWait(1)` calls took 0.72 ms here, so the default keeps helpers through every gap up to about 10,000 boxes on this machine; larger scenes, and processors whose `pause` is shorter (ARM), lose helpers at that gap. Running the Unity host on .NET with the stub job system (`World.Step(4)` on 4,000 boxes) gave the same digest at every budget; with a budget of 0 or 1,024 the process used about one core and the step ran nearly serially, as expected. The timings of that run were too noisy (load average 2–11 from other jobs) to quote.
+
+### Character pieces under contention
+
+`Py.Character.Bench 10000 20 <workers> "" 1,4`: one process alternates one and four pieces per worker, six rounds of 20 frames each, median character ms per frame. Each round swaps which variant runs first, so both meet the same input changes and jumps. Measured 24 December 2026 on a Ryzen 5 8500G with the process pinned to cores 0 to 3 (`taskset -c 0-3`); "busy core" adds a spinning process pinned to core 3, the case where another system holds a thread. Separate runs:
+
+| Workers | Busy core | 1 piece per worker | 4 pieces per worker |
+|---:|---|---|---|
+| 4 | no | 3.56, 3.41, 3.33, 4.20 | 3.36, 3.37, 3.19, 3.11 |
+| 4 | yes | 5.37, 5.36, 5.32, 5.25 | 4.22, 4.44, 4.25, 4.30 |
+| 3 | no | 4.07, 3.94 | 4.03, 3.87 |
+| 3 | yes | 4.62, 5.14 | 4.56, 4.49 |
+
+Four pieces were faster in all 12 pairs: 17 to 21% with 4 workers and a busy core, 1 to 26% otherwise. Eight pieces per worker were about the same as four (3.03 against 2.98 ms idle, 4.34 against 4.09 ms busy). An earlier measurement on a shared VM ran the two variants on different ticks; these runs replace it. The digest is the same for 1 worker, 4 workers with 1 piece and 4 workers with 4 pieces (`a2273ac260f6876a` at 3,000 characters).
+
 ## Closed-form ground probe on boxes (opt-in), 22 December 2026
 
 `CharacterSystem.PlanarGround` is off by default. When it is on, the ground probe in `GroundDetection` computes its hit on a box in closed form instead of running the capsule–box sweep. Nothing else changes: every other body the probe meets, and every other query of the update, goes through the same path as before. With the setting off, every golden and digest is unchanged.

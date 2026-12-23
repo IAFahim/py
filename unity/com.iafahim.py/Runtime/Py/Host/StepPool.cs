@@ -48,6 +48,33 @@ namespace Py
 
         public static void Pause(int spins) => Common.Pause();
 
-        public static void Wait(StepShared* s, int spins) => Common.Pause();
+        public static bool Wait(StepShared* s, int spins)
+        {
+            int budget = StepHelpers.IdleSpins;
+            if (budget >= 0 && spins >= budget) return false;
+            Common.Pause();
+            return true;
+        }
+    }
+
+    public static class StepHelpers
+    {
+        public const int DefaultIdleSpins = 16384;
+
+        struct IdleKey
+        {
+        }
+
+        static readonly SharedStatic<int> Idle = SharedStatic<int>.GetOrCreate<IdleKey>();
+
+        public static int IdleSpins
+        {
+            get
+            {
+                int stored = Idle.Data;
+                return stored == 0 ? DefaultIdleSpins : stored < 0 ? -1 : stored - 1;
+            }
+            set => Idle.Data = value < 0 ? int.MinValue : value == int.MaxValue ? value : value + 1;
+        }
     }
 }
