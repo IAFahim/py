@@ -269,13 +269,13 @@ namespace Py.Unity
         {
             [NativeDisableUnsafePtrRestriction] public World* World;
             [NativeDisableUnsafePtrRestriction] public PyVehicleHost* Host;
-            public int Workers;
+            public int Pieces;
 
             public void Execute(int index)
             {
                 long count = Host->Count;
-                int start = (int)(index * count / Workers);
-                int end = (int)((index + 1) * count / Workers);
+                int start = (int)(index * count / Pieces);
+                int end = (int)((index + 1) * count / Pieces);
                 Host->Advance(*World, start, end, World->FixedDelta);
             }
         }
@@ -407,7 +407,8 @@ namespace Py.Unity
             tables.Update(ref state);
             states.Update(ref state);
             wheels.Update(ref state);
-            int workers = py.Workers == 1 ? 1 : PyBodies.WorkersFor(py.Workers, liveQuery.CalculateEntityCount(), 16);
+            int count = liveQuery.CalculateEntityCount();
+            int workers = py.Workers == 1 ? 1 : PyBodies.WorkersFor(py.Workers, count, 16);
             var job = new Control
             {
                 World = world, Host = host, Bodies = bodies, Definitions = definitions, Inputs = inputs,
@@ -419,7 +420,10 @@ namespace Py.Unity
                 job.Pass = PyControllerPass.Gather;
                 dep = job.Schedule(liveQuery, dep);
                 if (workers > 1)
-                    dep = new Advance { World = world, Host = host, Workers = workers }.Schedule(workers, 1, dep);
+                {
+                    int pieces = PyBodies.PiecesFor(workers, count, 4);
+                    dep = new Advance { World = world, Host = host, Pieces = pieces }.Schedule(pieces, 1, dep);
+                }
                 job.Pass = PyControllerPass.Simulate;
             }
             state.Dependency = job.Schedule(liveQuery, dep);

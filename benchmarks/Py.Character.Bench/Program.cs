@@ -21,6 +21,8 @@ public static unsafe class Program
         public int Count;
         public long Tick;
         public bool Idle;
+        public int PiecesPerWorker = 4;
+        int pieceClaim;
         Thread[] threads = Array.Empty<Thread>();
         Barrier? start, done;
         volatile bool stop;
@@ -196,10 +198,24 @@ public static unsafe class Program
                 InstrumentedRange();
                 return;
             }
-            int per = (Count + Workers - 1) / Workers;
-            int s0 = worker * per, s1 = Math.Min(Count, s0 + per);
             var rules = Rules;
             var env = new PyCharacterWorld(W, Sys);
+            if (PiecesPerWorker > 1)
+            {
+                int pieces = Workers * PiecesPerWorker;
+                for (int k = Interlocked.Increment(ref pieceClaim) - 1; k < pieces; k = Interlocked.Increment(ref pieceClaim) - 1)
+                {
+                    int p0 = (int)((long)Count * k / pieces), p1 = (int)((long)Count * (k + 1) / pieces);
+                    for (int i = p0; i < p1; i++)
+                    {
+                        var s = Sys->StepFor(W, Sys, Contexts + worker, i, Dt);
+                        CharacterUpdate.UpdateCharacter(ref rules, ref env, ref s);
+                    }
+                }
+                return;
+            }
+            int per = (Count + Workers - 1) / Workers;
+            int s0 = worker * per, s1 = Math.Min(Count, s0 + per);
             for (int i = s0; i < s1; i++)
             {
                 var s = Sys->StepFor(W, Sys, Contexts + worker, i, Dt);
@@ -258,6 +274,7 @@ public static unsafe class Program
             }
             else RunJob(0);
             long t1 = Stopwatch.GetTimestamp();
+            pieceClaim = 0;
             RunJob(1);
             long t2 = Stopwatch.GetTimestamp();
             if (Workers == 1)
@@ -404,6 +421,7 @@ public static unsafe class Program
         string mode = args.Length > 3 ? args[3] : "";
         bool rest = mode == "rest" || mode == "idle-rest";
         bool idle = mode == "idle" || mode == "idle-rest";
+        if (args.Length > 4) return RunPieces(count, frames, counts, rest, idle, ParseWorkers(args[4]));
         foreach (int workers in counts)
         {
             using var b = new Bench(count, workers, rest, idle);
@@ -427,6 +445,37 @@ public static unsafe class Program
             Console.WriteLine($"  {workers} worker(s): characters {ch:F2} ms, broadphase {bp:F2} ms (worst frame {b.BroadphaseWorst:F2} ms), other {ot:F2} ms, total {ch + bp + ot:F2} ms per frame (bench harness {hn:F2} ms untimed); {count / ch * 1000.0 / 1e6:F2} M character updates/s; grounded {g}/{count}, mean speed {sp:F2} m/s, bad {bad}; main-thread alloc {alloc} B, gen0 GCs {gcs}{(rest ? $"; resting {100.0 * rested / ((double)count * frames):F1}%" : "")}");
         }
         return exit;
+    }
+
+    static int RunPieces(int count, int frames, int[] counts, bool rest, bool idle, int[] pieces)
+    {
+        foreach (int workers in counts)
+        {
+            using var b = new Bench(count, workers, rest, idle);
+            for (int i = 0; i < 60; i++) b.Step();
+            var sums = new double[pieces.Length];
+            var samples = new List<double>[pieces.Length];
+            for (int p = 0; p < pieces.Length; p++) samples[p] = new List<double>();
+            for (int round = 0; round < 6; round++)
+                for (int k = 0; k < pieces.Length; k++)
+                {
+                    int p = (round & 1) == 0 ? k : pieces.Length - 1 - k;
+                    b.PiecesPerWorker = pieces[p];
+                    b.ResetTimers();
+                    for (int i = 0; i < frames; i++) b.Step();
+                    samples[p].Add(b.CharacterMs / frames);
+                    sums[p] += b.CharacterMs / frames;
+                }
+            for (int p = 0; p < pieces.Length; p++)
+            {
+                var rounds = new System.Text.StringBuilder();
+                foreach (double x in samples[p]) rounds.Append(' ').Append(x.ToString("F2"));
+                samples[p].Sort();
+                Console.WriteLine($"  {workers} worker(s), {pieces[p]} piece(s) per worker: characters median {samples[p][samples[p].Count / 2]:F2} ms, mean {sums[p] / samples[p].Count:F2} ms, rounds in run order [{rounds.ToString().Trim()}]");
+            }
+            Console.WriteLine($"  digest {b.Digest():x16}");
+        }
+        return 0;
     }
 
     static int[] ParseWorkers(string list)

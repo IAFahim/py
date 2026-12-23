@@ -233,6 +233,10 @@ Landed on `core/unity` (details and the step-by-step Unity check in `docs/UNITY.
 - [ ] Hold tall stacks at the default 4 substeps without making pyramids and piles jitter. Stiffer contacts at 4 substeps (globally, or per contact from its load) stand the 20 box tower but keep the 465 box pyramid and 1,000 box pile from sleeping.
 - [ ] Run the same head to head in an IL2CPP player: it built, but never called the bench's `RuntimeInitializeOnLoadMethod`. The entry point is now a `BenchRunner` component in the bench scene and the build puts the `link.xml` under `Assets/`; this still needs a run in a real IL2CPP player.
 - [ ] Profile in the player (IL2CPP and CoreCLR, x86 and ARM) and compare with the .NET numbers. The goldens already match in all three players (CoreCLR x64, IL2CPP x64, IL2CPP ARM64).
+- [x] Share job threads with other systems (`unity/share-workers`): the step takes at most `JobWorkerCount - 1` job threads by default (`PyJobs.Team`), an idle helper leaves after `StepHelpers.IdleSpins` pauses, and character and vehicle passes run four pieces per worker. Bits unchanged (`ShareWorkersTests`). See [PERF.md](docs/PERF.md#sharing-job-threads-with-other-systems-22-december-2026).
+- [ ] Measure the shared step in Unity, desktop and phone (docs/UNITY.md, Measure the shared step), and pick `StepHelpers.IdleSpins` per platform from it.
+- [ ] A helper that left cannot come back in the same step, and py's serial gap before `Prepare` grows with the body count (0.78 ms at 10,000 boxes). Shorten that gap, or add `World.Help(World*)` (claim one free id, run it, return) so other jobs can pick up py work between their own items.
+- [ ] Burst-compile the systems' `OnUpdate`: not done, because nothing here can check Burst compatibility (`JobsUtility.JobWorkerCount` and `CompleteAllTrackedJobs` inside Burst are unverified, and the bootstrap system logs). A patch to try in Unity is in the share-workers PR description.
 
 ## 9. Multiplayer games (feature thread)
 

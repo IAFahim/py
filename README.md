@@ -327,7 +327,7 @@ In this mode Unity Physics steps its own bodies; py supplies the queries, the ch
 - `PyStepSystem` and `PyJobs.ScheduleStep(world, workers, dependsOn)` run the whole step as Burst jobs. The recorded runs give the same bits as the managed .NET step at 1 to 64 workers.
 - On IL2CPP, step through the jobs. In the recorded Linux players, 10,000 bodies took 19.55 ms per step with `World.Step` on one worker and 6.59 ms through the Burst jobs.
 - Compile your own jobs that step or query py with `[BurstCompile(FloatPrecision.High, FloatMode.Strict)]`. `Fast` and `Deterministic` change the results.
-- Job threads that help a step spin between phases. Lower `PyWorld.Workers` to leave some threads for other jobs.
+- Job threads that help a step spin between phases. By default py leaves one job thread free (`PyWorld.Workers = 0`), and an idle helper gives its thread back after `StepHelpers.IdleSpins` spins; see [docs/UNITY.md](docs/UNITY.md#burst).
 - The `CallCountingDelayMs` setting below is for .NET hosts only. It does not affect IL2CPP or Burst.
 
 ### Determinism and rollback in Unity
