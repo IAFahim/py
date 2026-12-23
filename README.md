@@ -308,7 +308,7 @@ For your own jobs that read or change the world, the world pointer is in the `Py
 
 ### The Playground sample
 
-In the Package Manager, select py, open **Samples** and import **Playground**. Then choose **py Playground > Build Scene**. It makes a scene and a SubScene with a ground, a ramp, crates, balls, a character and a car, and creates the assets in `Settings/`. Press Play: WASD moves the character, Space jumps, the arrow keys drive the car and Right Shift is the handbrake. The sample's [README](unity/com.iafahim.py/Samples~/Playground/README.md) lists which asset changes what.
+In the Package Manager, select py, open **Samples** and import **Playground**. Then choose **py Playground > Build Scene**. It makes a scene and a SubScene with a ground, a ramp, crates, balls, a gate on a sprung hinge, a wrecking ball on a rope, a character and a car, and creates the assets in `Settings/`. Press Play: WASD moves the character, Space jumps, the arrow keys drive the car and Right Shift is the handbrake. The sample's [README](unity/com.iafahim.py/Samples~/Playground/README.md) lists which asset changes what.
 
 If a second Play session shows only sky, set **Edit > Project Settings > Editor > Enter Play Mode Settings > When entering Play Mode** to **Reload Code and Scene**. This was seen on the Linux Vulkan Editor of Unity 7000.0.0a23.
 
@@ -327,7 +327,7 @@ In this mode Unity Physics steps its own bodies; py supplies the queries, the ch
 - `PyStepSystem` and `PyJobs.ScheduleStep(world, workers, dependsOn)` run the whole step as Burst jobs. The recorded runs give the same bits as the managed .NET step at 1 to 64 workers.
 - On IL2CPP, step through the jobs. In the recorded Linux players, 10,000 bodies took 19.55 ms per step with `World.Step` on one worker and 6.59 ms through the Burst jobs.
 - Compile your own jobs that step or query py with `[BurstCompile(FloatPrecision.High, FloatMode.Strict)]`. `Fast` and `Deterministic` change the results.
-- Job threads that help a step spin between phases. Lower `PyWorld.Workers` to leave some threads for other jobs.
+- Job threads that help a step spin between phases. By default py leaves one job thread free (`PyWorld.Workers = 0`), and an idle helper gives its thread back after `StepHelpers.IdleSpins` spins; see [docs/UNITY.md](docs/UNITY.md#burst).
 - The `CallCountingDelayMs` setting below is for .NET hosts only. It does not affect IL2CPP or Burst.
 
 ### Determinism and rollback in Unity
