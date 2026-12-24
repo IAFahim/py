@@ -5,6 +5,8 @@ using System.Globalization;
 using System.IO;
 using Unity.Burst;
 using Unity.Collections;
+using Unity.Collections.LowLevel.Unsafe;
+using Unity.Jobs;
 using Unity.Jobs.LowLevel.Unsafe;
 using Unity.Mathematics;
 using UnityEngine;
@@ -96,6 +98,7 @@ namespace Py.Unity.Bench
                     }
                 }
                 if (onlyScene == null || "rays".Contains(onlyScene)) RayRuns(report, threads, pyWorkers, rounds);
+                if (onlyScene == null || "batch".Contains(onlyScene)) RayBatchRuns(report, threads, pyWorkers, rounds);
             }
             JobsUtility.JobWorkerCount = defaultWorkers;
         }
@@ -217,6 +220,68 @@ namespace Py.Unity.Bench
             ends.Dispose();
             pyHits.Dispose();
             unityHits.Dispose();
+        }
+
+        static unsafe void RayBatchRuns(List<string> report, int threads, int pyWorkers, int rounds)
+        {
+            var scene = BenchScenes.RayField(100);
+            using var py = new PyRun(scene, pyWorkers, false);
+            py.Step();
+            foreach (int count in new[] { 256, 4096, 100000 })
+            {
+                var starts = new V3[count];
+                var ends = new V3[count];
+                BenchScenes.Rays(count, 100f, starts, ends);
+                var inputs = new NativeArray<RayCastInput>(count, Allocator.Persistent);
+                var oneCall = new NativeArray<RayCastHit>(count, Allocator.Persistent);
+                var scheduled = new NativeArray<RayCastHit>(count, Allocator.Persistent);
+                var perRay = new NativeArray<RayCastHit>(count, Allocator.Persistent);
+                for (int i = 0; i < count; i++)
+                {
+                    V3 delta = ends[i] - starts[i];
+                    float length = M.Length(delta);
+                    inputs[i] = new RayCastInput { Origin = starts[i], Direction = delta * (1f / length), MaxDistance = length, Filter = Filter.Default, IgnoreBody = -1 };
+                }
+                var rays = (RayCastInput*)inputs.GetUnsafeReadOnlyPtr();
+                var one = new PyRayOneCallJob { World = py.World, Inputs = rays, Hits = (RayCastHit*)oneCall.GetUnsafePtr(), Count = count };
+                var single = new PyRayPerIndexJob { World = py.World, Inputs = rays, Hits = (RayCastHit*)perRay.GetUnsafePtr() };
+                var batched = (RayCastHit*)scheduled.GetUnsafePtr();
+                for (int round = 0; round < rounds; round++)
+                {
+                    report.Add(BatchTiming("py CastRays one call", () => one.Run(), oneCall, scene, threads, round));
+                    report.Add(BatchTiming("py ScheduleRaycasts", () => PyJobs.ScheduleRaycasts(py.World, rays, batched, count).Complete(), scheduled, scene, threads, round));
+                    report.Add(BatchTiming("py one job index per ray", () => single.Schedule(count, 64).Complete(), perRay, scene, threads, round));
+                }
+                int differentBits = 0, differentRays = 0;
+                for (int i = 0; i < count; i++)
+                {
+                    RayCastHit a = oneCall[i], b = scheduled[i], c = perRay[i];
+                    if (a.Body != b.Body || math.asuint(a.Distance) != math.asuint(b.Distance)) differentBits++;
+                    if (a.Body != c.Body || math.abs(a.Distance - c.Distance) > 0.001f) differentRays++;
+                }
+                report.Add($"{count} batch rays into {scene.Name},agreement,{threads},0,{scene.DynamicCount},1,,,,,,scheduled differs from one call,{differentBits},per ray differs by body or over 1 mm,{differentRays},,");
+                inputs.Dispose();
+                oneCall.Dispose();
+                scheduled.Dispose();
+                perRay.Dispose();
+            }
+        }
+
+        static string BatchTiming(string name, Action cast, NativeArray<RayCastHit> hits, SceneSpec scene, int threads, int round)
+        {
+            const int repeats = 9;
+            var times = new double[repeats];
+            cast();
+            for (int r = 0; r < repeats; r++)
+            {
+                long started = Stopwatch.GetTimestamp();
+                cast();
+                times[r] = (Stopwatch.GetTimestamp() - started) * 1e3 / Stopwatch.Frequency;
+            }
+            Array.Sort(times);
+            int hitCount = 0;
+            for (int i = 0; i < hits.Length; i++) if (hits[i].Body >= 0) hitCount++;
+            return string.Join(",", $"{hits.Length} batch rays into {scene.Name}", name, threads, round, scene.DynamicCount, 1, "", "", Ms(times[repeats / 2]), "", Ms(times[repeats - 1]), "rays that hit", hitCount, "", "", "", "");
         }
 
         static string RayTiming(IEngineRun run, SceneSpec scene, NativeArray<float3> starts, NativeArray<float3> ends, NativeArray<RayResult> hits, int threads, int round)

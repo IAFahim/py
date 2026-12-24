@@ -31,7 +31,7 @@ namespace Py.Unity.Bench
             {
                 scenes = new[] { ScenePath },
                 locationPathName = playerPath,
-                target = BuildTarget.StandaloneLinux64,
+                target = Application.platform == RuntimePlatform.WindowsEditor ? BuildTarget.StandaloneWindows64 : BuildTarget.StandaloneLinux64,
                 options = BuildOptions.None
             };
             BuildReport report = BuildPipeline.BuildPlayer(options);
