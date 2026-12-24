@@ -18,7 +18,7 @@ The Studio demo and the package sample have different authoring workflows. The [
 | Player action | Compose these blocks | Executable starting point |
 |---|---|---|
 | Knock down a stack or bank a shot | Shape, mass, friction, restitution and impulse | [FirstScene and BodyBlocks](../tests/Py.Examples/Start.cs) |
-| Slide on ice, grip grass or bounce off a metal band | Material IDs per mesh triangle, heightfield cell or compound child, per-wheel surface grip and material pair overrides | [Terrain and compound examples](../tests/Py.Tests/SurfaceMaterialTests.cs) |
+| Slide on ice, grip grass or bounce off a metal band | Material IDs per mesh triangle, heightfield cell or compound child, per-wheel surface grip and material pair overrides | [SurfaceMaterials.AddTerrain](../tests/Py.Examples/Gameplay.cs) and [heightfield and compound tests](../tests/Py.Tests/SurfaceMaterialTests.cs) |
 | Pick a nearby target, test sight or check clearance | Filter by layer, ignore the acting body, cast a ray or a shape, collect overlaps and distances | [QueryBlocks](../tests/Py.Examples/Start.cs) and [point distances](../tests/Py.Tests/PointQueryTests.cs) |
 | Open a door or power a winch | Limited hinge, motor, distance constraint and rope | [JointBlocks](../tests/Py.Examples/Start.cs) and [Joints.MotorAndRope](../tests/Py.Examples/Gameplay.cs) |
 | Carry, swing and drop an item | Bone pose, local grip pose, kinematic following or a breakable weld | [BoneBlocks](../tests/Py.Examples/Start.cs) |
