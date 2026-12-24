@@ -37,6 +37,7 @@ namespace Py
                 case ScopeSlots.AngularDamping: return Scopes.FloatBits(m.AngularDamping);
                 case ScopeSlots.MaxLinearSpeed: return Scopes.FloatBits(m.MaxLinearSpeed);
                 case ScopeSlots.InvMass: return Scopes.FloatBits(m.InvMass);
+                case ScopeSlots.MaxAngularSpeed: return Scopes.FloatBits(b.MaxAngularSpeed);
                 default: return 0u;
             }
         }
@@ -64,6 +65,7 @@ namespace Py
                     m.InvMass = Scopes.BitsFloat(value);
                     World->SetMassDirty(target);
                     break;
+                case ScopeSlots.MaxAngularSpeed: b.MaxAngularSpeed = Scopes.BitsFloat(value); break;
                 default: return;
             }
             Refresh->Add(target << 1 | (slot <= ScopeSlots.Material ? 1 : 0));
