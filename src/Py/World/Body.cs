@@ -28,6 +28,7 @@ namespace Py
         public uint BaseMode;
         public ushort Material;
         public BodyFlags Flags;
+        public float MaxAngularSpeed;
         public ulong User;
 
         public readonly bool IsDynamic => (Flags & BodyFlags.Dynamic) != 0;

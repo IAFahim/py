@@ -28,6 +28,8 @@ namespace Py.Micro
         int* ticks;
         Aabb* bounds;
         Motion* motions;
+        Body* capped;
+        Motion* cappedMotions;
         float* forces;
         Buf<ulong> keys;
         Buf<int> candidates;
@@ -61,6 +63,11 @@ namespace Py.Micro
             Buffer.MemoryCopy(w.Bounds.Ptr, bounds, (long)bodies * sizeof(Aabb), (long)bodies * sizeof(Aabb));
             motions = Data.Alloc<Motion>(bodies);
             Buffer.MemoryCopy(w.Motions.Ptr, motions, (long)bodies * sizeof(Motion), (long)bodies * sizeof(Motion));
+            cappedMotions = Data.Alloc<Motion>(bodies);
+            Buffer.MemoryCopy(w.Motions.Ptr, cappedMotions, (long)bodies * sizeof(Motion), (long)bodies * sizeof(Motion));
+            capped = Data.Alloc<Body>(bodies);
+            Buffer.MemoryCopy(w.Bodies.Ptr, capped, (long)bodies * sizeof(Body), (long)bodies * sizeof(Body));
+            for (int i = 0; i < bodies; i++) capped[i].MaxAngularSpeed = 1e-3f;
             forces = Data.Alloc<float>(6 * bodies + 1);
             NativeMemory.Clear(forces, (nuint)((6 * bodies + 1) * sizeof(float)));
             forces[5 * bodies + bodies - 1] = 1f;
@@ -93,6 +100,8 @@ namespace Py.Micro
             Data.Free(ticks);
             Data.Free(bounds);
             Data.Free(motions);
+            Data.Free(capped);
+            Data.Free(cappedMotions);
             Data.Free(forces);
             keys.Dispose();
             candidates.Dispose();
@@ -144,6 +153,9 @@ namespace Py.Micro
 
         [Benchmark]
         public bool DampMovedBounds() => StepKernels.DampMovedBounds(s->Bodies, motions, s->Shapes, bounds, 0f, 0, bodies);
+
+        [Benchmark]
+        public bool DampMovedBoundsCapped() => StepKernels.DampMovedBounds(capped, cappedMotions, s->Shapes, bounds, 0f, 0, bodies);
 
         [Benchmark]
         public int NextForced() => WorldKernels.NextForced(forces, forces + bodies, forces + 2 * bodies, forces + 3 * bodies, forces + 4 * bodies, forces + 5 * bodies, 0, bodies);

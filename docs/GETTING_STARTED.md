@@ -234,6 +234,8 @@ public static void Shove(ref World world, int body, V3 impulse) =>
 
 Other things you can do to a body: `world.Remove(id)`, `world.SetMass(id, mass)`, `world.SetStaticPose(id, pose)` for a static body you move rarely, `world.SetBullet(id, true)` for small fast bodies, and `world.Wake(id)` if it fell asleep.
 
+To cap a body's speed, set `world.MotionRef(id).MaxLinearSpeed` in metres per second or `world.BodyRef(id).MaxAngularSpeed` in radians per second. Each step clamps the velocity after damping and before the solver. The angular cap is off at 0, which is the default, and costs nothing while it is off. Use it on small, fast-spinning bodies that would tunnel through thin contacts or make a joint chain jitter. Snapshots and rollback keep both caps.
+
 Removing a body retires its queued pushes, forces, torques, mode spans and cached contact impulses. The joint slots stay in place, disabled with both endpoints cleared. Removing a support wakes its sleeping partners. Reusing a slot with `AddDynamic` or `Revive` starts a new lifetime. Attach fresh joints and queue new inputs after spawning. If a replacement immediately touches the same partner, the next tick reports the previous pair's `Leave` followed by the new pair's `Enter`. Events carry numeric IDs, so keep an ownership history when routing them to game objects.
 
 ### Change a collider on a physics tick

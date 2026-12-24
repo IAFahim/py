@@ -248,6 +248,7 @@ namespace Py
                     m.Linear *= M.Clamp(1f - m.LinearDamping * dt, 0f, 1f);
                     m.Angular *= M.Clamp(1f - m.AngularDamping * dt, 0f, 1f);
                     if (m.MaxLinearSpeed > 0f) m.Linear = M.ClampLength(m.Linear, m.MaxLinearSpeed);
+                    if (b.MaxAngularSpeed > 0f) m.Angular = M.ClampLength(m.Angular, b.MaxAngularSpeed);
                 }
                 var bb = Aabb.Transform(b.Pose, shapes[b.Shape].LocalBounds);
                 if (!moved)

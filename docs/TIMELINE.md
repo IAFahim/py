@@ -90,6 +90,7 @@ public static void Frozen(ref Scopes scopes, ulong clip, int body)
 | `Mode` | `Body.BaseMode`, then `Body.Mode` | `Frozen` (a kinematic toggle), `NoGravity`, `NoCollide`, `NoQuery` |
 | `Material` | `Body.Material` | ice, bouncy, sticky surfaces |
 | `GravityFactor`, `LinearDamping`, `AngularDamping`, `MaxLinearSpeed` | `Motion` | float, slow fall, drag zones, speed caps |
+| `MaxAngularSpeed` | `Body.MaxAngularSpeed` | spin caps |
 | `InvMass` | `Motion.InvMass`, inertia refreshed next step | heavy and light potions |
 | `CharacterMass`, `CharacterSnapDistance`, `CharacterMaxSlopeDot` | `CharacterSystem.Props` | heavy boots, no snapping during a launch, steep slopes |
 | `User` and above | nothing; read on demand | anything a game's rules read, such as run speed |
