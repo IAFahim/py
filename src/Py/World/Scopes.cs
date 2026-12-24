@@ -30,6 +30,7 @@ namespace Py
         public const ushort AngularDamping = 7;
         public const ushort MaxLinearSpeed = 8;
         public const ushort InvMass = 9;
+        public const ushort MaxAngularSpeed = 10;
         public const ushort BodyEnd = 32;
         public const ushort CharacterMass = 32;
         public const ushort CharacterSnapDistance = 33;
