@@ -761,15 +761,20 @@ namespace Py
                 else j.AngularImpulse.y += l;
                 ApplyAngular(ref SA, A, ref SB, B, b * l);
             }
-            if (j.EnableDrive != 0) HingeDrive(ref j, ref jp, ref SA, A, ref SB, B, axis, h);
+            if (j.EnableDrive != 0) HingeDrive(ref j, ref jp, ref SA, A, ref SB, B, axis, soft, useBias, h);
         }
 
-        static void HingeDrive(ref Joint j, ref JointPrep jp, ref BodyState SA, in SolverBody A, ref BodyState SB, in SolverBody B, V3 axis, float h)
+        static void HingeDrive(ref Joint j, ref JointPrep jp, ref BodyState SA, in SolverBody A, ref BodyState SB, in SolverBody B, V3 axis, Soft soft, bool useBias, float h)
         {
-            float k = M.Dot(axis, A.InvI * axis) + M.Dot(axis, B.InvI * axis) + jp.DriveGamma;
+            float invMass = M.Dot(axis, A.InvI * axis) + M.Dot(axis, B.InvI * axis);
+            float k = invMass + jp.DriveGamma;
             if (k <= 0f) return;
             float angle = jp.Angle0 + M.Dot(SB.Th - SA.Th, axis);
-            float e = WrapAngle(angle - j.Drive.TargetPosition);
+            float target = j.Drive.TargetPosition;
+            float e = angle - target;
+            bool stops = j.EnableLimit != 0 && j.UpperAngle - j.LowerAngle < M.TwoPi;
+            bool reachable = stops && target >= j.LowerAngle && target <= j.UpperAngle;
+            if (!reachable) e = WrapAngle(e);
             float cdot = M.Dot(SB.W - SA.W, axis);
             float l = -(cdot + e * jp.DriveBeta + j.AxialImpulse * jp.DriveGamma) / k;
             float acc = j.AxialImpulse + l;
@@ -778,9 +783,32 @@ namespace Py
                 float lim = j.Drive.MaxTorque * h;
                 acc = M.Clamp(acc, -lim, lim);
             }
+            if (stops && !reachable) acc = YieldToLimit(j, acc, cdot, angle, angle - e, invMass, soft, useBias, h);
             l = acc - j.AxialImpulse;
             j.AxialImpulse = acc;
             ApplyAngular(ref SA, A, ref SB, B, axis * l);
+        }
+
+        const float LimitApproach = 0.5f;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static float YieldToLimit(in Joint j, float acc, float cdot, float angle, float target, float invMass, Soft soft, bool useBias, float h)
+        {
+            float side = target > j.UpperAngle ? 1f : -1f;
+            float push = acc * side;
+            if (push <= 0f || invMass <= 0f) return acc;
+            float held = j.AxialImpulse * side;
+            float speed = cdot * side;
+            float gap = side > 0f ? j.UpperAngle - angle : angle - j.LowerAngle;
+            float approach = gap > 0f ? gap * LimitApproach / h : gap * soft.BiasRate;
+            float most;
+            if (useBias) most = held + (approach - speed) * soft.MassScale / invMass - held * soft.ImpulseScale;
+            else
+            {
+                float steady = M.Max(approach - held * invMass * soft.ImpulseScale / soft.MassScale, 0f);
+                most = held + (steady - speed) / invMass;
+            }
+            return side * M.Max(M.Min(push, most), 0f);
         }
 
         static void WarmStartDof(ref Joint j, ref JointPrep jp, ref BodyState SA, in SolverBody A, ref BodyState SB, in SolverBody B, V3 rA, V3 rB)

@@ -143,6 +143,198 @@ public class DriveRelaxTests
         finally { w.Dispose(); }
     }
 
+    [Theory]
+    [InlineData(1, 20000f, 1.2f, false, 22f)]
+    [InlineData(1, 200000f, 1.2f, false, 22f)]
+    [InlineData(1, 200000f, 1.2f, true, 30f)]
+    [InlineData(2, 200f, 3f, false, 16.5f)]
+    [InlineData(2, 200000f, 1.2f, false, 5.19f)]
+    [InlineData(2, 200000f, -1.2f, true, 15f)]
+    [InlineData(4, 200000f, -2.5f, true, 11f)]
+    public void AServoAimedPastItsLimitStopsAtTheLimit(int substeps, float stiffness, float target, bool betweenTwoBodies, float fastest)
+    {
+        var w = World.Create();
+        try
+        {
+            w.Gravity = V3.Zero;
+            w.Substeps = substeps;
+            int shape = w.Shapes.AddBox(new V3(0.3f, 0f, 0f), new V3(0.3f, 0.05f, 0.05f), Q.Identity);
+            var frame = new Pose(M.AxisAngle(V3.Forward, 0.5f * M.Pi), V3.Zero);
+            int parent = Joint.World;
+            if (betweenTwoBodies)
+            {
+                parent = w.AddDynamic(w.Shapes.AddBox(V3.Zero, new V3(0.2f), Q.Identity), Pose.Identity, 5f, new Filter(1, 0, 0));
+                w.AddJoint(Joint.Fixed(Joint.World, Pose.Identity, parent, Pose.Identity));
+            }
+            int bar = w.AddDynamic(shape, Pose.Identity, 2f, new Filter(1, 0, 0));
+            var servo = Joint.Servo(parent, frame, bar, frame, target, stiffness, 30f, 0f);
+            servo.EnableLimit = 1;
+            servo.LowerAngle = -0.5f;
+            servo.UpperAngle = 0.5f;
+            w.AddJoint(servo);
+            float peak = 0f, farthest = 0f, rest = 0f, angle = 0f;
+            for (int t = 0; t < 600; t++)
+            {
+                w.Step();
+                var from = betweenTwoBodies ? w.Bodies[parent].Pose.rot : Q.Identity;
+                angle = M.Length(M.AngularDelta(from, w.Bodies[bar].Pose.rot));
+                float spin = M.Length(w.Motions[bar].Angular);
+                peak = MathF.Max(peak, spin);
+                farthest = MathF.Max(farthest, angle);
+                if (t >= 500) rest = MathF.Max(rest, spin);
+            }
+            Assert.InRange(peak, 0f, fastest);
+            Assert.InRange(farthest, 0f, 0.52f);
+            Assert.InRange(angle, 0.499f, 0.501f);
+            Assert.InRange(rest, 0f, 1e-3f);
+        }
+        finally { w.Dispose(); }
+    }
+
+    [Theory]
+    [InlineData(1, 0.3f, 5000f, 0.6f)]
+    [InlineData(1, 0.3f, 20000f, 0.6f)]
+    [InlineData(2, 0.1f, 5000f, -2.5f)]
+    [InlineData(2, 0.3f, 20000f, 1.2f)]
+    [InlineData(4, 0.3f, 200000f, 1.2f)]
+    public void AChainOfServosAimedPastTheirLimitsComesToRestAtThem(int substeps, float half, float stiffness, float target)
+    {
+        var w = World.Create();
+        try
+        {
+            w.Substeps = substeps;
+            w.Solver.SleepVelocity = -1f;
+            int shape = w.Shapes.AddBox(new V3(half, 0f, 0f), new V3(half, 0.05f, 0.05f), Q.Identity);
+            var axle = M.AxisAngle(V3.Up, -0.5f * M.Pi);
+            Span<int> links = stackalloc int[3];
+            int parent = Joint.World;
+            for (int i = 0; i < links.Length; i++)
+            {
+                var end = new V3(i == 0 ? 0f : 2f * half, 0f, 0f);
+                links[i] = w.AddDynamic(shape, new Pose(Q.Identity, new V3(2f * half * i, 0f, 0f)), 2f, new Filter(1, 0, 0));
+                var servo = Joint.Servo(parent, new Pose(axle, end), links[i], new Pose(axle, V3.Zero), target, stiffness, 30f, 0f);
+                servo.EnableLimit = 1;
+                servo.LowerAngle = -0.5f;
+                servo.UpperAngle = 0.5f;
+                w.AddJoint(servo);
+                parent = links[i];
+            }
+            for (int t = 0; t < 900; t++) w.Step();
+            var from = Q.Identity;
+            foreach (int link in links)
+            {
+                Assert.InRange(M.Length(w.Motions[link].Angular), 0f, 0.01f);
+                Assert.InRange(M.Length(M.AngularDelta(from, w.Bodies[link].Pose.rot)), 0.48f, 0.51f);
+                from = w.Bodies[link].Pose.rot;
+            }
+        }
+        finally { w.Dispose(); }
+    }
+
+    [Fact]
+    public void ASpringAimedPastItsLimitStillPressesAgainstIt()
+    {
+        var w = World.Create();
+        try
+        {
+            int shape = w.Shapes.AddBox(new V3(0.5f, 0f, 0f), new V3(0.5f, 0.05f, 0.05f), Q.Identity);
+            var axle = new Pose(M.AxisAngle(V3.Up, -0.5f * M.Pi), V3.Zero);
+            int bar = w.AddDynamic(shape, Pose.Identity, 2f, Filter.Default);
+            var spring = Joint.Servo(Joint.World, axle, bar, axle, 1f, 20f, 2f, 0f);
+            spring.EnableLimit = 1;
+            spring.LowerAngle = -0.5f;
+            spring.UpperAngle = 0f;
+            w.AddJoint(spring);
+            for (int t = 0; t < 600; t++) w.Step();
+            Assert.InRange(M.Length(M.AngularDelta(Q.Identity, w.Bodies[bar].Pose.rot)), 0f, 0.01f);
+        }
+        finally { w.Dispose(); }
+    }
+
+    [Fact]
+    public void AServoOnABodyThatCannotTurnStaysFinite()
+    {
+        var w = World.Create();
+        try
+        {
+            int shape = w.Shapes.AddBox(V3.Zero, new V3(0.25f), Q.Identity);
+            int box = w.AddDynamic(shape, Pose.Identity, 1f, Filter.Default);
+            w.MotionRef(box).InvInertia = V3.Zero;
+            var servo = Joint.Servo(Joint.World, Pose.Identity, box, Pose.Identity, 1.2f, 20000f, 30f, 0f);
+            servo.EnableLimit = 1;
+            servo.LowerAngle = -0.5f;
+            servo.UpperAngle = 0.5f;
+            int joint = w.AddJoint(servo);
+            for (int t = 0; t < 60; t++) w.Step();
+            Assert.True(float.IsFinite(w.Joints[joint].AxialImpulse));
+            Assert.InRange(M.Length(w.Bodies[box].Pose.pos), 0f, 0.01f);
+        }
+        finally { w.Dispose(); }
+    }
+
+    [Theory]
+    [InlineData(200f)]
+    [InlineData(200000f)]
+    public void AServoMoreThanHalfATurnFromItsTargetTurnsBackInsteadOfCrossingTheStop(float stiffness)
+    {
+        var w = World.Create();
+        try
+        {
+            w.Gravity = V3.Zero;
+            w.Solver.SleepVelocity = -1f;
+            int shape = w.Shapes.AddBox(new V3(0.3f, 0f, 0f), new V3(0.3f, 0.05f, 0.05f), Q.Identity);
+            var frame = new Pose(M.AxisAngle(V3.Forward, 0.5f * M.Pi), V3.Zero);
+            int bar = w.AddDynamic(shape, Pose.Identity, 2f, Filter.Default);
+            var servo = Joint.Servo(Joint.World, frame, bar, frame, 2.4f, stiffness, 30f, 0f);
+            servo.EnableLimit = 1;
+            servo.LowerAngle = -2.5f;
+            servo.UpperAngle = 2.5f;
+            int joint = w.AddJoint(servo);
+            float Angle()
+            {
+                var turn = M.Conjugate(frame.rot) * (w.Bodies[bar].Pose.rot * frame.rot);
+                return 2f * M.Atan2(turn.x, turn.w);
+            }
+            for (int t = 0; t < 300; t++) w.Step();
+            Assert.InRange(Angle(), 2.399f, 2.401f);
+            w.Joints[joint].Drive.TargetPosition = -2.4f;
+            for (int t = 0; t < 300; t++) w.Step();
+            Assert.InRange(Angle(), -2.401f, -2.399f);
+        }
+        finally { w.Dispose(); }
+    }
+
+    [Fact]
+    public void AServoAimedInsideItsLimitsMovesAsIfItHadNone()
+    {
+        ulong Digest(byte limited)
+        {
+            var w = World.Create();
+            try
+            {
+                int shape = w.Shapes.AddBox(new V3(0.3f, 0f, 0f), new V3(0.3f, 0.05f, 0.05f), Q.Identity);
+                var frame = new Pose(M.AxisAngle(V3.Forward, 0.5f * M.Pi), V3.Zero);
+                int bar = w.AddDynamic(shape, Pose.Identity, 2f, Filter.Default);
+                var servo = Joint.Servo(Joint.World, frame, bar, frame, 0.3f, 2000f, 30f, 0f);
+                servo.EnableLimit = limited;
+                servo.LowerAngle = -0.5f;
+                servo.UpperAngle = 0.5f;
+                w.AddJoint(servo);
+                ulong digest = 0;
+                for (int t = 0; t < 120; t++)
+                {
+                    w.Step();
+                    var turn = w.Bodies[bar].Pose.rot;
+                    foreach (float part in new[] { turn.x, turn.y, turn.z, turn.w })
+                        digest = digest * 31 + BitConverter.SingleToUInt32Bits(part);
+                }
+                return digest;
+            }
+            finally { w.Dispose(); }
+        }
+        Assert.Equal(Digest(0), Digest(1));
+    }
+
     [Fact]
     public void AStiffGrabWithAnAngularHoldReachesItsTargetAndStopsAtOneSubstep()
     {
