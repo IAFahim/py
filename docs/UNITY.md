@@ -254,7 +254,7 @@ Windows 11, Ryzen 5 8500G (6 cores, 12 threads), Unity 7000.0.0b2, CoreCLR playe
 | 100,000 | 4 | 27.610 | 8.048 | 7.903 |
 | 100,000 | 12 | 27.681 | 3.403 | 3.403 |
 
-`ScheduleRaycasts` gives the bits of the one call. With 4 threads or more it is 3 to 8 times faster from 4,096 rays up, and at 256 rays there is nothing to gain. In this player it is not faster than a job that calls `CastRay` once per index. That job rebuilds each ray from start and end, and 6 of 100,000 rays then differ from the one call by body or by more than 1 mm.
+`ScheduleRaycasts` gives the bits of the one call. With 4 threads or more it is 3 to 8 times faster from 4,096 rays up, and at 256 rays there is nothing to gain. Against a job that calls `CastRay` once per index, neither is clearly faster in this player: at 4,096 and 100,000 rays the two are within 3% of each other, except at 4,096 rays on 4 threads, where `ScheduleRaycasts` takes about 10% less time. That job rebuilds each ray from start and end, and 6 of 100,000 rays then differ from the one call by body or by more than 1 mm.
 
 To run it, build the player of `benchmarks/Py.Unity.Bench` and add `-pybench-only batch`.
 
