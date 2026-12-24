@@ -319,6 +319,39 @@ public unsafe class PoweredRagdollTests
     }
 
     [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void AStiffRawDrivePastTheConeStaysBoundedAndComesToRest(int substeps)
+    {
+        var w = World.Create();
+        try
+        {
+            w.Gravity = V3.Zero;
+            w.Substeps = substeps;
+            int shape = w.Shapes.AddCapsule(new V3(0.1f, 0f, 0f), new V3(0.4f, 0f, 0f), 0.1f);
+            int arm = w.AddDynamic(shape, Pose.Identity, 2f, Filter.Default);
+            var j = Joint.ConeTwist(Joint.World, Pose.Identity, arm, Pose.Identity, 0.6f, -0.25f, 0.25f);
+            j.EnableDrive = 1;
+            j.Drive.Target = M.AxisAngle(M.Normalize(new V3(0.3f, 0.2f, 1f)), 2.6f);
+            j.Drive.Stiffness = 10000f;
+            j.Drive.Damping = 30f;
+            w.AddJoint(j);
+            float peak = 0f, rest = 0f;
+            for (int t = 0; t < 600; t++)
+            {
+                w.Step();
+                float spin = M.Length(w.Motions[arm].Angular);
+                peak = MathF.Max(peak, spin);
+                if (t >= 500) rest = MathF.Max(rest, spin);
+            }
+            Assert.InRange(peak, 0f, 300f);
+            Assert.InRange(rest, 0f, 1e-3f);
+            Assert.InRange(M.Length(w.Bodies[arm].Pose.pos), 0f, 1e-4f);
+        }
+        finally { w.Dispose(); }
+    }
+
+    [Theory]
     [InlineData(0.5f, 800f, 120f)]
     [InlineData(2f, 800f, 300f)]
     [InlineData(1f, 40000f, 100f)]

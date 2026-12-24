@@ -172,8 +172,8 @@ public unsafe class ParallelJointTests
     }
 
     [Theory]
-    [InlineData(false, 0xCFD09BCE1EA8956Eul)]
-    [InlineData(true, 0x4C6C9EF2F2EF3936ul)]
+    [InlineData(false, 0x8C7281410CEBE9D9ul)]
+    [InlineData(true, 0x256327B0F573DF01ul)]
     public void KeepsTheSerialSolveOrder(bool sleep, ulong last)
     {
         Assert.Equal(last, Run(sleep, _ => 4)[Ticks - 1]);
