@@ -122,12 +122,7 @@ namespace Py
                         }
                         if (j.EnableDrive != 0)
                         {
-                            float k = j.Drive.Stiffness, c = j.Drive.Damping;
-                            float den = h * (c + h * k);
-                            jp.DriveGamma = den > 0f ? 1f / den : 0f;
-                            jp.DriveBeta = h * k * jp.DriveGamma;
-                            var g = new M3(new V3(jp.DriveGamma, 0f, 0f), new V3(0f, jp.DriveGamma, 0f), new V3(0f, 0f, jp.DriveGamma));
-                            jp.DriveMass = Mat.Inverse(Mat.Add(angK, g));
+                            DriveRates(j.Drive, h, ref jp);
                             jp.Drive0 = M.AngularDelta(qa * j.Drive.Target, qb);
                         }
                         break;
@@ -138,7 +133,7 @@ namespace Py
                             active--;
                             break;
                         }
-                        PrepareGrab(ref j, ref jp, qa, qb, angK, h);
+                        PrepareGrab(ref j, ref jp, qa, qb, h);
                         break;
                 }
             }
@@ -624,7 +619,7 @@ namespace Py
                     SolvePrismatic(ref j, ref jp, ref SA, A, ref SB, B, rA, rB, d, soft, useBias, h, invH);
                     return;
                 case JointType.Grab:
-                    if (useBias) SolveGrab(ref j, jp, ref SA, A, ref SB, B, rA, rB, d, h);
+                    SolveGrab(ref j, jp, ref SA, A, ref SB, B, rA, rB, d, h);
                     return;
                 case JointType.Hinge:
                     SolveHinge(ref j, ref jp, ref SA, A, ref SB, B, soft, useBias, h, invH);
@@ -639,7 +634,7 @@ namespace Py
                     break;
                 }
                 default:
-                    if (j.EnableDrive != 0 && useBias) SolveAngularDrive(ref j, jp, ref SA, A, ref SB, B, h);
+                    if (j.EnableDrive != 0) SolveAngularDrive(ref j, jp, ref SA, A, ref SB, B, h);
                     if (j.EnableLimit != 0) SolveConeTwist(ref j, ref jp, ref SA, A, ref SB, B, soft, useBias, invH);
                     break;
             }
@@ -658,7 +653,7 @@ namespace Py
         {
             var e = jp.Drive0 + SB.Th - SA.Th;
             var cdot = SB.W - SA.W;
-            var l = -(jp.DriveMass * (cdot + e * jp.DriveBeta + j.AngularImpulse * jp.DriveGamma));
+            var l = -(SoftMass(Mat.Add(A.InvI, B.InvI), jp.DriveGamma) * (cdot + e * jp.DriveBeta + j.AngularImpulse * jp.DriveGamma));
             var acc = j.AngularImpulse + l;
             float lim = j.Drive.MaxTorque * h;
             if (j.Drive.MaxTorque > 0f) acc = M.ClampLength(acc, lim);
@@ -766,7 +761,7 @@ namespace Py
                 else j.AngularImpulse.y += l;
                 ApplyAngular(ref SA, A, ref SB, B, b * l);
             }
-            if (j.EnableDrive != 0 && useBias) HingeDrive(ref j, ref jp, ref SA, A, ref SB, B, axis, h);
+            if (j.EnableDrive != 0) HingeDrive(ref j, ref jp, ref SA, A, ref SB, B, axis, h);
         }
 
         static void HingeDrive(ref Joint j, ref JointPrep jp, ref BodyState SA, in SolverBody A, ref BodyState SB, in SolverBody B, V3 axis, float h)
@@ -912,7 +907,7 @@ namespace Py
             var ax = MakeLine(A, B, arm, rB, axis);
             float axisMass = ax.K > 0f ? 1f / ax.K : 0f;
             float s = M.Dot(d, axis);
-            if (j.EnableDrive != 0 && useBias)
+            if (j.EnableDrive != 0)
             {
                 float k = ax.K + jp.DriveGamma;
                 if (k > 0f)

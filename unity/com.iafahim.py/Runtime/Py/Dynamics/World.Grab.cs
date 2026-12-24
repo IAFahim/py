@@ -43,7 +43,7 @@ namespace Py
         }
 
         [SkipLocalsInit]
-        static void PrepareGrab(ref Joint j, ref JointPrep jp, Q qa, Q qb, in M3 angK, float h)
+        static void PrepareGrab(ref Joint j, ref JointPrep jp, Q qa, Q qb, float h)
         {
             j.LinearImpulse = j.GrabStiffness > 0f || j.GrabDamping > 0f
                 ? M.ClampLength(j.LinearImpulse, j.GrabMaxForce * h)
@@ -51,7 +51,6 @@ namespace Py
             if (j.EnableDrive != 0 && j.Drive.MaxTorque > 0f)
             {
                 DriveRates(j.Drive, h, ref jp);
-                jp.DriveMass = SoftMass(angK, jp.DriveGamma);
                 jp.Drive0 = M.AngularDelta(qa, qb * j.Drive.Target);
                 j.AngularImpulse = M.ClampLength(j.AngularImpulse, j.Drive.MaxTorque * h);
             }

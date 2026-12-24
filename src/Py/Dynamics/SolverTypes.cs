@@ -95,7 +95,6 @@ namespace Py
         public V3 RB;
         public V3 D0;
         public M3 AngMass;
-        public M3 DriveMass;
         public V3 Axis;
         public V3 Perp1;
         public V3 Perp2;
