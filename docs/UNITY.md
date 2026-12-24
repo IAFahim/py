@@ -238,6 +238,26 @@ Rules:
 - Compile your own jobs that step or query py with `[BurstCompile(FloatPrecision.High, FloatMode.Strict)]`. `Fast` and `Deterministic` change results (`Deterministic` flushes tiny numbers to zero, .NET does not).
 - Burst compiles `~v` on a `Vector128`/`Vector256` to all ones, without an error. Use `Wide.Not`. `BurstTrapTests` scans the built assemblies for it and for the other vector calls Burst gets wrong.
 
+### Batched raycasts, measured
+
+Windows 11, Ryzen 5 8500G (6 cores, 12 threads), Unity 7000.0.0b2, CoreCLR player with Burst, 24 December 2026. Rays fall into a field of 10,000 bodies. Median ms of one cast of all the rays: the median of 3 rounds, each the median of 9 casts. Threads counts the main thread.
+
+| Rays | Threads | `World.CastRays`, one call | `PyJobs.ScheduleRaycasts` | One `CastRay` per job index, batch 64 |
+|---|---|---|---|---|
+| 256 | 1 | 0.029 | 0.029 | 0.031 |
+| 256 | 4 | 0.029 | 0.030 | 0.031 |
+| 256 | 12 | 0.030 | 0.035 | 0.031 |
+| 4,096 | 1 | 0.988 | 0.986 | 0.989 |
+| 4,096 | 4 | 0.996 | 0.309 | 0.342 |
+| 4,096 | 12 | 1.004 | 0.178 | 0.174 |
+| 100,000 | 1 | 25.654 | 25.850 | 26.578 |
+| 100,000 | 4 | 27.610 | 8.048 | 7.903 |
+| 100,000 | 12 | 27.681 | 3.403 | 3.403 |
+
+`ScheduleRaycasts` gives the bits of the one call. With 4 threads or more it is 3 to 8 times faster from 4,096 rays up, and at 256 rays there is nothing to gain. In this player it is not faster than a job that calls `CastRay` once per index. That job rebuilds each ray from start and end, and 6 of 100,000 rays then differ from the one call by body or by more than 1 mm.
+
+To run it, build the player of `benchmarks/Py.Unity.Bench` and add `-pybench-only batch`.
+
 ### Measure the shared step
 
 Nothing in this repository runs Unity, so these numbers have to come from the Editor or a player. The question is how busy the job threads are while py steps next to other systems, and what the step costs.
