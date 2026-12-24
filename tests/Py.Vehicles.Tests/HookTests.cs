@@ -78,6 +78,25 @@ namespace Py.Vehicles.Tests
             }
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void WheelsReportTheSurfacesOfTheirHeightfieldCells(bool shapeCast)
+        {
+            using WorldFleet fleet = new WorldFleet(1, shapeWheels: shapeCast);
+            ushort mud = fleet.World.AddMaterial(Material.Default);
+            ushort grass = fleet.World.AddMaterial(Material.Default);
+            int shape = fleet.World.Shapes.AddHeightfield([0, 0, 0, 0, 0, 0], 3, 2, new V3(4, 1, 8), [mud, grass]);
+            Assert.True(fleet.World.TrySetCollider(fleet.Ground, shape, 0, Filter.Default));
+            fleet.World.BodyRef(fleet.Ground).Pose = new Pose(Q.Identity, new V3(-4, 0, -4));
+            for (int f = 0; f < 10; f++) fleet.Step(Dt);
+            for (int w = 0; w < 4; w++)
+            {
+                Assert.Equal(1, fleet.Contacts[w].Grounded);
+                Assert.Equal((uint)(w % 2 == 0 ? mud : grass), fleet.Contacts[w].Surface);
+            }
+        }
+
         [Fact]
         public void ADisabledVehicleKeepsItsStateAndPushesNothing()
         {

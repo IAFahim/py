@@ -60,6 +60,8 @@ namespace Py
         internal Shape* SurfaceShapes;
         internal Tri* Triangles;
         internal MaterialPair* MaterialPairs;
+        internal ushort* CellMaterials;
+        internal Buf<ushort> ChildMaterials;
     }
 
     public unsafe struct SweepJob
@@ -848,20 +850,6 @@ namespace Py
             public readonly bool UsesSurfaces => true;
         }
 
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static Tri* MeshTriangles(in PrepareJob job, int shape)
-        {
-            ref var s = ref job.SurfaceShapes[shape];
-            return s.Type == ShapeType.Mesh ? job.Triangles + s.Data2 : null;
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static ushort ContactMaterial(Tri* triangles, int key, ushort fallback)
-        {
-            ushort material = triangles == null ? (ushort)0 : triangles[key].Material;
-            return material == 0 ? fallback : material;
-        }
-
         [SkipLocalsInit]
         static int Prepare<T>(in PrepareJob job, int start, int end, out bool bouncy, out bool reports) where T : struct, IContactMaterials
         {
@@ -887,13 +875,13 @@ namespace Py
                 while (warmEnd < warmCount && warm[warmEnd].BodyA == a && warm[warmEnd].BodyB == b) warmEnd++;
                 ushort materialA = bodies[a].Material, materialB = bodies[b].Material;
                 CombineMaterials(job.Materials, materialA, materialB, out float bodyFriction, out float bodyRestitution);
-                Tri* trianglesA = null, trianglesB = null;
+                SurfaceMaterialLookup surfaceLookupA = default, surfaceLookupB = default;
                 if (default(T).UsesSurfaces)
                 {
                     if (job.SurfaceShapes != null)
                     {
-                        trianglesA = MeshTriangles(job, bodies[a].Shape);
-                        trianglesB = MeshTriangles(job, bodies[b].Shape);
+                        surfaceLookupA = ShapeStore.Surface(job.SurfaceShapes[bodies[a].Shape], job.Triangles, job.CellMaterials, job.ChildMaterials);
+                        surfaceLookupB = ShapeStore.Surface(job.SurfaceShapes[bodies[b].Shape], job.Triangles, job.CellMaterials, job.ChildMaterials);
                     }
                     if (job.MaterialPairCount != 0)
                         MaterialPair.Apply(job.MaterialPairs, job.MaterialPairCount, materialA, materialB, ref bodyFriction, ref bodyRestitution);
@@ -908,10 +896,10 @@ namespace Py
                     int mi = info.FirstConstraint + k;
                     ref var m = ref job.Manifolds[mi];
                     float friction = bodyFriction, restitution = bodyRestitution;
-                    if (default(T).UsesSurfaces && (trianglesA != null || trianglesB != null))
+                    if (default(T).UsesSurfaces && (surfaceLookupA.Count != 0 || surfaceLookupB.Count != 0))
                     {
-                        ushort surfaceA = ContactMaterial(trianglesA, m.KeyA, materialA);
-                        ushort surfaceB = ContactMaterial(trianglesB, m.KeyB, materialB);
+                        ushort surfaceA = surfaceLookupA.Resolve(m.KeyA, materialA);
+                        ushort surfaceB = surfaceLookupB.Resolve(m.KeyB, materialB);
                         if (surfaceA != materialA || surfaceB != materialB)
                         {
                             CombineMaterials(job.Materials, surfaceA, surfaceB, out friction, out restitution);

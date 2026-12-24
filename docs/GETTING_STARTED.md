@@ -249,9 +249,9 @@ public static bool SetBarrier(ref World world, int body, int open, int closed, u
 
 `Step` refreshes the broadphase. For queries between editing and stepping, call `world.UpdateBroadphase()` once after the edits. Enable `BodyFlags.ReportContacts` or `BodyFlags.ReportTriggers` on a participant to receive events. When a touching pair switches between a solid contact and a trigger, it reports a leave for the old response followed by an enter for the new one. The world snapshot stores the selected shape index, material and filter. Replay uses the same preloaded shape collection.
 
-### Give a mesh different surfaces
+### Give terrain and compound children different surfaces
 
-Register a world material for each surface and pass one material ID per index triplet to `AddMesh` or `AddClosedMesh`. An empty span or a zero ID inherits the material on the body. Use the nonzero IDs for ice, grass and other patches. Hits on these triangles report the surface ID, which wheel grip tables and character material tags can read.
+Register a world material for each surface. Pass one material ID per index triplet to `AddMesh` or `AddClosedMesh`, one per cell to `AddHeightfield`, or one per child to `AddCompound`. An empty span or a zero ID inherits the material on the body. Contacts use the resulting friction and restitution, and query hits report the effective ID for wheel grip tables and character material tags.
 
 ```csharp
     public static int AddTerrain(ref World world, out ushort rubberId)
@@ -270,9 +270,13 @@ Register a world material for each surface and pass one material ID per index tr
     }
 ```
 
-Assign `rubberId` to the body whose contacts should use the rubber and ice override. `SetMaterialPair` sets friction and restitution for either ordering of those IDs. Missing pairs use the two materials' combine policies. Use `TryGetMaterialPair` to read an override and `RemoveMaterialPair` to restore the combine policies. Change overrides between ticks after the current jobs finish. World snapshots capture the overrides. Mesh material IDs are part of the shape asset.
+For a heightfield of `sizeX` by `sizeZ` samples, supply `(sizeX - 1) * (sizeZ - 1)` IDs. Order cells by row along Z, with X increasing within each row. Both triangles of a cell use the same material, and their hit keys are `2 * cellIndex` and `2 * cellIndex + 1`. For example, `world.Shapes.AddHeightfield(heights, 3, 2, scale, new ushort[] { iceId, grassId })` paints the first cell ice and the second grass.
 
-Use the same collision response for the mesh body and its surface materials. The body's response and filters govern broad-phase admission and contact events. Compound shapes use the body's material for their children.
+For a compound, supply materials in the same order as the `ChildShape` span. The hit key is the immediate child's index. For example, `world.Shapes.AddCompound(children, new ushort[] { 0, metalId })` creates a two-child crate whose first child inherits the crate material and whose second uses metal.
+
+Assign `rubberId` to the body whose contacts should use the rubber and ice override. `SetMaterialPair` sets friction and restitution for either ordering of those IDs. Missing pairs use the two materials' combine policies. Use `TryGetMaterialPair` to read an override and `RemoveMaterialPair` to restore the combine policies. Change overrides between ticks after the current jobs finish. World snapshots capture the overrides. The builders copy surface IDs into the shape asset, which must be available for rollback and pose-history queries.
+
+Use the same collision response for the body and its surface materials. The body's response and filters govern broad-phase admission and contact events.
 
 ## 5. Joints
 

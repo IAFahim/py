@@ -14,7 +14,11 @@ namespace Py
         public Buf<int> NodeItems;
         public Buf<float> Heights;
         public Buf<ChildShape> Children;
+        internal Buf<ushort> CellMaterials;
+        internal Buf<ushort> ChildMaterials;
         internal int MaterialTriangles;
+
+        internal readonly bool HasSurfaceMaterials => MaterialTriangles != 0 || CellMaterials.Length != 0 || ChildMaterials.Length != 0;
 
         public static ShapeStore Create()
         {
@@ -28,11 +32,29 @@ namespace Py
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public readonly ushort HitMaterial(int shape, int key, ushort fallback)
         {
-            if (MaterialTriangles == 0) return fallback;
+            if (!HasSurfaceMaterials) return fallback;
             ref var s = ref Shapes.Ptr[shape];
-            if (s.Type != ShapeType.Mesh || (uint)key >= (uint)s.Count2) return fallback;
+            if (s.Type != ShapeType.Mesh)
+                return s.Type < ShapeType.Heightfield ? fallback : ContainerHitMaterial(s, key, fallback);
+            if ((uint)key >= (uint)s.Count2) return fallback;
             ushort material = Triangles.Ptr[s.Data2 + key].Material;
             return material == 0 ? fallback : material;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        readonly ushort ContainerHitMaterial(in Shape shape, int key, ushort fallback) =>
+            Surface(shape, null, CellMaterials.Ptr, ChildMaterials).Resolve(key, fallback);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static SurfaceMaterialLookup Surface(in Shape shape, Tri* triangles, ushort* cells, in Buf<ushort> children)
+        {
+            if (shape.Type == ShapeType.Mesh)
+                return new SurfaceMaterialLookup { Triangles = triangles + shape.Data2, Count = shape.Count2 };
+            if (shape.Type == ShapeType.Heightfield && shape.Data2 != 0)
+                return new SurfaceMaterialLookup { Materials = cells + shape.Data2 - 1, Count = (shape.Count - 1) * (shape.Count2 - 1), KeyShift = 1 };
+            if (shape.Type == ShapeType.Compound && shape.Data2 < children.Length)
+                return new SurfaceMaterialLookup { Materials = children.Ptr + shape.Data2, Count = shape.Count2 };
+            return default;
         }
 
         public int AddSphere(V3 center, float radius)
@@ -154,6 +176,31 @@ namespace Py
             NodeItems.Dispose();
             Heights.Dispose();
             Children.Dispose();
+            CellMaterials.Dispose();
+            ChildMaterials.Dispose();
+        }
+    }
+
+    internal unsafe struct SurfaceMaterialLookup
+    {
+        public Tri* Triangles;
+        public ushort* Materials;
+        public int Count;
+        public int KeyShift;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public readonly ushort Read(int key)
+        {
+            int index = key >> KeyShift;
+            if ((uint)index >= (uint)Count) return 0;
+            return Triangles != null ? Triangles[index].Material : Materials[index];
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public readonly ushort Resolve(int key, ushort fallback)
+        {
+            ushort material = Read(key);
+            return material == 0 ? fallback : material;
         }
     }
 }

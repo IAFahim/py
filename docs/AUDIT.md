@@ -14,10 +14,10 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Module | Types | Methods | Kernels | Wrappers | Benchmarked | Missing | Alloc yes | Alloc no | Alloc measured | Alloc unknown | SIMD |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Py | 80 | 649 | 359 | 69 | 649 | 0 | 475 | 0 | 173 | 1 | 197 |
+| Py | 80 | 651 | 359 | 69 | 651 | 0 | 475 | 0 | 175 | 1 | 199 |
 | Py.Character | 35 | 248 | 109 | 37 | 248 | 0 | 109 | 0 | 139 | 0 | 49 |
 | Py.Vehicles | 23 | 117 | 69 | 20 | 117 | 0 | 94 | 0 | 20 | 3 | 18 |
-| all | 138 | 1014 | 537 | 126 | 1014 | 0 | 678 | 0 | 332 | 4 | 264 |
+| all | 138 | 1016 | 537 | 126 | 1016 | 0 | 678 | 0 | 334 | 4 | 266 |
 
 ## Py
 
@@ -779,18 +779,20 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 |---|---|---|---|---|
 | `ShapeStore.AddMesh(ReadOnlySpan<V3>, ReadOnlySpan<int>, float)` | instance | Py.Bench: Program.Main | measured | via M.Min |
 | `ShapeStore.AddMesh(ReadOnlySpan<V3>, ReadOnlySpan<int>, ReadOnlySpan<ushort>, float)` | wrapper -> M.Min | Py.Micro: SurfaceMaterialBench.AddMeshWithMaterials | measured | via M.Min |
-| `ShapeStore.AddHeightfield(ReadOnlySpan<float>, int, int, V3, float)` | wrapper -> M.Min | Py.Micro: NetPartsBench.CreateServerAndClientDispose; Py.Micro: NetPartsBench.SimStep; +1 more | measured | via M.Max |
-| `ShapeStore.AddCompound(ReadOnlySpan<ChildShape>)` | wrapper -> M.Length | Py.Micro: ShapeBuildBench.AddCompound4 | measured | via M.Min |
+| `ShapeStore.AddHeightfield(ReadOnlySpan<float>, int, int, V3, float)` | instance | Py.Micro: NetPartsBench.CreateServerAndClientDispose; Py.Micro: NetPartsBench.SimStep; +2 more | measured | via M.Max |
+| `ShapeStore.AddHeightfield(ReadOnlySpan<float>, int, int, V3, ReadOnlySpan<ushort>, float)` | wrapper -> M.Min | Py.Micro: SurfaceMaterialBench.AddHeightfieldWithMaterials | measured | via M.Max |
+| `ShapeStore.AddCompound(ReadOnlySpan<ChildShape>)` | instance | Py.Micro: SurfaceMaterialBench.AddCompound; Py.Micro: ShapeBuildBench.AddCompound4 | measured | via M.Min |
+| `ShapeStore.AddCompound(ReadOnlySpan<ChildShape>, ReadOnlySpan<ushort>)` | wrapper -> M.Length | Py.Micro: SurfaceMaterialBench.AddCompoundWithMaterials | measured | via M.Min |
 | `ShapeStore.AddConvexHull(ReadOnlySpan<V3>, float)` | wrapper -> M.Max | Py.Micro: ShapeBuildBench.AddConvexHull32 | measured | via M.Max |
 | `ShapeStore.AddClosedMesh(ReadOnlySpan<V3>, ReadOnlySpan<int>, float)` | instance | Py.Micro: MeshPairBench.AddClosedMesh | measured | via M.Max |
 | `ShapeStore.AddClosedMesh(ReadOnlySpan<V3>, ReadOnlySpan<int>, ReadOnlySpan<ushort>, float)` | instance | Py.Micro: SurfaceMaterialBench.AddClosedMeshWithMaterials | measured | via M.Max |
 | `ShapeStore.MeshMass(int)` | instance | Py.Micro: MeshPairBench.MeshMass | measured | via M.Max |
 | `ShapeStore.ClosedMeshMass(V3*, int, Tri*, int, int, Aabb, out bool)` | kernel | Py.Micro: MeshPairBench.ClosedMeshMass | measured | via M.Max |
-| `ShapeStore.Create()` | kernel | Py.Micro: MeshPairBench.AddClosedMesh; Py.Micro: SurfaceMaterialBench.AddMeshWithMaterials; +2 more | measured | no |
-| `ShapeStore.HitMaterial(int, int, ushort)` | instance | Py.Micro: SurfaceMaterialBench.HitMaterial | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | no |
+| `ShapeStore.Create()` | kernel | Py.Micro: MeshPairBench.AddClosedMesh; Py.Micro: SurfaceMaterialBench.AddMeshWithMaterials; +6 more | measured | no |
+| `ShapeStore.HitMaterial(int, int, ushort)` | instance | Py.Micro: SurfaceMaterialBench.HitMaterial; Py.Micro: SurfaceMaterialBench.HitMaterialHeightfield; +1 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing via World.CastRays | no |
 | `ShapeStore.AddSphere(V3, float)` | instance | Py.Micro: SmallWorldBench.CreateAndStep; Py.Micro: ShapeBuildBench.AddSphere | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing via WheelShapes.AddRoundWheel | no |
 | `ShapeStore.AddCapsule(V3, V3, float)` | wrapper -> M.Min | Py.Micro: ShapeBuildBench.AddCapsule | measured | via M.Max |
-| `ShapeStore.AddBox(V3, V3, Q, float)` | wrapper -> M.Min | Py.Micro: NetPartsBench.CreateSimAddCarsDispose; Py.Micro: NetPartsBench.CreateServerAndClientDispose; +4 more | measured | via M.Min |
+| `ShapeStore.AddBox(V3, V3, Q, float)` | wrapper -> M.Min | Py.Micro: NetPartsBench.CreateSimAddCarsDispose; Py.Micro: NetPartsBench.CreateServerAndClientDispose; +6 more | measured | via M.Min |
 | `ShapeStore.AddCylinder(V3, Q, float, float, int, float)` | wrapper -> M.Min | Py.Micro: ShapeBuildBench.AddCylinder | yes: Py.Vehicles.Tests: AllocationTests.EveryVehicleKernelAllocatesNothing via WheelShapes.AddWheel | via M.Min |
 | `ShapeStore.AddTriangle(V3, V3, V3, float)` | wrapper -> M.Min | Py.Micro: ShapeBuildBench.AddTriangle | measured | via M.Max |
 | `ShapeStore.CapsuleMass(V3, V3, float)` | kernel | Py.Micro: GeometryBench.CapsuleMass; Py.Micro: GeometryBench.MotionFromMass | measured | no |

@@ -47,9 +47,15 @@ namespace Py
             return Shapes.Add(s);
         }
 
-        public int AddHeightfield(ReadOnlySpan<float> heights, int sizeX, int sizeZ, V3 scale, float radius = 0f)
+        public int AddHeightfield(ReadOnlySpan<float> heights, int sizeX, int sizeZ, V3 scale, float radius = 0f) =>
+            AddHeightfield(heights, sizeX, sizeZ, scale, default, radius);
+
+        public int AddHeightfield(ReadOnlySpan<float> heights, int sizeX, int sizeZ, V3 scale, ReadOnlySpan<ushort> cellMaterials, float radius = 0f)
         {
-            if (sizeX < 2 || sizeZ < 2 || heights.Length < sizeX * sizeZ) throw new ArgumentException("Heightfield needs at least 2 x 2 samples and sizeX * sizeZ heights.");
+            if (sizeX < 2 || sizeZ < 2 || heights.Length < (long)sizeX * sizeZ) throw new ArgumentException("Heightfield needs at least 2 x 2 samples and sizeX * sizeZ heights.");
+            int cellCount = (sizeX - 1) * (sizeZ - 1);
+            if (!cellMaterials.IsEmpty && cellMaterials.Length != cellCount)
+                throw new ArgumentException("Supply one material per heightfield cell.", nameof(cellMaterials));
             int first = Heights.Length;
             float lo = float.MaxValue, hi = -float.MaxValue;
             for (int i = 0; i < sizeX * sizeZ; i++)
@@ -61,6 +67,13 @@ namespace Py
             var s = default(Shape);
             s.Type = ShapeType.Heightfield;
             s.Data = first;
+            if (HasOverrides(cellMaterials))
+            {
+                int materialStart = CellMaterials.Length;
+                CellMaterials.Resize(materialStart + cellCount);
+                cellMaterials.CopyTo(new Span<ushort>(CellMaterials.Ptr + materialStart, cellCount));
+                s.Data2 = materialStart + 1;
+            }
             s.Count = sizeX;
             s.Count2 = sizeZ;
             s.A = scale;
@@ -71,8 +84,12 @@ namespace Py
             return Shapes.Add(s);
         }
 
-        public int AddCompound(ReadOnlySpan<ChildShape> children)
+        public int AddCompound(ReadOnlySpan<ChildShape> children) => AddCompound(children, default);
+
+        public int AddCompound(ReadOnlySpan<ChildShape> children, ReadOnlySpan<ushort> childMaterials)
         {
+            if (!childMaterials.IsEmpty && childMaterials.Length != children.Length)
+                throw new ArgumentException("Supply one material per compound child.", nameof(childMaterials));
             int cbase = Children.Length;
             var bounds = new Buf<Aabb>(children.Length);
             var ids = new Buf<int>(children.Length);
@@ -110,7 +127,19 @@ namespace Py
                 Volume = vol,
                 AngularExpansion = M.Length(e) * 0.5f
             };
+            if (HasOverrides(childMaterials))
+            {
+                ChildMaterials.Resize(cbase + children.Length);
+                childMaterials.CopyTo(new Span<ushort>(ChildMaterials.Ptr + cbase, children.Length));
+            }
             return Shapes.Add(s);
+        }
+
+        static bool HasOverrides(ReadOnlySpan<ushort> materials)
+        {
+            for (int i = 0; i < materials.Length; i++)
+                if (materials[i] != 0) return true;
+            return false;
         }
 
         int AppendTree(Aabb* bounds, int* ids, int count, out int nodeCount)

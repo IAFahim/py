@@ -462,17 +462,21 @@ public unsafe class PlatformerTests
         Near.Eq(peak, expected, 0.4f);
     }
 
-    [Fact]
-    public void OnlyTheTaggedMeshTriangleActsAsAJumpPad()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OnlyTheTaggedTerrainSurfaceActsAsAJumpPad(bool heightfield)
     {
         using var s = new PlatformerScene();
         var tagged = Material.Default;
         tagged.CustomTags = 2;
         ushort pad = s.R.World.AddMaterial(tagged);
-        int mesh = s.R.World.Shapes.AddMesh(
-            [new(-12, 0, -12), new(-12, 0, 12), new(12, 0, -12), new(12, 0, 12)],
-            [0, 1, 2, 2, 1, 3], [pad, 0]);
-        s.R.World.AddStatic(mesh, Pose.Identity, Filter.Default);
+        int terrain = heightfield
+            ? s.R.World.Shapes.AddHeightfield([0, 0, 0, 0, 0, 0], 2, 3, new V3(24, 1, 12), [pad, 0])
+            : s.R.World.Shapes.AddMesh([new(-12, 0, -12), new(-12, 0, 12), new(12, 0, -12), new(12, 0, 12)],
+                [0, 1, 2, 2, 1, 3], [pad, 0]);
+        var pose = heightfield ? new Pose(Q.Identity, new V3(-12, 0, -12)) : Pose.Identity;
+        s.R.World.AddStatic(terrain, pose, Filter.Default);
         s.R.Sync();
         s.P.Params.JumpPadTag = 2;
         int launch = s.Add(new V3(0, 0.2f, -6));

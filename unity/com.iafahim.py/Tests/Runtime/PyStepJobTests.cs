@@ -199,8 +199,10 @@ namespace Py.Unity
             }
         }
 
-        [Test]
-        public void BurstStepsAndReplaysWithTriangleAndPairMaterials()
+        [TestCase(ShapeType.Mesh)]
+        [TestCase(ShapeType.Heightfield)]
+        [TestCase(ShapeType.Compound)]
+        public void BurstStepsAndReplaysWithSurfaceAndPairMaterials(ShapeType shapeType)
         {
             var w = World.Create();
             using var managed = new NativeReference<int>(Allocator.TempJob);
@@ -208,11 +210,26 @@ namespace Py.Unity
             {
                 ushort ice = w.AddMaterial(Material.Default);
                 ushort rubber = w.AddMaterial(Material.Default);
-                int mesh = w.Shapes.AddMesh(
-                    new V3[] { new V3(-5, 0, -5), new V3(0, 0, 5), new V3(5, 0, -5) },
-                    new int[] { 0, 1, 2 }, new ushort[] { ice });
+                int ground;
+                var pose = Pose.Identity;
+                if (shapeType == ShapeType.Heightfield)
+                {
+                    ground = w.Shapes.AddHeightfield(new float[4], 2, 2, new V3(10, 1, 10), new ushort[] { ice });
+                    pose.pos = new V3(-5, 0, -5);
+                }
+                else if (shapeType == ShapeType.Compound)
+                {
+                    int slab = w.Shapes.AddBox(new V3(0, -0.5f, 0), new V3(5, 0.5f, 5), Q.Identity);
+                    ground = w.Shapes.AddCompound(new ChildShape[] { new ChildShape { Shape = slab, Local = Pose.Identity } },
+                        new ushort[] { ice });
+                }
+                else
+                {
+                    ground = w.Shapes.AddMesh(new V3[] { new V3(-5, 0, -5), new V3(0, 0, 5), new V3(5, 0, -5) },
+                        new int[] { 0, 1, 2 }, new ushort[] { ice });
+                }
                 int ball = w.Shapes.AddSphere(V3.Zero, 0.5f);
-                w.AddStatic(mesh, Pose.Identity, Filter.Default);
+                w.AddStatic(ground, pose, Filter.Default);
                 int body = w.AddDynamic(ball, new Pose(Q.Identity, new V3(0, 0.6f, 0)), 1f, Filter.Default, rubber);
                 w.MotionRef(body).Linear = new V3(0, -8, 0);
                 w.SetMaterialPair(rubber, ice, 0.25f, 0.8f);

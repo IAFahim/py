@@ -63,7 +63,7 @@ namespace Py
                     Boxes = boxes,
                     Keys = keys,
                     TrianglesW = store.MaterialTriangles == 0 ? null : tris,
-                    TrianglesT = store.MaterialTriangles != 0 && t.Type == ShapeType.Mesh ? store.Triangles.Ptr + t.Data2 : null,
+                    MaterialsT = store.HasSurfaceMaterials ? ShapeStore.Surface(t, store.Triangles.Ptr, store.CellMaterials.Ptr, store.ChildMaterials) : default,
                     Margin = margin,
                     RadiusW = w.Radius,
                     RadiusT = t.Radius,
@@ -134,7 +134,7 @@ namespace Py
             public Aabb* Boxes;
             public int* Keys;
             public Tri* TrianglesW;
-            public Tri* TrianglesT;
+            public SurfaceMaterialLookup MaterialsT;
             public int Count;
             public float Margin;
             public float RadiusW;
@@ -148,7 +148,7 @@ namespace Py
             {
                 MeshWeld(Out->Ptr + Raw, Out->Length - Raw, Scratch->Ptr + ScratchStart, RadiusT, Margin);
                 Scratch->Length = ScratchStart;
-                Cluster(ref *Out, Start, Raw, TrianglesW, TrianglesT, ref *Scratch);
+                Cluster(ref *Out, Start, Raw, TrianglesW, MaterialsT, ref *Scratch);
                 Scratch->Length = ScratchStart;
                 Raw = Out->Length;
             }
@@ -349,7 +349,7 @@ namespace Py
         static ulong PairKey(in Manifold m) => ((ulong)(uint)m.KeyA << 32) | (uint)m.KeyB;
 
         [SkipLocalsInit]
-        static void Cluster(ref Buf<Manifold> output, int start, int raw, Tri* trianglesA, Tri* trianglesB, ref Buf<V3> scratch)
+        static void Cluster(ref Buf<Manifold> output, int start, int raw, Tri* trianglesA, in SurfaceMaterialLookup materialsB, ref Buf<V3> scratch)
         {
             int count = output.Length - start;
             var order = stackalloc int[count];
@@ -382,7 +382,7 @@ namespace Py
                 var seed = output.Ptr[start + order[i]];
                 var nc = seed.Normal;
                 ushort materialA = trianglesA == null ? (ushort)0 : trianglesA[seed.KeyA].Material;
-                ushort materialB = trianglesB == null ? (ushort)0 : trianglesB[seed.KeyB].Material;
+                ushort materialB = materialsB.Read(seed.KeyB);
                 int pc = 0;
                 for (int j = i; j < live; j++)
                 {
@@ -391,7 +391,7 @@ namespace Py
                         if (used[j]) continue;
                         ref var candidate = ref output.Ptr[start + order[j]];
                         if (M.Dot(candidate.Normal, nc) < MeshClusterCos || (trianglesA != null && trianglesA[candidate.KeyA].Material != materialA) ||
-                            (trianglesB != null && trianglesB[candidate.KeyB].Material != materialB)) continue;
+                            (materialsB.Count != 0 && materialsB.Read(candidate.KeyB) != materialB)) continue;
                         used[j] = true;
                     }
                     var src = output.Ptr + start + order[j];
