@@ -12,6 +12,7 @@ namespace Py.Unity
     {
         const int Ticks = 90;
 
+#if PY_ENTITIES
         [Test]
         public void BurstWheelReactionsOnADynamicRaftAreIndependentOfGatherOrder()
         {
@@ -142,6 +143,7 @@ namespace Py.Unity
                 world.Dispose();
             }
         }
+#endif
 
         [BurstCompile(FloatPrecision.High, FloatMode.Strict, CompileSynchronously = true)]
         struct SampleSurface : IJobParallelFor
