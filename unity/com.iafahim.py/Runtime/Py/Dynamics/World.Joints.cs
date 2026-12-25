@@ -771,10 +771,7 @@ namespace Py
             if (k <= 0f) return;
             float angle = jp.Angle0 + M.Dot(SB.Th - SA.Th, axis);
             float target = j.Drive.TargetPosition;
-            float e = angle - target;
-            bool stops = j.EnableLimit != 0 && j.UpperAngle - j.LowerAngle < M.TwoPi;
-            bool reachable = stops && target >= j.LowerAngle && target <= j.UpperAngle;
-            if (!reachable) e = WrapAngle(e);
+            float e = WrapAngle(angle - target);
             float cdot = M.Dot(SB.W - SA.W, axis);
             float l = -(cdot + e * jp.DriveBeta + j.AxialImpulse * jp.DriveGamma) / k;
             float acc = j.AxialImpulse + l;
@@ -783,7 +780,7 @@ namespace Py
                 float lim = j.Drive.MaxTorque * h;
                 acc = M.Clamp(acc, -lim, lim);
             }
-            if (stops && !reachable) acc = YieldToLimit(j, acc, cdot, angle, angle - e, invMass, soft, useBias, h);
+            if (j.EnableLimit != 0 && (target < j.LowerAngle || target > j.UpperAngle)) acc = YieldToLimit(j, acc, cdot, angle, angle - e, invMass, soft, useBias, h);
             l = acc - j.AxialImpulse;
             j.AxialImpulse = acc;
             ApplyAngular(ref SA, A, ref SB, B, axis * l);
@@ -794,7 +791,7 @@ namespace Py
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static float YieldToLimit(in Joint j, float acc, float cdot, float angle, float target, float invMass, Soft soft, bool useBias, float h)
         {
-            float side = target > j.UpperAngle ? 1f : -1f;
+            float side = target > j.UpperAngle ? 1f : target < j.LowerAngle ? -1f : 0f;
             float push = acc * side;
             if (push <= 0f || invMass <= 0f) return acc;
             float held = j.AxialImpulse * side;
