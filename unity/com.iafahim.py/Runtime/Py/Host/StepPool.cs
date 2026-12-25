@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using Unity.Burst;
 using Unity.Burst.Intrinsics;
 using Unity.Collections.LowLevel.Unsafe;
@@ -36,9 +37,9 @@ namespace Py
 
         public static void Run(StepShared* s, int id) => StepShared.Run(s, s->Phase, id);
 
-        public static void Forget(StepShared* s)
-        {
-        }
+        public static void Forget(StepShared* s) => *Left(s) = 0L;
+
+        static long* Left(StepShared* s) => s->Host + 3;
 
         public static void Fail(StepShared* s) => throw new InvalidOperationException("py: a worker failed during the step");
 
@@ -51,9 +52,37 @@ namespace Py
         public static bool Wait(StepShared* s, int spins)
         {
             int budget = StepHelpers.IdleSpins;
-            if (budget >= 0 && spins >= budget) return false;
+            if (budget >= 0)
+            {
+                if (spins >= budget)
+                {
+                    Leave(s);
+                    return false;
+                }
+                if (spins == 0 && HasLeft(s)) return false;
+            }
             Common.Pause();
             return true;
+        }
+
+        static bool HasLeft(StepShared* s)
+        {
+            int thread = JobsUtility.ThreadIndex;
+            return thread < 64 && (Volatile.Read(ref *Left(s)) & 1L << thread) != 0L;
+        }
+
+        static void Leave(StepShared* s)
+        {
+            int thread = JobsUtility.ThreadIndex;
+            if (thread >= 64) return;
+            ref long word = ref *Left(s);
+            long seen = Volatile.Read(ref word);
+            while (true)
+            {
+                long before = Interlocked.CompareExchange(ref word, seen | 1L << thread, seen);
+                if (before == seen) return;
+                seen = before;
+            }
         }
     }
 
