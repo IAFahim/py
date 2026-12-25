@@ -296,6 +296,8 @@ namespace Unity.Jobs.LowLevel.Unsafe
     {
         public static bool IsExecutingJob => false;
 
+        public static int ThreadIndex => 0;
+
         public static int JobWorkerCount => Environment.ProcessorCount - 1;
     }
 }

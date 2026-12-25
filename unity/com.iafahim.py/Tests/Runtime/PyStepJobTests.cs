@@ -5,12 +5,99 @@ using Unity.Burst;
 using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
 using Unity.Jobs;
+using Unity.Jobs.LowLevel.Unsafe;
 
 namespace Py.Unity
 {
     public unsafe class PyStepJobTests
     {
         const int Ticks = 90;
+        const int HelperIndices = 16;
+        const int LongBudget = 1_000_000;
+
+        [BurstCompile(CompileSynchronously = true)]
+        struct FollowJob : IJobParallelFor
+        {
+            [NativeDisableUnsafePtrRestriction] public StepShared* Shared;
+            [NativeDisableUnsafePtrRestriction] public int* Started;
+
+            public void Execute(int index)
+            {
+                System.Threading.Volatile.Write(ref *Started, 1);
+                StepTeam.Follow(Shared, 1);
+            }
+        }
+
+        [BurstCompile(CompileSynchronously = true)]
+        struct UnrelatedJob : IJob
+        {
+            public void Execute()
+            {
+            }
+        }
+
+        static double Until(Func<bool> done)
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (!done())
+            {
+                Assert.Less(clock.Elapsed.TotalSeconds, 60d);
+                System.Threading.Thread.Yield();
+            }
+            return clock.Elapsed.TotalMilliseconds;
+        }
+
+        static double UnrelatedDelay(StepShared* shared, int indices)
+        {
+            StepTeam.Open(shared);
+            int started = 0;
+            int* flag = &started;
+            var follow = new FollowJob { Shared = shared, Started = flag }.Schedule(indices, 1);
+            var unrelated = default(JobHandle);
+            try
+            {
+                JobHandle.ScheduleBatchedJobs();
+                Until(() => System.Threading.Volatile.Read(ref *flag) != 0);
+                unrelated = new UnrelatedJob().Schedule();
+                JobHandle.ScheduleBatchedJobs();
+                return Until(() => unrelated.IsCompleted);
+            }
+            finally
+            {
+                StepTeam.Close(shared);
+                follow.Complete();
+                unrelated.Complete();
+            }
+        }
+
+        [Test]
+        public void AHelperThatLeftAStepLetsAnUnrelatedJobRunBeforeItsNextIndices()
+        {
+            int workers = JobsUtility.JobWorkerCount;
+            int idle = StepHelpers.IdleSpins;
+            StepShared shared = default;
+            shared.Workers = 2;
+            try
+            {
+                Assert.LessOrEqual(UnsafeUtility.SizeOf<JobHandle>(), 3 * sizeof(long));
+                JobsUtility.JobWorkerCount = 1;
+                StepHelpers.IdleSpins = LongBudget;
+                double one = double.MaxValue;
+                double many = double.MaxValue;
+                for (int sample = 0; sample < 3; sample++)
+                {
+                    one = Math.Min(one, UnrelatedDelay(&shared, 1));
+                    many = Math.Min(many, UnrelatedDelay(&shared, HelperIndices));
+                }
+                Assert.Less(many, 5d * one);
+                Assert.Greater(many, one / 2d);
+            }
+            finally
+            {
+                StepHelpers.IdleSpins = idle;
+                JobsUtility.JobWorkerCount = workers;
+            }
+        }
 
 #if PY_ENTITIES
         [Test]
