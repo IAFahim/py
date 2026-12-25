@@ -48,6 +48,34 @@ namespace Py.Unity.Bench
         }
     }
 
+    [BurstCompile(FloatPrecision.High, FloatMode.Strict)]
+    public unsafe struct PyRayPerIndexJob : IJobParallelFor
+    {
+        [NativeDisableUnsafePtrRestriction] public World* World;
+        [NativeDisableUnsafePtrRestriction] public RayCastInput* Inputs;
+        [NativeDisableUnsafePtrRestriction] public RayCastHit* Hits;
+
+        public void Execute(int index)
+        {
+            ref var ray = ref Inputs[index];
+            var input = new RayInput(ray.Origin, ray.Origin + ray.Direction * ray.MaxDistance, ray.Filter, ray.IgnoreBody);
+            Hits[index] = World->CastRay(input, out RayHit hit)
+                ? new RayCastHit { Body = hit.Body, Distance = hit.Fraction * ray.MaxDistance, Normal = hit.Normal }
+                : new RayCastHit { Body = -1, Distance = ray.MaxDistance };
+        }
+    }
+
+    [BurstCompile(FloatPrecision.High, FloatMode.Strict)]
+    public unsafe struct PyRayOneCallJob : IJob
+    {
+        [NativeDisableUnsafePtrRestriction] public World* World;
+        [NativeDisableUnsafePtrRestriction] public RayCastInput* Inputs;
+        [NativeDisableUnsafePtrRestriction] public RayCastHit* Hits;
+        public int Count;
+
+        public void Execute() => World->CastRays(Inputs, Hits, 0, Count);
+    }
+
     [BurstCompile]
     public struct UnityRayJob : IJobParallelFor
     {
@@ -74,6 +102,8 @@ namespace Py.Unity.Bench
         PyWorld py;
 
         public string Engine { get; }
+
+        public World* World => py.Value;
 
         public PyRun(SceneSpec scene, int workers, bool sleeping)
         {

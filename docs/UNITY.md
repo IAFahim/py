@@ -238,6 +238,26 @@ Rules:
 - Compile your own jobs that step or query py with `[BurstCompile(FloatPrecision.High, FloatMode.Strict)]`. `Fast` and `Deterministic` change results (`Deterministic` flushes tiny numbers to zero, .NET does not).
 - Burst compiles `~v` on a `Vector128`/`Vector256` to all ones, without an error. Use `Wide.Not`. `BurstTrapTests` scans the built assemblies for it and for the other vector calls Burst gets wrong.
 
+### Batched raycasts, measured
+
+Windows 11, Ryzen 5 8500G (6 cores, 12 threads), Unity 7000.0.0b2, CoreCLR player with Burst, 24 December 2026. Rays fall into a field of 10,000 bodies. Median ms of one cast of all the rays: the median of 3 rounds, each the median of 9 casts. Threads counts the main thread.
+
+| Rays | Threads | `World.CastRays`, one call | `PyJobs.ScheduleRaycasts` | One `CastRay` per job index, batch 64 |
+|---|---|---|---|---|
+| 256 | 1 | 0.029 | 0.029 | 0.031 |
+| 256 | 4 | 0.029 | 0.030 | 0.031 |
+| 256 | 12 | 0.030 | 0.035 | 0.031 |
+| 4,096 | 1 | 0.988 | 0.986 | 0.989 |
+| 4,096 | 4 | 0.996 | 0.309 | 0.342 |
+| 4,096 | 12 | 1.004 | 0.178 | 0.174 |
+| 100,000 | 1 | 25.654 | 25.850 | 26.578 |
+| 100,000 | 4 | 27.610 | 8.048 | 7.903 |
+| 100,000 | 12 | 27.681 | 3.403 | 3.403 |
+
+`ScheduleRaycasts` gives the bits of the one call. With 4 threads or more it is 3 to 8 times faster from 4,096 rays up, and at 256 rays there is nothing to gain. Against a job that calls `CastRay` once per index, neither is clearly faster in this player: at 4,096 and 100,000 rays the two are within 3% of each other, except at 4,096 rays on 4 threads, where `ScheduleRaycasts` takes about 10% less time. That job rebuilds each ray from start and end, and 6 of 100,000 rays then differ from the one call by body or by more than 1 mm.
+
+To run it, build the player of `benchmarks/Py.Unity.Bench` and add `-pybench-only batch`.
+
 ### Measure the shared step
 
 Nothing in this repository runs Unity, so these numbers have to come from the Editor or a player. The question is how busy the job threads are while py steps next to other systems, and what the step costs.
@@ -271,7 +291,7 @@ Full reload produced three consecutive visible sessions. Restoring **Reload Scen
 
 ### Runtime checks
 
-On Linux, Unity 7000.0.0a23 with Entities 7.0.0, Unity Physics 7.0.0 and Burst 2.0.0 ran 35 Play Mode tests. All 35 passed. With Burst disabled, all eight execution checks failed as expected and the other 27 passed. The Edit Mode run discovered zero package tests. Use Play Mode with `-assemblyNames Py.Unity.Tests` and check the XML count. A separate import compiled the core, character, vehicle and Unity adapters without Entities or Unity Physics. The Unity template emitted third-party warnings.
+On Windows 11, Unity 7000.0.0b2 with Entities 7.0.0 and Unity Physics 7.0.0 ran 73 Play Mode tests (24 December 2026). All 73 passed. With Burst disabled, the 13 checks that need Burst failed as expected and the other 60 passed. Without Entities and Unity Physics the project compiles and its 25 tests pass. The Edit Mode run discovered zero package tests. Use Play Mode with `-assemblyNames Py.Unity.Tests` and check the XML count. A separate import compiled the core, character, vehicle and Unity adapters without Entities or Unity Physics. The Unity template emitted third-party warnings.
 
 The Playground camera showed the runner, car, ramp, balls and crates with 18 live `PyBody` entities. One immediate render returned only sky. Rendering on 45 successive Editor updates produced the complete image. The Editor's Search database also logged an indexing exception on startup during the captures. Check the rendered output and the Console independently.
 
@@ -312,6 +332,6 @@ So on IL2CPP always step through the jobs. 12 workers lose to 4 on a small world
 2. Remove Entities and Physics: the project must still compile. Their assemblies drop out, and `Py.Unity.Editor` names `Py.Unity.Physics` and `Unity.Physics` in its references and must not error when they are missing.
 3. Put `"testables": ["com.iafahim.py"]` in `manifest.json` and run `Py.Unity.Tests` in PlayMode. EditMode lists 0 tests and still exits 0, so check the count. `UnityPhysicsQuerySurfaceMatchesPy` is the convention check the stubs cannot make: if it fails on the cast, note which of fraction, normal or position differs and by how much.
 4. Build a player with CoreCLR and with IL2CPP, with the golden scenarios in it, and compare the text with `tests/Py.Tests/Golden`.
-5. Run once with `--burst-disable-compilation`. Expect failures in `BurstStepGivesTheManagedBits`, the four `BurstWorkersGiveTheManagedBits` cases, `UnityPhysicsQueriesRunInABurstJob`, `CharacterAndVehicleControllersRunUnderBurst` and `PointDistanceRunsInParallelUnderBurst`. All other tests should pass. Rerun with Burst enabled.
+5. Run once with `--burst-disable-compilation`. Expect 13 failures: `BurstStepGivesTheManagedBits`, the four `BurstWorkersGiveTheManagedBits` cases, the three `BurstStepsAndReplaysWithSurfaceAndPairMaterials` cases, `BurstGrabMatchesManagedAcrossWorkerGroups`, `PoweredRagdollTicksGiveTheManagedBitsUnderBurst`, `UnityPhysicsQueriesRunInABurstJob`, `CharacterAndVehicleControllersRunUnderBurst` and `PointDistanceRunsInParallelUnderBurst`. All other tests should pass. Rerun with Burst enabled.
 
 Not checked yet: the assembly of `PyCopyInJob` and `PyCopyOutJob` in the Burst inspector (they compile in the player builds).
