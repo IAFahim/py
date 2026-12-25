@@ -15,7 +15,7 @@ namespace Py.Unity
         const int HelperIndices = 16;
         const int LongBudget = 1_000_000;
 
-        [BurstCompile]
+        [BurstCompile(CompileSynchronously = true)]
         struct FollowJob : IJobParallelFor
         {
             [NativeDisableUnsafePtrRestriction] public StepShared* Shared;
@@ -28,7 +28,7 @@ namespace Py.Unity
             }
         }
 
-        [BurstCompile]
+        [BurstCompile(CompileSynchronously = true)]
         struct UnrelatedJob : IJob
         {
             public void Execute()
@@ -82,13 +82,15 @@ namespace Py.Unity
                 Assert.LessOrEqual(UnsafeUtility.SizeOf<JobHandle>(), 3 * sizeof(long));
                 JobsUtility.JobWorkerCount = 1;
                 StepHelpers.IdleSpins = LongBudget;
-                double one = UnrelatedDelay(&shared, 1);
-                for (int step = 0; step < 2; step++)
+                double one = double.MaxValue;
+                double many = double.MaxValue;
+                for (int sample = 0; sample < 3; sample++)
                 {
-                    double many = UnrelatedDelay(&shared, HelperIndices);
-                    Assert.Less(many, 5d * one);
-                    Assert.Greater(many, one / 2d);
+                    one = Math.Min(one, UnrelatedDelay(&shared, 1));
+                    many = Math.Min(many, UnrelatedDelay(&shared, HelperIndices));
                 }
+                Assert.Less(many, 5d * one);
+                Assert.Greater(many, one / 2d);
             }
             finally
             {

@@ -6,6 +6,8 @@ using Unity.Collections.LowLevel.Unsafe;
 using Unity.Jobs;
 using Unity.Jobs.LowLevel.Unsafe;
 
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Py.Unity.Tests")]
+
 namespace Py
 {
     [BurstCompile(FloatPrecision.High, FloatMode.Strict)]
