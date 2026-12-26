@@ -256,7 +256,7 @@ namespace Py
                 var parent = joint.BodyA == Joint.World ? Pose.Identity : w.Bodies.Ptr[joint.BodyA].Pose;
                 if (!RecoveryPose(joint, parent, child.Pose, targetLocal[i], angleThresholds[i], out var pose)) continue;
                 w.Wake(body);
-                w.BodyRef(body).Pose = pose;
+                w.Bodies[body].Pose = pose;
                 w.Motions.Ptr[body].Linear = default;
                 w.Motions.Ptr[body].Angular = default;
                 snapped++;
@@ -288,7 +288,7 @@ namespace Py
             {
                 int id = bodies[i];
                 w.Wake(id);
-                w.BodyRef(id).Pose = current[i];
+                w.Bodies[id].Pose = current[i];
                 ref var m = ref w.MotionRef(id);
                 Handoff(previous[i], current[i], m.CenterOfMass, invDt, out m.Linear, out m.Angular);
             }

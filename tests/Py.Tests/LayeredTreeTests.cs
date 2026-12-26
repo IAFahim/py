@@ -227,6 +227,52 @@ public unsafe class LayeredTreeTests
         finally { w.Dispose(); }
     }
 
+    [Fact]
+    public void NetworkCorrectionDoesNotExposeAFilter()
+    {
+        var w = Row(out _);
+        try
+        {
+            var q = BodyQuant.Default(w.FixedDelta);
+            var state = BodyStates.Quantise(Pose.Identity, default, default, in q, 7);
+            Assert.Equal(1, BodyStates.Apply(ref w, [5], [state], 7, in q));
+            Assert.Equal(V3.Zero, w.Bodies[5].Pose.pos);
+            Assert.True(w.LayeredRaysReady);
+        }
+        finally { w.Dispose(); }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(32)]
+    public void ManyRetainedRefsKeepPruningSafeAfterRefresh(int others)
+    {
+        var w = Row(out var ray);
+        try
+        {
+            ref var body = ref w.BodyRef(35);
+            for (int i = 0; i < others; i++) w.BodyRef(i);
+            w.UpdateBroadphase();
+            ray.Origin.x = 70f;
+            Assert.Equal(-1, Cast(w, ray));
+            body.Filter = body.BaseFilter = ray.Filter;
+            Assert.Equal(35, Cast(w, ray));
+            Assert.True(w.LayeredRaysReady);
+            ray.Filter = new Filter(0, 0, 13);
+            body.Filter = body.BaseFilter = ray.Filter;
+            Assert.Equal(35, Cast(w, ray));
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 100; i++)
+            {
+                w.UpdateBroadphase();
+                body.Filter = (i & 1) == 0 ? Filter.Zero : ray.Filter;
+                Cast(w, ray);
+            }
+            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - start);
+        }
+        finally { w.Dispose(); }
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

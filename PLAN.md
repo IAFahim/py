@@ -2,7 +2,7 @@
 
 Every item from here to production readiness, in order. Anyone can take an item: read [AGENTS.md](AGENTS.md) and studio's `libs/README.md` and `libs/BRIEF.md` first, branch, open a pull request, and keep this file current.
 
-- [x] #164. Check retained body filter edits before pruning layered ray batches and document the tracked collider setter.
+- [x] #164. Bound retained filter checks to one slot per layer readiness check. Refresh conservative unions for multiple exposed slots and keep pose and flag writers off BodyRef. Measure 32- and 1024-ray batches at 0, 64, 512 and 4096 exposed slots.
 
 ## Built against
 

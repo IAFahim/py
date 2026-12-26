@@ -80,7 +80,7 @@ namespace Py
         readonly bool TryCastSingleStatic(RayCastInput* inputs, RayCastHit* hits, int count)
         {
             var filter = inputs[0].Filter;
-            if (DynamicTree.Wide.Length != 0 && (!LayeredRaysReady || !DynamicTree.Excludes(filter))) return false;
+            if (DynamicTree.Wide.Length != 0 && (!UseRayLayers || !DynamicTree.Excludes(filter))) return false;
             int id = -1;
             for (int i = 0; i < StaticTree.Items.Length; i++)
             {
@@ -139,7 +139,7 @@ namespace Py
 #else
             v.Fields = null;
 #endif
-            bool layered = LayeredRaysReady;
+            bool layered = UseRayLayers;
             int singleStatic = StaticTree.Items.Length == 1 && StaticTree.Wide.Length != 0 ? StaticTree.Items.Ptr[0] : -1;
             int end = start + count;
             for (int b0 = start; b0 < end; b0 += RayBlock)

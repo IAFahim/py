@@ -253,7 +253,7 @@ public static bool SetBarrier(ref World world, int body, int open, int closed, u
 
 For a filter-only edit, copy the current body with `var b = world.Bodies[id]` and call `world.TrySetCollider(id, b.Shape, b.Material, filter)`. This updates the base filter, respects active filter spans and invalidates layered pruning until refresh.
 
-A writable `world.BodyRef(id)` aliases the body slot across steps while its storage and identity stay stable. Reacquire after adding bodies, removing or reusing slots, or restoring a snapshot. Release all references before disposal. Edit between jobs. A layered ray batch checks the current filters of slots exposed through this API against the last refresh. A mismatch selects the plain walk until refresh. Direct buffer writes require `UpdateBroadphase()` before queries.
+A writable `world.BodyRef(id)` aliases the body slot across steps while its storage and identity stay stable. Reacquire after adding bodies, removing or reusing slots, or restoring a snapshot. Release all references before disposal. Edit between jobs. Acquiring a reference turns off layer pruning until refresh. For one exposed slot, layered rays check its filter once at batch entry and fall back to the plain walk if it changed. For multiple slots, refresh makes the affected branches conservative so later filter edits are visible immediately. Direct buffer writes require `UpdateBroadphase()` before queries.
 
 ### Give terrain and compound children different surfaces
 

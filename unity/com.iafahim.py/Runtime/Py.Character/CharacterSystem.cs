@@ -61,7 +61,7 @@ namespace Py.Character
         public int Add(ref World world, int shape, Pose pose, Filter filter, in CharacterProperties props, ushort material = 0, ulong user = 0)
         {
             int body = world.AddKinematic(shape, pose, filter, material, user);
-            world.BodyRef(body).Flags |= BodyFlags.Character;
+            world.Bodies[body].Flags |= BodyFlags.Character;
             return Attach(world, body, props);
         }
 

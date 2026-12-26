@@ -18,7 +18,7 @@ namespace Py
 
         internal readonly bool LayersReady => layered && layerBuilds == Builds && layers.Length == Wide.Length * 4;
 
-        internal void RefreshLayers(Body* bodies)
+        internal void RefreshLayers(Body* bodies, int* watched)
         {
             int nw = Wide.Length;
             layers.Resize(nw * 4);
@@ -36,7 +36,23 @@ namespace Py
                     if (c > 0)
                     {
                         int first = n->Child[k];
-                        for (int p = first; p < first + c; p++) Merge(ref acc, ref any, ref positive, bodies[items[p]].Filter);
+                        if (watched == null)
+                        {
+                            for (int p = first; p < first + c; p++) Merge(ref acc, ref any, ref positive, bodies[items[p]].Filter);
+                        }
+                        else
+                        {
+                            for (int p = first; p < first + c; p++)
+                            {
+                                int id = items[p];
+                                if ((watched[id >> 5] & (1 << (id & 31))) != 0)
+                                {
+                                    acc = new Filter(uint.MaxValue, uint.MaxValue, Mixed);
+                                    break;
+                                }
+                                Merge(ref acc, ref any, ref positive, bodies[id].Filter);
+                            }
+                        }
                     }
                     else if (c == 0)
                     {

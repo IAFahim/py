@@ -10,10 +10,7 @@ namespace Py
             int cap = Bodies.Capacity;
             SyncColumn(ref stamps, WatchStart + (cap >> 5));
             if (stamps.Ptr[WatchCount] != 0)
-            {
                 stamps.AsSpan().Slice(WatchCount).Clear();
-                watchedFilters.Clear();
-            }
             Motions.Reserve(cap);
             Bounds.Reserve(cap);
             SyncColumn(ref ForceY, cap);

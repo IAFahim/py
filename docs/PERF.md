@@ -1496,13 +1496,15 @@ Digests at 10k are identical to main for all nine flag sets, `--verify` is uncha
 
 # Layered rays fall back after hand edits (`core/layer-failsafe`)
 
-Acquiring a writable `World.BodyRef` invalidates active layer unions until refresh. Each distinct slot exposed this way is recorded in a bitmap even when layering is off. On refresh the world collects the IDs when the set has grown and caches the effective filters. `CastRays` compares them once per batch before using the tree unions, including the single-static shortcut. A change through an old reference sends the batch through the plain walk. Tracking ends when the body buffer grows. The bitmap costs one bit per slot and the list uses 16 bytes per watched slot plus buffer growth capacity.
+Acquiring a writable `World.BodyRef` invalidates active layer unions until refresh. The world records each distinct slot in a bitmap even with layering off. Growth of the body buffer clears tracking. A single exposed slot keeps an exact filter snapshot. A mismatch selects the plain walk until refresh.
+
+With two or more exposed slots, refresh gives every affected leaf all layer bits and a mixed group. This preserves positive group matches even with empty masks. Unaffected siblings keep their precise unions. Queries still test the live filter at each candidate. Both the single-static shortcut and the batched walk do constant work to check readiness. With every slot exposed the batch uses the plain walk. Many exposed slots can increase traversal even for long batches that used to reject at the root. Tracking uses one bit per slot, two integers for the count and last slot, and one filter in the world.
 
 Read with `world.Bodies[id]` and use `world.TrySetCollider(id, body.Shape, body.Material, filter)` for filter changes to keep the watched set small. Direct buffer writes need an explicit `UpdateBroadphase` before querying.
 
 `StepKernels.MovedBounds` and `StepPhase.MovedBounds` are gone; `DampMovedBounds` replaced them in `core/apply-external`.
 
-The fuzz test now also rewrites half the filters through `BodyRef` after a step and compares every hit bit for bit without a refresh, then again after the next step. It fails without the counters. A second test checks that one hand-edited body is hit at once and still after the next step.
+The fuzz test now also rewrites half the filters through `BodyRef` after a step and compares every hit bit for bit without a refresh, then again after the next step. It exercises immediate invalidation. A second test checks that one hand-edited body is hit at once and still after the next step.
 
 Three more ways to leave the unions stale were found in review and closed in `core/layer-holes`, each with a test that failed before:
 

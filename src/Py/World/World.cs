@@ -56,16 +56,11 @@ namespace Py
         byte spansClean;
         Buf<int> freeList;
         Buf<Aabb> scratchAabb;
-        struct WatchedFilter
-        {
-            public int Body;
-            public Filter Filter;
-        }
-
         const int WatchCount = 2;
-        const int WatchStart = WatchCount + 1;
+        const int SingleWatch = WatchCount + 1;
+        const int WatchStart = SingleWatch + 1;
         Buf<int> stamps;
-        Buf<WatchedFilter> watchedFilters;
+        Filter singleFilter;
         ulong staticStamp;
         ulong builtStaticStamp;
         byte staticDirty;
@@ -115,6 +110,7 @@ namespace Py
             if ((word & mask) == 0)
             {
                 word |= mask;
+                stamps.Ptr[SingleWatch] = id;
                 stamps.Ptr[WatchCount]++;
             }
             if (DynamicTree.Layered) stamps.Ptr[0]++;
@@ -359,42 +355,16 @@ namespace Py
         internal void RefreshLayers()
         {
             if (!DynamicTree.Layered) return;
-            DynamicTree.RefreshLayers(Bodies.Ptr);
-            if (watchedFilters.Length != stamps.Ptr[WatchCount]) CollectBodyRefs();
-            for (int i = 0; i < watchedFilters.Length; i++)
-            {
-                ref var entry = ref watchedFilters.Ptr[i];
-                entry.Filter = Bodies.Ptr[entry.Body].Filter;
-            }
+            int count = stamps.Ptr[WatchCount];
+            DynamicTree.RefreshLayers(Bodies.Ptr, count > 1 ? stamps.Ptr + WatchStart : null);
+            if (count == 1) singleFilter = Bodies.Ptr[stamps.Ptr[SingleWatch]].Filter;
             stamps.Ptr[1] = stamps.Ptr[0];
         }
 
-        void CollectBodyRefs()
-        {
-            watchedFilters.Resize(stamps.Ptr[WatchCount]);
-            int index = 0;
-            for (int word = WatchStart; word < stamps.Length; word++)
-            {
-                uint bits = (uint)stamps.Ptr[word];
-                while (bits != 0)
-                {
-                    watchedFilters.Ptr[index++].Body = ((word - WatchStart) << 5) + WorldKernels.TrailingZeros(bits);
-                    bits &= bits - 1;
-                }
-            }
-        }
+        internal readonly bool LayeredRaysReady => DynamicTree.LayersReady && stamps.Ptr[0] == stamps.Ptr[1] &&
+            builtDynamicVersion == dynamicVersion && (stamps.Ptr[WatchCount] != 1 || singleFilter.Equals(Bodies.Ptr[stamps.Ptr[SingleWatch]].Filter));
 
-        internal readonly bool LayeredRaysReady => DynamicTree.LayersReady && stamps.Ptr[0] == stamps.Ptr[1] && builtDynamicVersion == dynamicVersion && WatchedFiltersMatch();
-
-        readonly bool WatchedFiltersMatch()
-        {
-            for (int i = 0; i < watchedFilters.Length; i++)
-            {
-                ref var entry = ref watchedFilters.Ptr[i];
-                if (!entry.Filter.Equals(Bodies.Ptr[entry.Body].Filter)) return false;
-            }
-            return true;
-        }
+        readonly bool UseRayLayers => LayeredRaysReady && stamps.Ptr[WatchCount] < Bodies.Length;
 
         public int PlanRebuild(int target)
         {
@@ -464,7 +434,6 @@ namespace Py
             Shapes.Dispose();
             Bodies.Dispose();
             stamps.Dispose();
-            watchedFilters.Dispose();
             Motions.Dispose();
             Bounds.Dispose();
             Materials.Dispose();
