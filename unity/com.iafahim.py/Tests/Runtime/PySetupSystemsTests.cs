@@ -73,6 +73,187 @@ namespace Py.Unity
             return car;
         }
 
+        static Entity Trigger(EntityManager entities)
+        {
+            var pad = Dynamic(entities, new float3(0f, 0f, 0f));
+            var material = Material.Default;
+            material.Response = CollisionResponse.RaiseTriggerEvents;
+            entities.AddComponentData(pad, new PyBodyDefinition
+            {
+                Mode = PyBodyMode.Kinematic, Pose = Pose.Identity, Size = V3.One, Material = material, Filter = Filter.Default
+            });
+            entities.AddBuffer<PyTriggerEvent>(pad);
+            return pad;
+        }
+
+        static void Edge(EntityManager entities, Entity listener, int index, Entity other, byte kind)
+        {
+            var edge = entities.GetBuffer<PyTriggerEvent>(listener)[index];
+            Assert.AreEqual(other, edge.Other);
+            Assert.AreEqual(kind, edge.Kind);
+        }
+
+        [Test]
+        public void TriggerEdgesReachEachListenerOncePerFixedStepWithoutGarbage()
+        {
+            var py = PyWorld.Create(16, 1);
+            try
+            {
+                using var ecs = new global::Unity.Entities.World("py trigger delivery");
+                var entities = ecs.EntityManager;
+                entities.AddComponentData(entities.CreateEntity(), py);
+                var pad = Trigger(entities);
+                var actor = Deck(entities, 0f);
+                entities.AddBuffer<PyTriggerEvent>(actor);
+                var systems = new[] { ecs.CreateSystem<PyBodySpawnSystem>(), ecs.CreateSystem<PyStepSystem>(), ecs.CreateSystem<PyTriggerEventSystem>() };
+                double time = 0;
+                Tick(ecs, systems, 1, ref time);
+                Assert.AreEqual(1, entities.GetBuffer<PyTriggerEvent>(pad).Length);
+                Edge(entities, pad, 0, actor, ContactKind.Enter);
+                Edge(entities, actor, 0, pad, ContactKind.Enter);
+                Tick(ecs, systems, 1, ref time);
+                Assert.AreEqual(0, entities.GetBuffer<PyTriggerEvent>(pad).Length);
+                Assert.AreEqual(0, entities.GetBuffer<PyTriggerEvent>(actor).Length);
+                entities.SetComponentData(actor, LocalTransform.FromPositionRotation(new float3(20f, 0f, 0f), quaternion.identity));
+                Tick(ecs, systems, 1, ref time);
+                Edge(entities, pad, 0, actor, ContactKind.Leave);
+                Edge(entities, actor, 0, pad, ContactKind.Leave);
+                Tick(ecs, systems, 12, ref time);
+                long start = System.GC.GetAllocatedBytesForCurrentThread();
+                Tick(ecs, systems, 60, ref time);
+                long bytes = System.GC.GetAllocatedBytesForCurrentThread() - start;
+                Assert.AreEqual(0L, bytes);
+                Assert.AreEqual(0, entities.GetBuffer<PyTriggerEvent>(pad).Length);
+            }
+            finally
+            {
+                py.Dispose();
+            }
+        }
+
+        [Test]
+        public void TriggerLeaveKeepsDestroyedOwnerAcrossSameTickSlotReuse()
+        {
+            var py = PyWorld.Create(16, 1);
+            var replacement = PyWorld.Create(16, 1);
+            try
+            {
+                using var ecs = new global::Unity.Entities.World("py trigger reuse");
+                var entities = ecs.EntityManager;
+                var holder = entities.CreateEntity();
+                entities.AddComponentData(holder, py);
+                var pad = Trigger(entities);
+                var survivor = Trigger(entities);
+                entities.SetComponentData(survivor, LocalTransform.FromPosition(new float3(40f, 0f, 0f)));
+                var partner = Deck(entities, 40f);
+                entities.AddBuffer<PyTriggerEvent>(partner);
+                var old = Deck(entities, 0f);
+                var systems = new[] { ecs.CreateSystem<PyBodySpawnSystem>(), ecs.CreateSystem<PyStepSystem>(), ecs.CreateSystem<PyTriggerEventSystem>() };
+                double time = 0;
+                Tick(ecs, systems, 1, ref time);
+                Edge(entities, pad, 0, old, ContactKind.Enter);
+                int id = entities.GetComponentData<PyBody>(old).Id;
+                entities.DestroyEntity(old);
+                var next = Deck(entities, 0f);
+                entities.AddBuffer<PyTriggerEvent>(next);
+                Tick(ecs, systems, 1, ref time);
+                Assert.AreEqual(id, entities.GetComponentData<PyBody>(next).Id, "same tick body slot reuse");
+                Assert.IsFalse(entities.Exists(old));
+                Assert.AreEqual(2, entities.GetBuffer<PyTriggerEvent>(pad).Length);
+                Edge(entities, pad, 0, old, ContactKind.Leave);
+                Edge(entities, pad, 1, next, ContactKind.Enter);
+                Assert.AreEqual(1, entities.GetBuffer<PyTriggerEvent>(next).Length);
+                Edge(entities, next, 0, pad, ContactKind.Enter);
+                entities.SetEnabled(holder, false);
+                Tick(ecs, systems, 1, ref time);
+                Assert.AreEqual(0, entities.GetBuffer<PyTriggerEvent>(pad).Length, "disabled world pad");
+                Assert.AreEqual(0, entities.GetBuffer<PyTriggerEvent>(next).Length, "disabled world replacement body");
+                py.Dispose();
+                entities.SetComponentData(holder, replacement);
+                entities.SetEnabled(holder, true);
+                Tick(ecs, systems, 1, ref time);
+                Assert.AreEqual(1, entities.GetBuffer<PyTriggerEvent>(pad).Length);
+                Edge(entities, pad, 0, next, ContactKind.Enter);
+                Assert.AreEqual(1, entities.GetBuffer<PyTriggerEvent>(survivor).Length);
+                Edge(entities, survivor, 0, partner, ContactKind.Enter);
+                Assert.AreEqual(1, entities.GetBuffer<PyTriggerEvent>(partner).Length);
+                Edge(entities, partner, 0, survivor, ContactKind.Enter);
+                entities.SetEnabled(next, false);
+                Tick(ecs, systems, 1, ref time);
+                Assert.AreEqual(1, entities.GetBuffer<PyTriggerEvent>(pad).Length);
+                Edge(entities, pad, 0, next, ContactKind.Leave);
+                Assert.AreEqual(0, entities.GetBuffer<PyTriggerEvent>(next).Length, "disabled body received leave");
+                Assert.AreEqual(0, entities.GetBuffer<PyTriggerEvent>(survivor).Length);
+                Assert.AreEqual(0, entities.GetBuffer<PyTriggerEvent>(partner).Length);
+                entities.SetEnabled(next, true);
+                Tick(ecs, systems, 1, ref time);
+                Assert.AreEqual(1, entities.GetBuffer<PyTriggerEvent>(pad).Length);
+                Edge(entities, pad, 0, next, ContactKind.Enter);
+                Assert.AreEqual(1, entities.GetBuffer<PyTriggerEvent>(next).Length);
+                Edge(entities, next, 0, pad, ContactKind.Enter);
+                Tick(ecs, systems, 1, ref time);
+                Assert.AreEqual(0, entities.GetBuffer<PyTriggerEvent>(pad).Length);
+                Assert.AreEqual(0, entities.GetBuffer<PyTriggerEvent>(next).Length);
+                Assert.AreEqual(0, entities.GetBuffer<PyTriggerEvent>(survivor).Length);
+                Assert.AreEqual(0, entities.GetBuffer<PyTriggerEvent>(partner).Length);
+            }
+            finally
+            {
+                py.Dispose();
+                replacement.Dispose();
+            }
+        }
+
+        [Test]
+        public void SolidEdgesReachOnlyContactBuffersAndKeepTheRetiredEntity()
+        {
+            var py = PyWorld.Create(16, 1);
+            try
+            {
+                using var ecs = new global::Unity.Entities.World("py solid delivery");
+                var entities = ecs.EntityManager;
+                entities.AddComponentData(entities.CreateEntity(), py);
+                var floor = entities.CreateEntity();
+                var material = Material.Default;
+                material.Response = CollisionResponse.CollideRaiseEvents;
+                entities.AddComponentData(floor, new PyBodyDefinition
+                {
+                    Shape = PyShapeKind.Sphere, Pose = Pose.Identity, Size = V3.One, Material = material, Filter = Filter.Default
+                });
+                entities.AddBuffer<PyContactEvent>(floor);
+                entities.AddBuffer<PyTriggerEvent>(floor);
+                var actor = Dynamic(entities, new float3(0f, 2f, 0f));
+                entities.AddComponentData(actor, new PyBodyDefinition
+                {
+                    Mode = PyBodyMode.Dynamic, Mass = 1f, Shape = PyShapeKind.Sphere, Size = V3.One,
+                    Material = Material.Default, Filter = Filter.Default
+                });
+                entities.AddBuffer<PyContactEvent>(actor);
+                var systems = new[] { ecs.CreateSystem<PyBodySpawnSystem>(), ecs.CreateSystem<PyStepSystem>(), ecs.CreateSystem<PyTriggerEventSystem>() };
+                double time = 0;
+                Tick(ecs, systems, 1, ref time);
+                Assert.AreEqual(0, entities.GetBuffer<PyTriggerEvent>(floor).Length);
+                Assert.AreEqual(1, entities.GetBuffer<PyContactEvent>(floor).Length);
+                var enter = entities.GetBuffer<PyContactEvent>(floor)[0];
+                Assert.AreEqual(actor, enter.Other);
+                Assert.AreEqual(ContactKind.Enter, enter.Kind);
+                Assert.AreEqual(floor, entities.GetBuffer<PyContactEvent>(actor)[0].Other);
+                Tick(ecs, systems, 1, ref time);
+                Assert.AreEqual(0, entities.GetBuffer<PyContactEvent>(floor).Length);
+                entities.DestroyEntity(actor);
+                Tick(ecs, systems, 1, ref time);
+                Assert.AreEqual(0, entities.GetBuffer<PyTriggerEvent>(floor).Length);
+                Assert.AreEqual(1, entities.GetBuffer<PyContactEvent>(floor).Length);
+                var leave = entities.GetBuffer<PyContactEvent>(floor)[0];
+                Assert.AreEqual(actor, leave.Other);
+                Assert.AreEqual(ContactKind.Leave, leave.Kind);
+            }
+            finally
+            {
+                py.Dispose();
+            }
+        }
+
         static Entity Deck(EntityManager entities, float x)
         {
             var deck = Dynamic(entities, new float3(x, 0f, 0f));
