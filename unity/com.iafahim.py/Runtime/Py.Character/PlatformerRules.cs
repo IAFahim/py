@@ -168,12 +168,7 @@ namespace Py.Character
             for (int i = start; i < end; i++)
             {
                 int shape = States.Ptr[i].Crouched ? Params.CrouchShape : Params.StandShape;
-                ref var selection = ref characters.Capsules.Ptr[i];
-                if (selection.Stance != 0)
-                {
-                    selection.Stance = shape + 1;
-                    continue;
-                }
+                shape = characters.ResolveStance(i, shape);
                 characters.Colliders.Ptr[i].Shape = shape;
                 bodies.SetShape(characters.Bodies.Ptr[i], shape);
             }

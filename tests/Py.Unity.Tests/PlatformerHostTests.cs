@@ -84,12 +84,16 @@ public unsafe class PlatformerHostTests : IDisposable
     public void CapsuleWinsOverProfileRefreshUntilClearSucceeds()
     {
         Box(-V3.Up * 0.5f, new V3(30f, 0.5f, 30f));
+        character.Radius = 0.4f;
         int body = Spawn(V3.Up * 0.01f);
         int stand = world.Bodies[body].Shape;
         host.EnableProfiles();
         Tick(body);
         int low = world.Shapes.AddCapsule(V3.Up * 0.4f, V3.Up * 0.6f, 0.4f);
         Assert.True(host.TrySetCapsule(ref world, body, low));
+        host.DisableProfiles(ref world);
+        Assert.Equal(low, world.Bodies[body].Shape);
+        host.EnableProfiles();
         Tick(body);
         Tick(body);
         Assert.Equal(low, world.Bodies[body].Shape);

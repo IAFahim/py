@@ -139,7 +139,7 @@ namespace Py.Unity
         {
             if ((uint)index >= (uint)profiles.Length || !profiles.Ptr[index].Active) return;
             ref var profile = ref profiles.Ptr[index];
-            world.Bodies.Ptr[characters.Bodies.Ptr[index]].Shape = profile.Settings.StandShape;
+            world.Bodies.Ptr[characters.Bodies.Ptr[index]].Shape = characters.ResolveStance(index, profile.Settings.StandShape);
             characters.Props.Ptr[index].EvaluateGrounding = profile.EvaluateGrounding;
             controller.States.Ptr[index] = default;
             profile.Active = false;
@@ -196,9 +196,8 @@ namespace Py.Unity
             {
                 ref var profile = ref profiles.Ptr[i];
                 if (!profile.Active) continue;
-                var system = controller;
-                system.Params = profile.Settings;
-                system.ApplyShapes(ref world, characters, i, i + 1);
+                int shape = controller.States.Ptr[i].Crouched ? profile.Settings.CrouchShape : profile.Settings.StandShape;
+                world.Bodies.Ptr[characters.Bodies.Ptr[i]].Shape = characters.ResolveStance(i, shape);
             }
         }
 

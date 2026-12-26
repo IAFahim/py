@@ -6,6 +6,47 @@ namespace Py.Micro;
 
 [MemoryDiagnoser]
 [DisassemblyDiagnoser(maxDepth: 2)]
+public class CapsuleBench
+{
+    World world;
+    CharacterSystem system;
+    int body;
+    int low;
+
+    [GlobalSetup]
+    public void Setup()
+    {
+        world = World.Create(4);
+        system = CharacterSystem.Create(1);
+        int tall = world.Shapes.AddCapsule(V3.Up * 0.5f, V3.Up * 1.5f, 0.5f);
+        low = world.Shapes.AddCapsule(V3.Up * 0.6f, V3.Up * 0.7f, 0.6f);
+        int floor = world.Shapes.AddBox(default, new V3(10f, 0.5f, 10f), Q.Identity);
+        world.AddStatic(floor, new Pose(Q.Identity, -V3.Up * 0.5f), Filter.Default);
+        int index = system.Add(ref world, tall, Pose.Identity, Filter.Default, CharacterProperties.Default);
+        body = system.Bodies[index];
+        world.UpdateBroadphase();
+        if (!SwapAndClear()) throw new InvalidOperationException();
+    }
+
+    [Benchmark]
+    public int Standing() => system.StandShapeOf(0);
+
+    [Benchmark]
+    public bool ClearIdle() => system.TrySetCapsule(ref world, body, -1);
+
+    [Benchmark]
+    public bool SwapAndClear() => system.TrySetCapsule(ref world, body, low) && system.TrySetCapsule(ref world, body, -1);
+
+    [GlobalCleanup]
+    public void Cleanup()
+    {
+        system.Dispose();
+        world.Dispose();
+    }
+}
+
+[MemoryDiagnoser]
+[DisassemblyDiagnoser(maxDepth: 2)]
 public class PlatformerSnapshotBench
 {
     const int Actors = 4096;

@@ -574,13 +574,47 @@ namespace Py.Character
 
         static bool Upright(in Shape shape) =>
             shape.Type == ShapeType.Capsule && shape.Radius > 0f && shape.A.x == 0f && shape.A.z == 0f &&
-            shape.B.x == 0f && shape.B.z == 0f && shape.A.y == shape.Radius && shape.B.y >= shape.A.y &&
+            shape.B.x == 0f && shape.B.z == 0f && shape.A.y >= shape.Radius - 0.000001f && shape.A.y <= shape.Radius + 0.000001f && shape.B.y >= shape.A.y &&
             shape.B.y + shape.Radius <= float.MaxValue;
+
+        public readonly int CapsuleOverride(int body)
+        {
+            int i = CharacterOf(body);
+            return (uint)i < (uint)Capsules.Length && Capsules.Ptr[i].Stance != 0 ? Colliders.Ptr[i].Shape : CharacterConstants.None;
+        }
+
+        public readonly ulong CapsuleDigest()
+        {
+            ulong hash = 0;
+            for (int i = 0; i < Capsules.Length; i++)
+            {
+                var selection = Capsules.Ptr[i];
+                if (selection.Stance == 0) continue;
+                hash = (hash ^ (uint)Bodies.Ptr[i]) * PyHash.Step;
+                hash = (hash ^ (uint)Colliders.Ptr[i].Shape) * PyHash.Step;
+                hash = (hash ^ ((ulong)(uint)selection.Original << 32 | (uint)selection.Stance)) * PyHash.Step;
+            }
+            return hash;
+        }
 
         public readonly int StandShapeOf(int index)
         {
             int original = Capsules.Length == 0 ? 0 : Capsules.Ptr[index].Original;
             return original == 0 ? Colliders.Ptr[index].Shape : original - 1;
+        }
+
+        public readonly int ResolveStance(int index, int shape)
+        {
+            if (Capsules.Length == 0) return shape;
+            ref var selection = ref Capsules.Ptr[index];
+            if (selection.Original == 0) return shape;
+            if (selection.Stance == 0)
+            {
+                Colliders.Ptr[index].Shape = shape;
+                return shape;
+            }
+            selection.Stance = shape + 1;
+            return Colliders.Ptr[index].Shape;
         }
 
         public bool TrySetCapsule(ref World world, int body, int shape)
@@ -673,6 +707,14 @@ namespace Py.Character
 
         public void Restore(in CharacterSnapshot snapshot)
         {
+            if (snapshot.Capsules.Length == 0)
+            {
+                for (int i = 0; i < Capsules.Length; i++)
+                {
+                    int original = Capsules.Ptr[i].Original;
+                    if (original != 0) Colliders.Ptr[i].Shape = original - 1;
+                }
+            }
             Capsules.CopyFrom(snapshot.Capsules);
             if (Capsules.Length != 0) Colliders.CopyFrom(snapshot.Colliders);
             States.CopyFrom(snapshot.States);

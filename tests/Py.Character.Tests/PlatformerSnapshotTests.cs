@@ -5,6 +5,69 @@ namespace Py.Character.Tests;
 public unsafe class PlatformerSnapshotTests
 {
     [Fact]
+    public void RollbackRestoresTheActiveCapsuleAndItsExitAcrossTwoActors()
+    {
+        using var s = new PlatformerScene();
+        s.Floor();
+        s.P.Params.StandShape = s.R.Capsule;
+        s.P.Params.CrouchShape = s.CrouchShape;
+        int a = s.Add(default);
+        int b = s.Add(V3.Right * 4f);
+        int first = s.R.Body(a);
+        int second = s.R.Body(b);
+        int small = s.R.World.Shapes.AddCapsule(V3.Up * 0.3f, V3.Up * 0.7f, 0.3f);
+        var attached = new Buf<RopeAnchor>();
+        var bytes = new AlignedBuf<byte>();
+        var snapshot = new PlatformerSnapshot();
+        var initial = new CharacterSnapshot();
+        try
+        {
+            s.Run(3);
+            s.R.System.Save(ref initial);
+            bool Set(int body, int shape) => s.R.System.TrySetCapsule(ref s.R.World, body, shape);
+            Assert.True(Set(first, small));
+            Assert.True(Set(second, s.CrouchShape));
+            s.In(b).Buttons = PlatformerButtons.Crouch;
+            s.Run(2);
+            Assert.True(s.St(b).Crouched);
+            bytes.Resize(s.R.World.SnapshotSize);
+            s.R.World.Capture(bytes.Ptr);
+            Assert.True(snapshot.TrySave(s.R.World, ref s.R.System, s.P, s.Anchors, attached));
+            ulong active = s.R.World.Digest();
+
+            (ulong, ulong) Replay()
+            {
+                Assert.Equal(active, s.R.World.Digest());
+                Assert.Equal(small, s.R.System.Colliders[a].Shape);
+                Assert.True(Set(second, -1));
+                Assert.Equal(s.CrouchShape, s.R.BodyOf(second).Shape);
+                s.Step();
+                Assert.Equal(small, s.R.BodyOf(first).Shape);
+                Assert.True(Set(first, -1));
+                Assert.Equal(s.R.Capsule, s.R.BodyOf(first).Shape);
+                s.In(b).Buttons = default;
+                s.Run(4);
+                return (s.R.World.Digest(), s.P.Digest());
+            }
+
+            var expected = Replay();
+            Assert.True(Set(first, small));
+            s.R.System.Restore(initial);
+            Assert.Equal(s.R.Capsule, s.R.System.Colliders[a].Shape);
+            s.R.World.Restore(bytes.Ptr);
+            Assert.True(snapshot.TryRestore(s.R.World, ref s.R.System, ref s.P, ref s.Anchors, ref attached));
+            Assert.Equal(expected, Replay());
+        }
+        finally
+        {
+            initial.Dispose();
+            snapshot.Dispose();
+            bytes.Dispose();
+            attached.Dispose();
+        }
+    }
+
+    [Fact]
     public void ReplayingRidersAfterTradingAnActorForAPlatformIsBitExact()
     {
         using var s = new PlatformerScene();

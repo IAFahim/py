@@ -33,6 +33,12 @@ namespace Py.Unity
         public bool Jump;
     }
 
+    public struct PyCharacterCapsuleRequest : IComponentData
+    {
+        public int Shape;
+        public int Applied;
+    }
+
     public struct PyCharacterState : IComponentData
     {
         public float3 Velocity;
@@ -246,6 +252,28 @@ namespace Py.Unity
         }
 
         [BurstCompile(FloatPrecision.High, FloatMode.Strict)]
+        struct Capsules : IJobChunk
+        {
+            [NativeDisableUnsafePtrRestriction] public World* World;
+            [NativeDisableUnsafePtrRestriction] public PyCharacterHost* Host;
+            [ReadOnly] public ComponentTypeHandle<PyBody> Bodies;
+            public ComponentTypeHandle<PyCharacterCapsuleRequest> Requests;
+
+            public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask)
+            {
+                if (unfilteredChunkIndex == 0) World->UpdateBroadphase();
+                var bodies = chunk.GetComponentDataPtrRO(ref Bodies);
+                var requests = chunk.GetComponentDataPtrRW(ref Requests);
+                for (int i = 0; i < chunk.Count; i++)
+                {
+                    int body = bodies[i].Id;
+                    Host->TrySetCapsule(ref *World, body, requests[i].Shape);
+                    requests[i].Applied = Host->Characters.CapsuleOverride(body);
+                }
+            }
+        }
+
+        [BurstCompile(FloatPrecision.High, FloatMode.Strict)]
         struct Control : IJobChunk
         {
             [NativeDisableUnsafePtrRestriction] public World* World;
@@ -295,6 +323,8 @@ namespace Py.Unity
         PyPlatformerJobs platformerJobs;
         EntityQuery pendingQuery;
         EntityQuery liveQuery;
+        EntityQuery capsuleQuery;
+        ComponentTypeHandle<PyCharacterCapsuleRequest> requests;
         EntityQuery removedQuery;
         ComponentTypeHandle<PyBody> bodies;
         ComponentTypeHandle<PyCharacterControl> controls;
@@ -323,6 +353,8 @@ namespace Py.Unity
             PyBodies.ControllerQueries<PyCharacterCleanup, PyCharacterDefinition>(ref state, out pendingQuery, out removedQuery,
                 ComponentType.ReadOnly<LocalTransform>(), ComponentType.ReadOnly<PyCharacterControl>(), ComponentType.ReadOnly<PyCharacterInput>(), ComponentType.ReadOnly<PyCharacterState>());
             liveQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyCharacterCleanup>(), ComponentType.ReadOnly<PyBody>(), ComponentType.ReadOnly<PyCharacterControl>(), ComponentType.ReadWrite<PyCharacterInput>(), ComponentType.ReadWrite<PyCharacterState>());
+            capsuleQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyCharacterCleanup>(), ComponentType.ReadOnly<PyBody>(), ComponentType.ReadWrite<PyCharacterCapsuleRequest>());
+            requests = state.GetComponentTypeHandle<PyCharacterCapsuleRequest>(false);
             bodies = state.GetComponentTypeHandle<PyBody>(true);
             controls = state.GetComponentTypeHandle<PyCharacterControl>(true);
             inputs = state.GetComponentTypeHandle<PyCharacterInput>(false);
@@ -400,6 +432,11 @@ namespace Py.Unity
                 Workers = workers, Pieces = pieces, Contexts = contexts, Driven = frame != null && frame->Prepared ? frame : null
             };
             var dep = platformerJobs.Gather(ref state, world, host, state.Dependency);
+            if (!capsuleQuery.IsEmptyIgnoreFilter)
+            {
+                requests.Update(ref state);
+                dep = new Capsules { World = world, Host = host, Bodies = bodies, Requests = requests }.Schedule(capsuleQuery, dep);
+            }
             if (workers > 1 || liveQuery.CalculateChunkCountWithoutFiltering() > 1)
             {
                 job.Pass = PyControllerPass.Gather;
