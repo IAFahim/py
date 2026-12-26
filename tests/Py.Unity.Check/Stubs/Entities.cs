@@ -246,6 +246,7 @@ namespace Unity.Entities
 
     public unsafe struct ArchetypeChunk
     {
+        public readonly bool Has<T>(ref ComponentTypeHandle<T> typeHandle) where T : unmanaged, IComponentData => false;
         public readonly int Count => 0;
         public readonly NativeArray<Entity> GetNativeArray(EntityTypeHandle typeHandle) => default;
         public readonly BufferAccessor<T> GetBufferAccessor<T>(ref BufferTypeHandle<T> typeHandle) where T : unmanaged, IBufferElementData => default;

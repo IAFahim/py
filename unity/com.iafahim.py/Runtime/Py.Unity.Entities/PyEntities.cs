@@ -1,5 +1,6 @@
 #if PY_ENTITIES
 using System.Threading;
+using System.Runtime.CompilerServices;
 using Unity.Burst;
 using Unity.Burst.Intrinsics;
 using Unity.Collections;
@@ -24,19 +25,12 @@ namespace Py.Unity
         public byte Kind;
     }
 
-    [BurstCompile]
-    struct PyClearEdgesJob : IJobChunk
+    struct PyEdgeOwner
     {
-        public BufferTypeHandle<PyTriggerEvent> Triggers;
-        public BufferTypeHandle<PyContactEvent> Contacts;
-
-        public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask)
-        {
-            var triggers = chunk.GetBufferAccessor(ref Triggers);
-            for (int i = 0; i < triggers.Length; i++) triggers[i].Clear();
-            var contacts = chunk.GetBufferAccessor(ref Contacts);
-            for (int i = 0; i < contacts.Length; i++) contacts[i].Clear();
-        }
+        public Entity Entity;
+        public const int Trigger = 1;
+        public const int Contact = 2;
+        public int Buffers;
     }
 
     [BurstCompile]
@@ -44,18 +38,30 @@ namespace Py.Unity
     {
         [ReadOnly] public EntityTypeHandle Entities;
         [ReadOnly] public ComponentTypeHandle<PyBody> Bodies;
-        public NativeList<Entity> Owners;
+        [ReadOnly] public ComponentTypeHandle<Disabled> DisabledType;
+        public BufferTypeHandle<PyTriggerEvent> Triggers;
+        public BufferTypeHandle<PyContactEvent> Contacts;
+        public NativeList<PyEdgeOwner> Owners;
+        public bool Collect;
 
         public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask)
         {
+            var triggers = chunk.GetBufferAccessor(ref Triggers);
+            var contacts = chunk.GetBufferAccessor(ref Contacts);
+            for (int i = 0; i < triggers.Length; i++) triggers[i].Clear();
+            for (int i = 0; i < contacts.Length; i++) contacts[i].Clear();
+            if (!Collect || !chunk.Has(ref Bodies) || chunk.Has(ref DisabledType)) return;
             var entities = chunk.GetNativeArray(Entities);
             var bodies = chunk.GetComponentDataPtrRO(ref Bodies);
+            int buffers = (triggers.Length != 0 ? PyEdgeOwner.Trigger : 0) | (contacts.Length != 0 ? PyEdgeOwner.Contact : 0);
             for (int i = 0; i < chunk.Count; i++)
             {
                 int id = bodies[i].Id;
                 if (id < 0) continue;
-                while (Owners.Length <= id) Owners.Add(Entity.Null);
-                Owners[id] = entities[i];
+                var owner = new PyEdgeOwner { Entity = entities[i], Buffers = buffers };
+                while (Owners.Length < id) Owners.Add(default);
+                if (Owners.Length == id) Owners.Add(owner);
+                else Owners[id] = owner;
             }
         }
     }
@@ -64,8 +70,8 @@ namespace Py.Unity
     unsafe struct PyDeliverEdgesJob : IJob
     {
         [NativeDisableUnsafePtrRestriction] public World* World;
-        [ReadOnly] public NativeList<Entity> Current;
-        public NativeList<Entity> Previous;
+        [ReadOnly] public NativeList<PyEdgeOwner> Current;
+        public NativeList<PyEdgeOwner> Previous;
         public BufferLookup<PyTriggerEvent> Triggers;
         public BufferLookup<PyContactEvent> Contacts;
         [ReadOnly] public ComponentLookup<Disabled> DisabledEntities;
@@ -85,16 +91,32 @@ namespace Py.Unity
                 if ((uint)edge.BodyA >= (uint)owners.Length || (uint)edge.BodyB >= (uint)owners.Length) continue;
                 var a = owners[edge.BodyA];
                 var b = owners[edge.BodyB];
-                if (a.Equals(Entity.Null) || b.Equals(Entity.Null)) continue;
-                Deliver(a, b, edge);
-                Deliver(b, a, edge);
+                if (a.Entity.Equals(Entity.Null) || b.Entity.Equals(Entity.Null)) continue;
+                int buffer = edge.IsTrigger != 0 ? PyEdgeOwner.Trigger : PyEdgeOwner.Contact;
+                if (edge.Kind == ContactKind.Leave)
+                {
+                    a.Buffers = Resolve(edge.BodyA, a.Entity);
+                    b.Buffers = Resolve(edge.BodyB, b.Entity);
+                }
+                if ((a.Buffers & buffer) != 0) Deliver(a.Entity, b.Entity, edge);
+                if ((b.Buffers & buffer) != 0) Deliver(b.Entity, a.Entity, edge);
             }
             Previous.Clear();
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        int Resolve(int id, Entity entity)
+        {
+            if ((uint)id < (uint)Current.Length)
+            {
+                var owner = Current[id];
+                if (owner.Entity.Equals(entity)) return owner.Buffers;
+            }
+            return DisabledEntities.HasComponent(entity) ? 0 : PyEdgeOwner.Trigger | PyEdgeOwner.Contact;
+        }
+
         void Deliver(Entity listener, Entity other, in ContactEvent edge)
         {
-            if (edge.Kind == ContactKind.Leave && DisabledEntities.HasComponent(listener)) return;
             if (edge.IsTrigger != 0)
             {
                 if (Triggers.TryGetBuffer(listener, out var triggers))
@@ -111,6 +133,8 @@ namespace Py.Unity
     {
         EntityQuery listeners;
         EntityQuery bodies;
+        EntityQuery delivery;
+        ComponentTypeHandle<Disabled> disabledType;
         EntityQuery worlds;
         EntityTypeHandle entities;
         ComponentTypeHandle<PyBody> ids;
@@ -118,8 +142,8 @@ namespace Py.Unity
         BufferTypeHandle<PyContactEvent> contactBuffers;
         BufferLookup<PyTriggerEvent> triggers;
         BufferLookup<PyContactEvent> contacts;
-        NativeList<Entity> previous;
-        NativeList<Entity> current;
+        NativeList<PyEdgeOwner> previous;
+        NativeList<PyEdgeOwner> current;
         ComponentLookup<Disabled> disabledEntities;
         int generation;
 
@@ -131,6 +155,12 @@ namespace Py.Unity
                 Options = EntityQueryOptions.IncludeDisabledEntities
             });
             state.RequireForUpdate(listeners);
+            delivery = state.GetEntityQuery(new EntityQueryDesc
+            {
+                Any = new[] { ComponentType.ReadOnly<PyBody>(), ComponentType.ReadWrite<PyTriggerEvent>(), ComponentType.ReadWrite<PyContactEvent>() },
+                Options = EntityQueryOptions.IncludeDisabledEntities
+            });
+            disabledType = state.GetComponentTypeHandle<Disabled>(true);
             bodies = state.GetEntityQuery(ComponentType.ReadOnly<PyBody>());
             worlds = state.GetEntityQuery(ComponentType.ReadOnly<PyWorld>());
             entities = state.GetEntityTypeHandle();
@@ -145,38 +175,36 @@ namespace Py.Unity
         public void OnStartRunning(ref SystemState state)
         {
             int count = bodies.CalculateEntityCount();
-            previous = new NativeList<Entity>(count, Allocator.Persistent);
-            current = new NativeList<Entity>(count, Allocator.Persistent);
+            previous = new NativeList<PyEdgeOwner>(count, Allocator.Persistent);
+            current = new NativeList<PyEdgeOwner>(count, Allocator.Persistent);
         }
 
         public void OnUpdate(ref SystemState state)
         {
             triggerBuffers.Update(ref state);
             contactBuffers.Update(ref state);
-            state.Dependency = new PyClearEdgesJob
-            {
-                Triggers = triggerBuffers, Contacts = contactBuffers
-            }.Schedule(listeners, state.Dependency);
             var py = worlds.CalculateEntityCount() == 1 ? worlds.GetSingleton<PyWorld>() : default;
+            entities.Update(ref state);
+            ids.Update(ref state);
+            disabledType.Update(ref state);
+            state.Dependency = new PyTriggerOwnersJob
+            {
+                Entities = entities, Bodies = ids, Owners = current, DisabledType = disabledType,
+                Triggers = triggerBuffers, Contacts = contactBuffers, Collect = py.Value != null
+            }.Schedule(py.Value == null ? listeners : delivery, state.Dependency);
             if (py.Value == null)
             {
                 generation = 0;
                 return;
             }
-            entities.Update(ref state);
-            ids.Update(ref state);
             disabledEntities.Update(ref state);
             triggers.Update(ref state);
             contacts.Update(ref state);
-            var collected = new PyTriggerOwnersJob
-            {
-                Entities = entities, Bodies = ids, Owners = current
-            }.Schedule(bodies, state.Dependency);
             state.Dependency = new PyDeliverEdgesJob
             {
                 World = py.Value, Current = current, Previous = previous, Triggers = triggers, Contacts = contacts,
                 DisabledEntities = disabledEntities, SameWorld = generation == py.Generation
-            }.Schedule(collected);
+            }.Schedule(state.Dependency);
             generation = py.Generation;
             var spare = previous;
             previous = current;

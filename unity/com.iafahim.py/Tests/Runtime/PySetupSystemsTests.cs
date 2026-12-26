@@ -132,6 +132,43 @@ namespace Py.Unity
         }
 
         [Test]
+        public void TriggerLeaveUsesSubscriptionsAtDelivery()
+        {
+            var py = PyWorld.Create(16, 1);
+            try
+            {
+                using var ecs = new global::Unity.Entities.World("py trigger subscriptions");
+                var entities = ecs.EntityManager;
+                entities.AddComponentData(entities.CreateEntity(), py);
+                var pad = Trigger(entities);
+                var actor = Deck(entities, 0f);
+                entities.AddBuffer<PyContactEvent>(actor);
+                var systems = new[] { ecs.CreateSystem<PyBodySpawnSystem>(), ecs.CreateSystem<PyStepSystem>(), ecs.CreateSystem<PyTriggerEventSystem>() };
+                double time = 0;
+                Tick(ecs, systems, 1, ref time);
+                Edge(entities, pad, 0, actor, ContactKind.Enter);
+                Assert.AreEqual(0, entities.GetBuffer<PyContactEvent>(actor).Length);
+                entities.RemoveComponent<PyTriggerEvent>(pad);
+                entities.AddBuffer<PyTriggerEvent>(actor);
+                entities.SetComponentData(actor, LocalTransform.FromPositionRotation(new float3(20f, 0f, 0f), quaternion.identity));
+                Tick(ecs, systems, 1, ref time);
+                Assert.AreEqual(1, entities.GetBuffer<PyTriggerEvent>(actor).Length);
+                Edge(entities, actor, 0, pad, ContactKind.Leave);
+                Assert.AreEqual(0, entities.GetBuffer<PyContactEvent>(actor).Length);
+                entities.AddBuffer<PyTriggerEvent>(pad);
+                entities.SetComponentData(actor, LocalTransform.FromPositionRotation(new float3(0f, 0f, 0f), quaternion.identity));
+                Tick(ecs, systems, 1, ref time);
+                Edge(entities, pad, 0, actor, ContactKind.Enter);
+                Assert.AreEqual(1, entities.GetBuffer<PyTriggerEvent>(actor).Length);
+                Edge(entities, actor, 0, pad, ContactKind.Enter);
+            }
+            finally
+            {
+                py.Dispose();
+            }
+        }
+
+        [Test]
         public void TriggerLeaveKeepsDestroyedOwnerAcrossSameTickSlotReuse()
         {
             var py = PyWorld.Create(16, 1);
