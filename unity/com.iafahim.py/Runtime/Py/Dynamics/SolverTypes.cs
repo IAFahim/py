@@ -123,6 +123,7 @@ namespace Py
         public float H;
         public Soft Soft;
         public bool Lanes;
+        public bool FinalRelax;
     }
 
     struct Soft

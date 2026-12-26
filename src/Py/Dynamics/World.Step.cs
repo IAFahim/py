@@ -221,7 +221,7 @@ namespace Py
                 Lap(10);
                 IntegratePositions(h);
                 Lap(11);
-                SolveJoints(h, jointSoft, false);
+                SolveJoints(h, jointSoft, false, s == subs - 1);
                 SolveContacts(sp, false);
                 Lap(10);
             }

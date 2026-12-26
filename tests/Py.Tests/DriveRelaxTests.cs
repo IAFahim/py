@@ -144,6 +144,113 @@ public class DriveRelaxTests
     }
 
     [Theory]
+    [InlineData(1f, 0)]
+    [InlineData(-1f, 0)]
+    [InlineData(1f, 1)]
+    [InlineData(-1f, 1)]
+    [InlineData(1f, 2)]
+    [InlineData(-1f, 2)]
+    [InlineData(1f, 3)]
+    [InlineData(-1f, 3)]
+    public unsafe void ServoResumesFromTheCorrectedPose(float sign, int skip)
+    {
+        var w = World.Create(16);
+        try
+        {
+            w.Gravity = V3.Zero;
+            w.Solver.SleepVelocity = -1f;
+            int shape = w.Shapes.AddBox(V3.Zero, new V3(0.25f), Q.Identity);
+            var axis = new V3(1f, 0f, 0f);
+            var destination = new Pose(M.AxisAngle(axis, -2.5f * sign), V3.Zero);
+            int bar = w.AddDynamic(shape, destination, 2f, Filter.Default);
+            var servo = Joint.Servo(Joint.World, Pose.Identity, bar, Pose.Identity, 0f, 50f, 5f, 0f);
+            servo.EnableLimit = 1;
+            servo.LowerAngle = -3f;
+            servo.UpperAngle = 3f;
+            int id = w.AddJoint(servo);
+            byte* snapshot = stackalloc byte[w.SnapshotSize];
+            w.Capture(snapshot);
+            w.Step();
+            float expected = w.Motions[bar].Angular.x;
+            Assert.True(expected * sign > 0f);
+            w.Restore(snapshot);
+            w.Bodies[bar].Pose.rot = M.AxisAngle(axis, 2.5f * sign);
+            w.Step();
+            if (skip != 0)
+            {
+                if (skip == 1) w.Joints[id].Enabled = 0;
+                if (skip == 2) w.Bodies[bar].Flags &= ~BodyFlags.Alive;
+                if (skip == 3) w.Joints[id].Broken = 1;
+                w.Step();
+                w.Joints[id].Enabled = 1;
+                w.Bodies[bar].Flags |= BodyFlags.Alive;
+                w.Joints[id].Broken = 0;
+            }
+            w.Bodies[bar].Pose = destination;
+            w.Motions[bar].Angular = default;
+            ref var joint = ref w.Joints[id];
+            joint.LinearImpulse = joint.AngularImpulse = default;
+            joint.AxialImpulse = joint.LowerImpulse = joint.UpperImpulse = 0f;
+            w.Capture(snapshot);
+            w.Step();
+            Assert.Equal(expected, w.Motions[bar].Angular.x);
+            ulong digest = w.Digest();
+            w.Restore(snapshot);
+            w.Step();
+            Assert.Equal(digest, w.Digest());
+        }
+        finally { w.Dispose(); }
+    }
+
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(-1f)]
+    public unsafe void ServoKeepsOnlyTheSolvedOvershootAcrossRollback(float sign)
+    {
+        var w = World.Create(16);
+        try
+        {
+            w.Gravity = V3.Zero;
+            w.SolverIterations = 1;
+            var axis = new V3(1f, 0f, 0f);
+            int shape = w.Shapes.AddBox(V3.Zero, new V3(0.25f), Q.Identity);
+            int bar = w.AddDynamic(shape, new Pose(M.AxisAngle(axis, sign * 3.12f), V3.Zero), 2f, Filter.Default);
+            var servo = Joint.Servo(Joint.World, Pose.Identity, bar, Pose.Identity, 0f, 50f, 5f, 0f);
+            servo.EnableLimit = 1;
+            servo.LowerAngle = -3f;
+            servo.UpperAngle = 3f;
+            int id = w.AddJoint(servo);
+            w.Motions[bar].Angular = axis * (sign * 500f);
+            w.Step();
+            Assert.True(w.Bodies[bar].Pose.rot.w < 0f);
+            w.Motions[bar].Angular = default;
+            ref var joint = ref w.Joints[id];
+            joint.LinearImpulse = joint.AngularImpulse = default;
+            joint.AxialImpulse = joint.LowerImpulse = joint.UpperImpulse = 0f;
+            byte* snapshot = stackalloc byte[w.SnapshotSize];
+            w.Capture(snapshot);
+            w.Step();
+            Assert.True(w.Motions[bar].Angular.x * sign < 0f);
+            ulong digest = w.Digest();
+            w.Joints[id] = servo;
+            w.Restore(snapshot);
+            w.Step();
+            Assert.Equal(digest, w.Digest());
+            w.Restore(snapshot);
+            w.Joints[id].Enabled = 0;
+            w.Step();
+            w.Joints[id].Enabled = 1;
+            w.Step();
+            Assert.True(w.Motions[bar].Angular.x * sign > 0f);
+            w.Restore(snapshot);
+            w.Bodies[bar].Pose.rot = M.AxisAngle(axis, -2.5f * sign);
+            w.Step();
+            Assert.True(w.Motions[bar].Angular.x * sign > 0f);
+        }
+        finally { w.Dispose(); }
+    }
+
+    [Theory]
     [InlineData(2f, -2f, 2f)]
     [InlineData(-2f, 2f, 2f)]
     [InlineData(2.9f, -2.7f, 3f)]

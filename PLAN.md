@@ -2,7 +2,7 @@
 
 Every item from here to production readiness, in order. Anyone can take an item: read [AGENTS.md](AGENTS.md) and studio's `libs/README.md` and `libs/BRIEF.md` first, branch, open a pull request, and keep this file current.
 
-- [x] #163. Limited hinge servos follow the reachable arc to in-range targets across wide stops.
+- [x] #163. Limited hinge servos follow the reachable arc to in-range targets across wide stops. A solved overshoot survives rollback. Skipped preparations clear the turn. The solved hinge angle uses the existing byte to distinguish pose corrections to within 0.0125 radians.
 
 ## Built against
 
