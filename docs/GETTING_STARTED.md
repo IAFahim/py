@@ -251,6 +251,10 @@ public static bool SetBarrier(ref World world, int body, int open, int closed, u
 
 `Step` refreshes the broadphase. For queries between editing and stepping, call `world.UpdateBroadphase()` once after the edits. Enable `BodyFlags.ReportContacts` or `BodyFlags.ReportTriggers` on a participant to receive events. When a touching pair switches between a solid contact and a trigger, it reports a leave for the old response followed by an enter for the new one. The world snapshot stores the selected shape index, material and filter. Replay uses the same preloaded shape collection.
 
+For a filter-only edit, copy the current body with `var b = world.Bodies[id]` and call `world.TrySetCollider(id, b.Shape, b.Material, filter)`. This updates the base filter, respects active filter spans and invalidates layered pruning until refresh.
+
+A writable `world.BodyRef(id)` aliases the body slot across steps while its storage and identity stay stable. Reacquire after adding bodies, removing or reusing slots, or restoring a snapshot. Release all references before disposal. Edit between jobs. A layered ray batch checks the current filters of slots exposed through this API against the last refresh. A mismatch selects the plain walk until refresh. Direct buffer writes require `UpdateBroadphase()` before queries.
+
 ### Give terrain and compound children different surfaces
 
 Register a world material for each surface. Pass one material ID per index triplet to `AddMesh` or `AddClosedMesh`, one per cell to `AddHeightfield`, or one per child to `AddCompound`. An empty span or a zero ID inherits the material on the body. Contacts use the resulting friction and restitution, and query hits report the effective ID for wheel grip tables and character material tags.

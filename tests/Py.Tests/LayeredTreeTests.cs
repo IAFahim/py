@@ -200,6 +200,66 @@ public unsafe class LayeredTreeTests
         return hit.Body;
     }
 
+    [Fact]
+    public void ColliderFilterEditInvalidatesLayersWithoutExposingARef()
+    {
+        var w = Row(out var ray);
+        try
+        {
+            var body = w.Bodies[5];
+            Assert.Equal(-1, Cast(w, ray));
+            Assert.True(w.TrySetCollider(5, body.Shape, body.Material, ray.Filter));
+            Assert.False(w.LayeredRaysReady);
+            Assert.Equal(5, Cast(w, ray));
+            w.Step();
+            Assert.True(w.LayeredRaysReady);
+            Assert.Equal(5, Cast(w, ray));
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 100; i++)
+            {
+                w.TrySetCollider(5, body.Shape, body.Material, (i & 1) == 0 ? body.Filter : ray.Filter);
+                Cast(w, ray);
+                w.UpdateBroadphase();
+                Cast(w, ray);
+            }
+            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - start);
+        }
+        finally { w.Dispose(); }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RetainedBodyRefEditMatchesPlainWalk(bool layeredAtAcquisition)
+    {
+        var w = Row(out var ray);
+        try
+        {
+            w.DynamicTree.Layered = layeredAtAcquisition;
+            ref var body = ref w.BodyRef(5);
+            w.DynamicTree.Layered = true;
+            w.Step();
+            Assert.True(w.LayeredRaysReady);
+            Assert.Equal(-1, Cast(w, ray));
+            body.Filter = body.BaseFilter = ray.Filter;
+            int layered = Cast(w, ray);
+            Assert.False(w.LayeredRaysReady);
+            w.UpdateBroadphase();
+            Assert.True(w.LayeredRaysReady);
+            Assert.Equal(5, Cast(w, ray));
+            ray.Filter = new Filter(0, 0, 9);
+            body.Filter = body.BaseFilter = ray.Filter;
+            Assert.Equal(5, Cast(w, ray));
+            w.Step();
+            Assert.True(w.LayeredRaysReady);
+            Assert.Equal(5, Cast(w, ray));
+            w.DynamicTree.Layered = false;
+            Assert.Equal(5, Cast(w, ray));
+            Assert.Equal(5, layered);
+        }
+        finally { w.Dispose(); }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

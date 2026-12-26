@@ -2,6 +2,8 @@
 
 Every item from here to production readiness, in order. Anyone can take an item: read [AGENTS.md](AGENTS.md) and studio's `libs/README.md` and `libs/BRIEF.md` first, branch, open a pull request, and keep this file current.
 
+- [x] #164. Check retained body filter edits before pruning layered ray batches and document the tracked collider setter.
+
 ## Built against
 
 | Repo | Commit | Date |

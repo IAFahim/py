@@ -1496,7 +1496,9 @@ Digests at 10k are identical to main for all nine flag sets, `--verify` is uncha
 
 # Layered rays fall back after hand edits (`core/layer-failsafe`)
 
-A filter written through `World.BodyRef` between steps used to leave the dynamic tree's filter unions stale until the next broadphase update, so a layered ray could skip a body that the plain walk would hit. The world now keeps two counters in a small native buffer that every copy of the struct shares. With `DynamicTree.Layered` on, `BodyRef` increments the first. `RefreshLayers` copies it to the second, and `CastRays` uses the unions only while the two match, so after any `BodyRef` call it takes the plain walk (the same bits, just slower) until the next update. With layers off, `BodyRef` costs one well-predicted branch. `VehicleWorld` and the test fleet now read bodies through `World.Bodies[id]`, so the vehicle step keeps the unions in use. Writes straight into `World.Bodies` are not tracked; the docs say to call `UpdateBroadphase` after them.
+Acquiring a writable `World.BodyRef` invalidates active layer unions until refresh. Each distinct slot exposed this way is recorded in a bitmap even when layering is off. On refresh the world collects the IDs when the set has grown and caches the effective filters. `CastRays` compares them once per batch before using the tree unions, including the single-static shortcut. A change through an old reference sends the batch through the plain walk. Tracking ends when the body buffer grows. The bitmap costs one bit per slot and the list uses 16 bytes per watched slot plus buffer growth capacity.
+
+Read with `world.Bodies[id]` and use `world.TrySetCollider(id, body.Shape, body.Material, filter)` for filter changes to keep the watched set small. Direct buffer writes need an explicit `UpdateBroadphase` before querying.
 
 `StepKernels.MovedBounds` and `StepPhase.MovedBounds` are gone; `DampMovedBounds` replaced them in `core/apply-external`.
 
