@@ -1,90 +1,91 @@
 #if PY_ENTITIES && UNITY_EDITOR
 using System;
 using System.Collections.Generic;
+using System.Runtime.Serialization;
 using Py.Vehicles;
 
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Py.Unity.Export.Tests")]
 
 namespace Py.Unity
 {
-    [Serializable]
+    [DataContract]
     internal sealed class PyRigidScene
     {
-        public int Version = 1;
-        public PyWorldSettings World;
-        public List<RigidBody> Bodies = new List<RigidBody>();
-        public List<Constraint> Joints = new List<Constraint>();
-        public List<Character> Characters = new List<Character>();
-        public List<Vehicle> Vehicles = new List<Vehicle>();
-        public List<Zone> Zones = new List<Zone>();
-        public List<Anchor> Anchors = new List<Anchor>();
+        [DataMember] public int Version = 1;
+        [DataMember] public PyWorldSettings World;
+        [DataMember] public List<RigidBody> Bodies = new List<RigidBody>();
+        [DataMember] public List<Constraint> Joints = new List<Constraint>();
+        [DataMember] public List<Character> Characters = new List<Character>();
+        [DataMember] public List<Vehicle> Vehicles = new List<Vehicle>();
+        [DataMember] public List<Zone> Zones = new List<Zone>();
+        [DataMember] public List<Anchor> Anchors = new List<Anchor>();
 
-        [Serializable]
+        [DataContract]
         internal sealed class RigidBody
         {
-            public string Id = "";
-            public PyBodyDefinition Definition;
+            [DataMember] public string Id = "";
+            [DataMember] public PyBodyDefinition Definition;
         }
 
-        [Serializable]
+        [DataContract]
         internal sealed class Constraint
         {
-            public string Id = "";
-            public string BodyA = "";
-            public string BodyB = "";
-            public int Order;
-            public JointType Type;
-            public Pose FrameA;
-            public Pose FrameB;
-            public float MinDistance;
-            public float MaxDistance;
-            public float LowerAngle;
-            public float UpperAngle;
-            public float BreakImpulse;
-            public bool EnableLimit;
-            public bool EnableMotor;
-            public float MotorSpeed;
-            public float MaxMotorTorque;
-            public bool EnableDrive;
-            public float TargetPosition;
-            public float Stiffness;
-            public float Damping;
-            public float MaxForce;
+            [DataMember] public string Id = "";
+            [DataMember] public string BodyA = "";
+            [DataMember] public string BodyB = "";
+            [DataMember] public int Order;
+            [DataMember] public JointType Type;
+            [DataMember] public Pose FrameA;
+            [DataMember] public Pose FrameB;
+            [DataMember] public float MinDistance;
+            [DataMember] public float MaxDistance;
+            [DataMember] public float LowerAngle;
+            [DataMember] public float UpperAngle;
+            [DataMember] public float BreakImpulse;
+            [DataMember] public bool EnableLimit;
+            [DataMember] public bool EnableMotor;
+            [DataMember] public float MotorSpeed;
+            [DataMember] public float MaxMotorTorque;
+            [DataMember] public bool EnableDrive;
+            [DataMember] public float TargetPosition;
+            [DataMember] public float Stiffness;
+            [DataMember] public float Damping;
+            [DataMember] public float MaxForce;
         }
 
-        [Serializable]
+        [DataContract]
         internal sealed class Character
         {
-            public string Id = "";
-            public Pose Pose;
-            public PyCharacterDefinition Definition;
-            public PyCharacterControl Control;
-            public PyPlatformerDefinition? Platformer;
+            [DataMember] public string Id = "";
+            [DataMember] public Pose Pose;
+            [DataMember] public PyCharacterDefinition Definition;
+            [DataMember] public PyCharacterControl Control;
+            [DataMember] public PyPlatformerDefinition? Platformer;
         }
 
-        [Serializable]
+        [DataContract]
         internal sealed class Vehicle
         {
-            public string Id = "";
-            public Pose Pose;
-            public PyVehicleDefinition Definition;
-            public WheelSpec[] Wheels = Array.Empty<WheelSpec>();
-            public float[] Table = Array.Empty<float>();
+            [DataMember] public string Id = "";
+            [DataMember] public Pose Pose;
+            [DataMember] public PyVehicleDefinition Definition;
+            [DataMember] public WheelSpec[] Wheels = Array.Empty<WheelSpec>();
+            [DataMember] public float[] Table = Array.Empty<float>();
         }
 
-        [Serializable]
+        [DataContract]
         internal sealed class Zone
         {
-            public string Id = "";
-            public PyPlatformerZone Definition;
+            [DataMember] public string Id = "";
+            [DataMember] public PyPlatformerZone Definition;
         }
 
-        [Serializable]
+        [DataContract]
         internal sealed class Anchor
         {
-            public string Id = "";
-            public string Body = "";
-            public V3 Point;
+            [DataMember] public string Id = "";
+            [DataMember] public string Body = "";
+            [DataMember] public V3 Point;
         }
     }
 }
