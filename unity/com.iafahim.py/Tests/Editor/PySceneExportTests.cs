@@ -16,15 +16,27 @@ namespace Py.Unity
         readonly List<ScriptableObject> assets = new List<ScriptableObject>();
         Scene previous;
         Scene scene;
+        NewSceneSetup? startup;
         string directory = "";
         string FilePath => Path.Combine(directory, "physics.json");
 
         [SetUp]
         public void SetUp()
         {
+            scene = default;
+            directory = "";
             previous = SceneManager.GetActiveScene();
-            scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
-            SceneManager.SetActiveScene(scene);
+            startup = null;
+            if (string.IsNullOrEmpty(previous.path))
+            {
+                if (!Application.isBatchMode || SceneManager.sceneCount != 1 || previous.isDirty)
+                    throw new InvalidOperationException("Save the untitled scene before running the py export tests.");
+                startup = previous.rootCount == 0 ? NewSceneSetup.EmptyScene : NewSceneSetup.DefaultGameObjects;
+            }
+            var mode = startup.HasValue ? NewSceneMode.Single : NewSceneMode.Additive;
+            scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, mode);
+            if (!SceneManager.SetActiveScene(scene))
+                throw new InvalidOperationException("Could not activate the py export test scene.");
             directory = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"))).FullName;
             var world = Add<PyWorldAuthoring>("World");
             var settings = Asset<PyWorldAsset>();
@@ -47,12 +59,29 @@ namespace Py.Unity
         [TearDown]
         public void TearDown()
         {
-            SceneManager.SetActiveScene(previous);
-            EditorSceneManager.CloseScene(scene, true);
-            foreach (var asset in assets) Object.DestroyImmediate(asset);
-            assets.Clear();
-            File.Delete(FilePath);
-            Directory.Delete(directory);
+            try
+            {
+                if (scene.IsValid() && scene.isLoaded)
+                {
+                    if (startup.HasValue && SceneManager.sceneCount == 1)
+                        EditorSceneManager.NewScene(startup.Value, NewSceneMode.Single);
+                    else
+                    {
+                        if (previous.IsValid() && previous.isLoaded) SceneManager.SetActiveScene(previous);
+                        EditorSceneManager.CloseScene(scene, true);
+                    }
+                }
+            }
+            finally
+            {
+                foreach (var asset in assets) Object.DestroyImmediate(asset);
+                assets.Clear();
+                if (Directory.Exists(directory))
+                {
+                    File.Delete(FilePath);
+                    Directory.Delete(directory);
+                }
+            }
         }
 
         static PyRigidScene Read(string path)
