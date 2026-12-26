@@ -6,7 +6,7 @@ py is at version `0.1.0-alpha.1`. Expect API changes.
 
 To see it work before you read further, run `dotnet run -c Release --project tools/Py.Tour` from a clone. In under ten seconds the [py tour](docs/TOUR.md) shows 1,000 crates giving the same bits on 1 to 8 threads, a rewind that replays exactly, step times at scale, every shape kind, queries, events, joints, ragdolls, water, explosions, breakable walls, a crowd of characters, platformer moves, a predicted car over a lossy link and a fleet of cars, and checks each result.
 
-- **[What you can make](#what-you-can-make)**, **[every building block](#the-building-blocks)**, [what py leaves to you](#what-py-leaves-to-you)
+- **[What you can make](#what-you-can-make)**, **[every building block](#the-building-blocks)**, [what py leaves to other libraries](#what-py-leaves-to-other-libraries-and-to-you)
 - [Install](#install), [one source in .NET and Unity](#one-source-two-hosts), [with Gi in Unity](#with-gi-in-unity)
 - [Quick start in plain .NET](#quick-start-in-plain-net)
 - [Using py in Unity](#using-py-in-unity)
@@ -29,7 +29,7 @@ To see it work before you read further, run `dotnet run -c Release --project too
 
 You can play these four in [Studio](https://github.com/IAFahim/studio#five-physics-scenes), where py works together with [tl](https://github.com/IAFahim/tl).
 
-py gives you blocks, and you put them together. Your game adds the art, the sound, the controls and the rules. The last column opens code that already runs.
+py gives you blocks, and you put them together. The art, the sound, the controls and the rules come from your game or from [the other Studio libraries](#what-py-leaves-to-other-libraries-and-to-you). The last column opens code that already runs.
 
 | You want | Put these blocks together | Code that runs |
 |---|---|---|
@@ -358,21 +358,34 @@ All of these are **Unity**. The repository tests them outside the Editor, and [d
 
 </details>
 
-### What py leaves to you
+### What py leaves to other libraries and to you
 
-py moves things. These are not in it, or only partly:
+py only moves things. Its sibling libraries in [Studio](https://github.com/IAFahim/studio) do the rest, and [bond](https://github.com/IAFahim/bond) connects them, so py never depends on them:
 
-- **Fire, heat, electricity and weather.** There are no rules for how materials burn, freeze or conduct. You can write them in your game and use triggers to find what touches what.
+| You need | Use |
+|---|---|
+| Fire that spreads with the wind, heat, ice, wet things and electricity | [bond's Elements](https://github.com/IAFahim/bond/blob/main/docs/ELEMENTS.md), with grid-influence, sv and py. Fire spreads across the ground, not up walls. |
+| Health, damage and stats | [sv](https://github.com/IAFahim/sv) |
+| Heat maps that crowds and guards can follow | [grid-influence](https://github.com/IAFahim/grid-influence) |
+| Things that happen at the right moment | [tl](https://github.com/IAFahim/tl) |
+| Animated characters | [com.sa.unity](https://github.com/IAFahim/com.sa.unity) and [sa-motion](https://github.com/IAFahim/sa-motion) |
+| Game rules written as sentences | [bond](https://github.com/IAFahim/bond) |
+| Buttons and combos | [inp](https://github.com/IAFahim/inp) |
+
+[docs/SYNERGY.md](docs/SYNERGY.md) shows how py shares data with sv, tl, grid-influence, the animation libraries and bond.
+
+These are not in py, or only partly:
+
 - **Water you can see move.** Water is a region with a flat surface. There are no waves or splashes.
 - **Lift.** Wind pushes things, but wings don't fly by themselves. You add that force.
 - **Gears, pulleys and belts.** No joint links the turning of two bodies.
-- **Wind, currents and explosions on characters.** They move bodies, not characters. Read the value and add it to the character's speed.
+- **Wind, currents and explosions on characters.** They move bodies, not characters. Set the push in the character's `ExternalAcceleration`.
 - **Climbing on moving walls.** Ledges and ropes follow a moving body, but the climb move doesn't. It also needs a wall within 30 degrees of upright.
 - **Breaking other shapes.** Only boxes can be cut into pieces for you.
 - **Cloth touching itself.** It passes through itself.
 - **Long beams from many welded bodies.** They sag under their own weight. Join the parts into one compound shape when they must stay stiff.
 - **Freeing shapes.** A shape stays in memory until you dispose the world, so reuse shapes.
-- **Everything else in a game:** drawing, sound, controls, pathfinding and the network connection.
+- **Drawing, sound and the network connection.**
 
 The exact limits are in [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md#6-known-limits).
 
