@@ -117,6 +117,8 @@ The gate in AGENTS.md (build, tests, netstandard tests) plus its performance rul
 
 ## 3. Characters (character thread)
 
+- [x] #165 Preserve standing and active shapes through rollback and suspension, test clearance at the moving support and resolve pending requests in body order. Idle requests skip broadphase refresh.
+
 - [x] Py #165. Character capsule selection before movement, width and height clearance on entry and exit, stance restoration, first-tick ECS requests and rollback. See [Switching a character capsule](README.md#switching-a-character-capsule) and the capsule tests in PlatformerTests, PlatformerSnapshotTests and PlatformerHostTests.
 
 After `docs/ref/character.md`: properties, update steps in order, grounding, step handling, slopes, ground snapping, collide-and-slide with velocity projection, decollision, moving platforms and parent momentum, character-vs-dynamic impulses, character-vs-character, control helpers. Then the 38 tests listed in that file's section 10, rollback state, and a scale benchmark.

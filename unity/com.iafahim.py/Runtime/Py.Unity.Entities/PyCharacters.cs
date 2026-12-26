@@ -121,14 +121,14 @@ namespace Py.Unity
             world.Remove(body);
         }
 
-        internal void SyncPlatforms(ref World world, PyDrivenFrame* frame)
+        internal void SyncPlatforms(ref World world, PyDrivenFrame* frame, bool refresh = true)
         {
             if (frame == null)
             {
                 while (Characters.Platforms.Length > 0) Characters.RemovePlatform(Characters.PlatformBodies.Ptr[Characters.Platforms.Length - 1]);
                 return;
             }
-            if (frame->Changed) world.UpdateBroadphase();
+            if (refresh && frame->Changed) world.UpdateBroadphase();
             ref var seen = ref frame->Seen;
             seen.Resize(Characters.Platforms.Length + frame->Platforms.Length);
             seen.AsSpan().Clear();
@@ -251,24 +251,67 @@ namespace Py.Unity
             }
         }
 
+        struct PendingCapsule : IComparable<PendingCapsule>
+        {
+            public int Body;
+            public PyCharacterCapsuleRequest* Request;
+
+            public readonly int CompareTo(PendingCapsule other) => Body.CompareTo(other.Body);
+        }
+
         [BurstCompile(FloatPrecision.High, FloatMode.Strict)]
         struct Capsules : IJobChunk
         {
             [NativeDisableUnsafePtrRestriction] public World* World;
             [NativeDisableUnsafePtrRestriction] public PyCharacterHost* Host;
+            [NativeDisableUnsafePtrRestriction] public Buf<PendingCapsule>* Pending;
+            [NativeDisableUnsafePtrRestriction] public PyDrivenFrame* Driven;
             [ReadOnly] public ComponentTypeHandle<PyBody> Bodies;
             public ComponentTypeHandle<PyCharacterCapsuleRequest> Requests;
+            public int ChunkCount;
+
+            readonly bool NeedsClearance(int body, int shape)
+            {
+                if (shape == CharacterConstants.None) return true;
+                var shapes = World->Shapes.Shapes;
+                if ((uint)shape >= (uint)shapes.Length) return false;
+                ref var current = ref shapes.Ptr[World->Bodies.Ptr[body].Shape];
+                ref var target = ref shapes.Ptr[shape];
+                return target.Type == ShapeType.Capsule &&
+                    (target.Radius > current.Radius || target.B.y + target.Radius > current.B.y + current.Radius);
+            }
 
             public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask)
             {
-                if (unfilteredChunkIndex == 0) World->UpdateBroadphase();
+                if (unfilteredChunkIndex == 0) Pending->Clear();
                 var bodies = chunk.GetComponentDataPtrRO(ref Bodies);
-                var requests = chunk.GetComponentDataPtrRW(ref Requests);
+                var requests = chunk.GetComponentDataPtrRO(ref Requests);
+                PyCharacterCapsuleRequest* writable = null;
                 for (int i = 0; i < chunk.Count; i++)
                 {
                     int body = bodies[i].Id;
-                    Host->TrySetCapsule(ref *World, body, requests[i].Shape);
-                    requests[i].Applied = Host->Characters.CapsuleOverride(body);
+                    int applied = Host->Characters.CapsuleOverride(body);
+                    if (requests[i].Shape == applied && requests[i].Applied == applied) continue;
+                    if (writable == null) writable = chunk.GetComponentDataPtrRW(ref Requests);
+                    if (requests[i].Shape == applied) writable[i].Applied = applied;
+                    else Pending->Add(new PendingCapsule { Body = body, Request = writable + i });
+                }
+                if (unfilteredChunkIndex + 1 != ChunkCount) return;
+                if (Pending->Length > 1) NativeSortExtension.Sort(Pending->Ptr, Pending->Length);
+                bool refreshed = Driven != null && Driven->Changed;
+                if (refreshed) World->UpdateBroadphase();
+                for (int i = 0; i < Pending->Length; i++)
+                {
+                    ref var change = ref Pending->Ptr[i];
+                    int body = change.Body;
+                    int shape = change.Request->Shape;
+                    if (!refreshed && NeedsClearance(body, shape))
+                    {
+                        World->UpdateBroadphase();
+                        refreshed = true;
+                    }
+                    Host->TrySetCapsule(ref *World, body, shape);
+                    change.Request->Applied = Host->Characters.CapsuleOverride(body);
                 }
             }
         }
@@ -285,6 +328,7 @@ namespace Py.Unity
             public ComponentTypeHandle<PyCharacterState> States;
             public PyControllerPass Pass;
             [NativeDisableUnsafePtrRestriction] public CharacterContext* Contexts;
+            public bool HasRequests;
             public int Workers;
             public int Pieces;
 
@@ -296,7 +340,7 @@ namespace Py.Unity
                     if (unfilteredChunkIndex == 0)
                     {
                         if (Host->Platformer != null) Host->Platformer->Prepare(ref *World, ref Host->Characters);
-                        if (Driven != null || Host->Characters.Platforms.Length != 0) Host->SyncPlatforms(ref *World, Driven);
+                        if (Driven != null || Host->Characters.Platforms.Length != 0) Host->SyncPlatforms(ref *World, Driven, !HasRequests);
                         Host->BeginInputs();
                         if (Workers > 1) Host->Characters.BeginTick(*World);
                     }
@@ -330,7 +374,14 @@ namespace Py.Unity
         ComponentTypeHandle<PyCharacterControl> controls;
         ComponentTypeHandle<PyCharacterInput> inputs;
         ComponentTypeHandle<PyCharacterState> states;
-        PyCharacterHost* host;
+        struct HostStorage
+        {
+            internal PyCharacterHost Host;
+            internal Buf<PendingCapsule> Pending;
+        }
+
+        HostStorage* storage;
+        readonly PyCharacterHost* host => storage == null ? null : &storage->Host;
         CharacterContext* contexts;
         int contextCount;
         Entity hostBinding;
@@ -373,8 +424,8 @@ namespace Py.Unity
             if (host == null || !removedQuery.IsEmptyIgnoreFilter || !pendingQuery.IsEmptyIgnoreFilter) entities.CompleteDependencyBeforeRW<PyWorld>();
             if (host == null)
             {
-                host = (PyCharacterHost*)UnsafeUtility.Malloc(sizeof(PyCharacterHost), 64, Allocator.Persistent);
-                *host = PyCharacterHost.Create();
+                storage = (HostStorage*)UnsafeUtility.Malloc(sizeof(HostStorage), 64, Allocator.Persistent);
+                *storage = new HostStorage { Host = PyCharacterHost.Create() };
                 hostBinding = bindings.Session;
                 bindings.Binding.Characters = host;
                 entities.SetComponentData(hostBinding, bindings.Binding);
@@ -390,7 +441,8 @@ namespace Py.Unity
                     int id = entities.GetComponentData<PyCharacterCleanup>(e).Body;
                     if (host->Platformer != null)
                         host->Platformer->Deactivate(ref *world, ref host->Characters, host->Characters.CharacterOf(id));
-                    PySuspendedShape.Save(entities, e, *world, id, entities.HasComponent<PyCharacterDefinition>(e));
+                    int stand = host->Characters.StandShapeOf(host->Characters.CharacterOf(id));
+                    PySuspendedShape.Save(entities, e, *world, id, entities.HasComponent<PyCharacterDefinition>(e), stand + 1);
                     retired.Retire(id);
                     host->RemoveRetired(ref *world, id);
                     entities.RemoveComponent<PyBody>(e);
@@ -435,7 +487,12 @@ namespace Py.Unity
             if (!capsuleQuery.IsEmptyIgnoreFilter)
             {
                 requests.Update(ref state);
-                dep = new Capsules { World = world, Host = host, Bodies = bodies, Requests = requests }.Schedule(capsuleQuery, dep);
+                job.HasRequests = true;
+                dep = new Capsules
+                {
+                    World = world, Host = host, Bodies = bodies, Requests = requests, Driven = job.Driven,
+                    Pending = &storage->Pending, ChunkCount = capsuleQuery.CalculateChunkCountWithoutFiltering()
+                }.Schedule(capsuleQuery, dep);
             }
             if (workers > 1 || liveQuery.CalculateChunkCountWithoutFiltering() > 1)
             {
@@ -482,12 +539,13 @@ namespace Py.Unity
                 }
             }
             for (int i = 0; i < contextCount; i++) contexts[i].Dispose();
+            storage->Pending.Dispose();
             PyMemory.Free(contexts);
             contexts = null;
             contextCount = 0;
             host->Dispose();
-            UnsafeUtility.Free(host, Allocator.Persistent);
-            host = null;
+            UnsafeUtility.Free(storage, Allocator.Persistent);
+            storage = null;
         }
     }
 }

@@ -557,9 +557,13 @@ namespace Py.Character
             internal int Stance;
         }
 
+        const float FloatSpacingAtOne = 1f / 8388608f;
+
         struct CapsuleBlocker : ICollector<DistanceHit>
         {
             internal Buf<Material> Materials;
+            internal V3 Up;
+            internal float FootTolerance;
             public bool EarlyOutOnFirstHit => true;
             public float MaxFraction => 0f;
             public int Count { get; private set; }
@@ -567,6 +571,7 @@ namespace Py.Character
             public bool Add(in DistanceHit hit)
             {
                 if (hit.Distance >= -0.000001f || (hit.Material < Materials.Length && !BodyMath.IsCollidable(Materials.Ptr[hit.Material]))) return false;
+                if (hit.Distance >= -FootTolerance && M.Dot(hit.Normal, Up) >= 0.99999f) return false;
                 Count = 1;
                 return true;
             }
@@ -574,7 +579,8 @@ namespace Py.Character
 
         static bool Upright(in Shape shape) =>
             shape.Type == ShapeType.Capsule && shape.Radius > 0f && shape.A.x == 0f && shape.A.z == 0f &&
-            shape.B.x == 0f && shape.B.z == 0f && shape.A.y >= shape.Radius - 0.000001f && shape.A.y <= shape.Radius + 0.000001f && shape.B.y >= shape.A.y &&
+            shape.B.x == 0f && shape.B.z == 0f && shape.B.y >= shape.A.y &&
+            System.MathF.Abs(shape.A.y - shape.Radius) <= M.Max(0.000001f, M.Min(0.001f, shape.B.y * (0.5f * FloatSpacingAtOne))) &&
             shape.B.y + shape.Radius <= float.MaxValue;
 
         public readonly bool HasCapsuleSelections => Capsules.Length != 0;
@@ -611,7 +617,7 @@ namespace Py.Character
             if ((uint)index >= (uint)Count || shape < 0) return CharacterConstants.None;
             if (Capsules.Length == 0) return shape;
             ref var selection = ref Capsules.Ptr[index];
-            if (selection.Original == 0) return shape;
+            if (selection.Original == 0) selection.Original = Colliders.Ptr[index].Shape + 1;
             if (selection.Stance == 0)
             {
                 Colliders.Ptr[index].Shape = shape;
@@ -643,8 +649,22 @@ namespace Py.Character
             {
                 if (after.Radius > before.Radius || after.B.y + after.Radius > before.B.y + before.Radius)
                 {
-                    var input = new DistanceInput(target, States.Ptr[i].Pose, 0f, actor.Filter, body);
-                    var blocker = new CapsuleBlocker { Materials = world.Materials };
+                    ref var state = ref States.Ptr[i];
+                    var pose = state.Pose;
+                    if (state.Parent >= 0 && HasTrackedTransform(world, state.Parent))
+                    {
+                        var parent = world.Bodies.Ptr[state.Parent].Pose;
+                        pose.pos += parent.Apply(state.ParentLocalAnchorPoint) - state.GroundHit.Position;
+                    }
+                    var up = pose.rot * V3.Up;
+                    float elevation = System.MathF.Abs(M.Dot(pose.pos, up));
+                    var input = new DistanceInput(target, pose, 0f, actor.Filter, body);
+                    var blocker = new CapsuleBlocker
+                    {
+                        Materials = world.Materials,
+                        Up = up,
+                        FootTolerance = M.Min(0.001f, M.Max(elevation, after.B.y) * FloatSpacingAtOne)
+                    };
                     if (world.Distance(input, ref blocker)) return false;
                 }
                 actor.Pose = States.Ptr[i].Pose;

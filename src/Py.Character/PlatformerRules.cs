@@ -154,12 +154,11 @@ namespace Py.Character
 
         public readonly void ApplyShapes<B>(ref B bodies, ref CharacterSystem characters, int start, int end) where B : struct, IBodyWriter
         {
-            if (characters.Capsules.Length != 0)
-            {
-                ApplySelected(ref bodies, characters, start, M.Min(end, M.Min(States.Length, characters.Count)));
-                return;
-            }
-            Platformer.ApplyShapes(ref bodies, characters.Colliders.Ptr, characters.Bodies.Ptr, States.Ptr, Params.StandShape, Params.CrouchShape, start, M.Min(end, M.Min(States.Length, characters.Count)));
+            if (Params.StandShape < 0 || Params.CrouchShape < 0) return;
+            int limit = M.Min(end, M.Min(States.Length, characters.Count));
+            if (start >= limit) return;
+            if (characters.Capsules.Length == 0) characters.Capsules.Resize(characters.Count);
+            ApplySelected(ref bodies, characters, start, limit);
         }
 
         readonly void ApplySelected<B>(ref B bodies, in CharacterSystem characters, int start, int end) where B : struct, IBodyWriter
@@ -169,7 +168,6 @@ namespace Py.Character
             {
                 int shape = States.Ptr[i].Crouched ? Params.CrouchShape : Params.StandShape;
                 shape = characters.ResolveStance(i, shape);
-                characters.Colliders.Ptr[i].Shape = shape;
                 bodies.SetShape(characters.Bodies.Ptr[i], shape);
             }
         }
