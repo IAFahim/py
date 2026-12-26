@@ -32,6 +32,18 @@ public class CapsuleBench
     public int Standing() => system.StandShapeOf(0);
 
     [Benchmark]
+    public bool Configured() => system.HasCapsuleSelections;
+
+    [Benchmark]
+    public int Applied() => system.CapsuleOverride(body);
+
+    [Benchmark]
+    public ulong SelectionHash() => system.CapsuleDigest();
+
+    [Benchmark]
+    public int Stance() => system.ResolveStance(0, system.StandShapeOf(0));
+
+    [Benchmark]
     public bool ClearIdle() => system.TrySetCapsule(ref world, body, -1);
 
     [Benchmark]

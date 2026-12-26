@@ -577,6 +577,8 @@ namespace Py.Character
             shape.B.x == 0f && shape.B.z == 0f && shape.A.y >= shape.Radius - 0.000001f && shape.A.y <= shape.Radius + 0.000001f && shape.B.y >= shape.A.y &&
             shape.B.y + shape.Radius <= float.MaxValue;
 
+        public readonly bool HasCapsuleSelections => Capsules.Length != 0;
+
         public readonly int CapsuleOverride(int body)
         {
             int i = CharacterOf(body);
@@ -599,12 +601,14 @@ namespace Py.Character
 
         public readonly int StandShapeOf(int index)
         {
+            if ((uint)index >= (uint)Count) return CharacterConstants.None;
             int original = Capsules.Length == 0 ? 0 : Capsules.Ptr[index].Original;
             return original == 0 ? Colliders.Ptr[index].Shape : original - 1;
         }
 
         public readonly int ResolveStance(int index, int shape)
         {
+            if ((uint)index >= (uint)Count || shape < 0) return CharacterConstants.None;
             if (Capsules.Length == 0) return shape;
             ref var selection = ref Capsules.Ptr[index];
             if (selection.Original == 0) return shape;
@@ -650,9 +654,9 @@ namespace Py.Character
                 world.FinishBroadphase();
             }
             if (Capsules.Length == 0) Capsules.Resize(Count);
-            if (selection.Stance == 0) selection.Stance = current + 1;
             selection.Original = original + 1;
             if (clear) selection.Stance = 0;
+            else if (selection.Stance == 0) selection.Stance = current + 1;
             Capsules.Ptr[i] = selection;
             Colliders.Ptr[i].Shape = target;
             return true;

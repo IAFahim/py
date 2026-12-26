@@ -14,10 +14,10 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 
 | Module | Types | Methods | Kernels | Wrappers | Benchmarked | Missing | Alloc yes | Alloc no | Alloc measured | Alloc unknown | SIMD |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Py | 80 | 651 | 359 | 69 | 651 | 0 | 475 | 0 | 175 | 1 | 199 |
-| Py.Character | 35 | 248 | 109 | 37 | 248 | 0 | 109 | 0 | 139 | 0 | 49 |
+| Py | 80 | 651 | 359 | 69 | 651 | 0 | 477 | 0 | 173 | 1 | 199 |
+| Py.Character | 35 | 253 | 109 | 37 | 253 | 0 | 112 | 0 | 141 | 0 | 50 |
 | Py.Vehicles | 23 | 117 | 69 | 20 | 117 | 0 | 94 | 0 | 20 | 3 | 18 |
-| all | 138 | 1016 | 537 | 126 | 1016 | 0 | 678 | 0 | 334 | 4 | 266 |
+| all | 138 | 1021 | 537 | 126 | 1021 | 0 | 683 | 0 | 334 | 4 | 267 |
 
 ## Py
 
@@ -144,7 +144,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `Buf.AddRange(T*, int)` | instance | Py.Micro: MemoryBench.BufAddRange; Py.Micro: MemoryBench.BufRemoveAtSwapBack | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `Buf.Add(in T)` | instance | Py.Micro: MemoryBench.BufAdd; Py.Bench: SoakBench.Run; +11 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
 | `Buf.Clear()` | instance | Py.Micro: BulletBench.GatherThousand; Py.Micro: ClothBench.ApplyPushes; +110 more | yes: Py.Tests: BandwidthTests.WarmEncodeDecodeQuantiseAndApplyAllocateNothing via World.Step | no |
-| `Buf.RemoveAtSwapBack(int)` | instance | Py.Micro: MemoryBench.BufRemoveAtSwapBack | measured | no |
+| `Buf.RemoveAtSwapBack(int)` | instance | Py.Micro: MemoryBench.BufRemoveAtSwapBack | yes: Py.Character.Tests: PlatformerSnapshotTests.RepeatedSavesAndRestoresAllocateNothingAfterWarmup via CharacterSystem.Remove | no |
 | `Buf.CopyFrom(in Buf<T>)` | instance | Py.Micro: MemoryBench.BufCopyFrom | yes: Py.Character.Tests: CharacterSnapshotTests.SparseRollbackUsesLessNativeStorageAndNoWarmAllocations via CharacterSystem.Save | no |
 | `Buf.Dispose()` | wrapper -> PyMemory.Free | Py.Micro: MemoryBench.BufGrowAndDispose; Py.Micro: VehicleStorageBench.Rounded; +1 more | measured | no |
 
@@ -1027,7 +1027,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `World.CastShape(in CastInput, out CastHit)` | instance | Py.Micro: WorldQueryBench.CastShapeClosest; Py.Bench: ScaleBench.Rays; +2 more | measured | via Wide.RayMask |
 | `World.PointDistance<C>(in PointInput, ref C)` | wrapper -> M.Max | Py.Micro: WorldQueryBench.PointCollector | yes: Py.Tests: PointQueryTests.AnyCollectorStopsAndWarmPathAllocatesNothing via World.PointDistance | via Wide.OverlapMask |
 | `World.PointDistance(in PointInput, out DistanceHit)` | instance | Py.Micro: WorldQueryBench.PointClosest | yes: Py.Tests: PointQueryTests.AnyCollectorStopsAndWarmPathAllocatesNothing | via Wide.OverlapMask |
-| `World.Distance<C>(in DistanceInput, ref C)` | wrapper -> M.Max | Py.Micro: WorldQueryBench.DistanceAll | measured | via Wide.OverlapMask |
+| `World.Distance<C>(in DistanceInput, ref C)` | wrapper -> M.Max | Py.Micro: WorldQueryBench.DistanceAll | yes: Py.Character.Tests: PlatformerTests.CapsuleChecksWidthAndHeightAtTheCurrentFeetAndRetries via CharacterSystem.TrySetCapsule | via Wide.OverlapMask |
 | `World.Distance(in DistanceInput, out DistanceHit)` | instance | Py.Micro: WorldQueryBench.PointViaSphere; Py.Micro: WorldQueryBench.DistanceClosest | measured | via Wide.OverlapMask |
 | `World.OverlapAabb<C>(in Aabb, in Filter, ref C)` | instance | Py.Micro: WorldQueryBench.OverlapAabb | yes: Py.Tests: BlockTests.WarmBlocksAllocateNothing via Cloth.Step | via Wide.OverlapMask |
 | `World.CastRays(RayCastInput*, RayCastHit*, int, int)` | instance | Py.Micro: RayBench.CastRays; Py.Micro: LayeredRayBench.CastRays; +5 more | yes: Py.Tests: HookTests.SnapshotAndRaysAllocateNothing | via Wide.RayMask |
@@ -1293,6 +1293,11 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `CharacterSystem.Tick<R>(ref World, ref R, ref CharacterContext, float)` | instance | Py.Character.Bench: Tick.Run | yes: Py.Character.Tests: PlanarGroundTests.PlanarGroundWarmTicksAllocateNothing | via M.Max |
 | `CharacterSystem.StatefulCount(int)` | instance | Py.Character.Bench: StatefulCount.Run | measured | no |
 | `CharacterSystem.StatefulAt(int, int)` | instance | Py.Character.Bench: StatefulAt.Run | yes: Py.Character.Tests: BodyRetirementTests.ReleasingReferencesDoesNotAllocate | no |
+| `CharacterSystem.CapsuleOverride(int)` | instance | Py.Micro: CapsuleBench.Applied | measured | no |
+| `CharacterSystem.CapsuleDigest()` | instance | Py.Micro: CapsuleBench.SelectionHash | measured | no |
+| `CharacterSystem.StandShapeOf(int)` | instance | Py.Micro: CapsuleBench.Standing; Py.Micro: CapsuleBench.Stance | yes: Py.Character.Tests: PlatformerTests.CapsuleChecksWidthAndHeightAtTheCurrentFeetAndRetries via CharacterSystem.TrySetCapsule | no |
+| `CharacterSystem.ResolveStance(int, int)` | instance | Py.Micro: CapsuleBench.Stance | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing via PlatformerSystem.ApplyShapes | no |
+| `CharacterSystem.TrySetCapsule(ref World, int, int)` | instance | Py.Micro: CapsuleBench.ClearIdle; Py.Micro: CapsuleBench.SwapAndClear | yes: Py.Character.Tests: PlatformerTests.CapsuleChecksWidthAndHeightAtTheCurrentFeetAndRetries | via M.Min |
 | `CharacterSystem.Save(ref CharacterSnapshot)` | instance | Py.Micro: PlatformerSnapshotBench.FixedSave; Py.Character.Bench: SystemUpdateRange.Run; +5 more | yes: Py.Character.Tests: CharacterSnapshotTests.SparseRollbackUsesLessNativeStorageAndNoWarmAllocations | no |
 | `CharacterSystem.Restore(in CharacterSnapshot)` | instance | Py.Micro: PlatformerSnapshotBench.FixedRestore; Py.Character.Bench: SystemUpdateRange.Run; +5 more | yes: Py.Character.Tests: CharacterSnapshotTests.SparseRollbackUsesLessNativeStorageAndNoWarmAllocations | no |
 | `CharacterSystem.Dispose()` | instance | Py.Character.Bench: SystemCreate.Run | measured | no |
@@ -1370,7 +1375,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 |---|---|---|---|---|
 | `IBodyWriter.ApplyImpulse(in DeferredImpulse)` | interface | not counted | yes: Py.Character.Tests: BackendTests.QueriesBackendWarmTicksAllocateNothing via CharacterSystem.ApplyDeferredOrdered | no |
 | `IBodyWriter.SetPose(int, in Pose)` | interface | not counted | yes: Py.Character.Tests: BackendTests.QueriesBackendWarmTicksAllocateNothing via CharacterSystem.WriteBack | no |
-| `IBodyWriter.SetShape(int, int)` | interface | not counted | yes: Py.Character.Tests: BackendTests.PlatformerOnTheQueriesBackendWarmTicksAllocateNothing via PlatformerSystem.Tick | no |
+| `IBodyWriter.SetShape(int, int)` | interface | not counted | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing via PlatformerSystem.ApplyShapes | no |
 
 ### ICharacterRules (`src/Py.Character/CharacterContext.cs`)
 
@@ -1471,10 +1476,10 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `PlatformerSystem.ReleaseBodyReferences(ref CharacterSystem, ReadOnlySpan<byte>, ref Buf<RopeAnchor>)` | instance | Py.Micro: BodyRetirementBench.PlatformAndRopeMask | yes: Py.Character.Tests: BodyRetirementTests.ReleasingReferencesDoesNotAllocate | no |
 | `PlatformerSystem.Rules(in PlatformerEnv)` | wrapper -> M.Min | Py.Character.Bench: SystemRules.Run | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing via PlatformerSystem.UpdateRange | no |
 | `PlatformerSystem.UpdateRange(ref World, ref CharacterSystem, ref CharacterContext, in PlatformerEnv, int, int, float)` | instance | Py.Bench: SoakBench.Run; Py.Bench: Soak.Frame; +2 more | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing | via M.Max |
-| `PlatformerSystem.ApplyShapes(ref World, in CharacterSystem, int, int)` | wrapper -> Platformer.ApplyShapes | Py.Bench: SoakBench.Run; Py.Bench: Soak.Frame; +1 more | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing | no |
+| `PlatformerSystem.ApplyShapes(ref World, in CharacterSystem, int, int)` | wrapper -> M.Min | Py.Bench: SoakBench.Run; Py.Bench: Soak.Frame; +1 more | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing | no |
 | `PlatformerSystem.Tick(ref World, ref CharacterSystem, ref CharacterContext, in PlatformerEnv, float)` | wrapper -> M.Min | Py.Character.Bench: SystemTick.Run; Py.Character.Bench: PlatformerBench.Run | yes: Py.Character.Tests: PlatformerDeterminismTests.WarmTicksAllocateNothing | via M.Max |
 | `PlatformerSystem.UpdateRange<W>(ref W, ref CharacterSystem, ref CharacterContext, in PlatformerEnv, in Buf<Material>, int, int, float)` | instance | Py.Character.Bench: SystemUpdateRangeBackend.Run | yes: Py.Character.Tests: BackendTests.PlatformerOnTheQueriesBackendWarmTicksAllocateNothing via PlatformerSystem.Tick | via M.Max |
-| `PlatformerSystem.ApplyShapes<B>(ref B, ref CharacterSystem, int, int)` | wrapper -> Platformer.ApplyShapes | Py.Character.Bench: SystemApplyShapesBackend.Run | yes: Py.Character.Tests: BackendTests.PlatformerOnTheQueriesBackendWarmTicksAllocateNothing via PlatformerSystem.Tick | no |
+| `PlatformerSystem.ApplyShapes<B>(ref B, ref CharacterSystem, int, int)` | wrapper -> M.Min | Py.Character.Bench: SystemApplyShapesBackend.Run | yes: Py.Character.Tests: BackendTests.PlatformerOnTheQueriesBackendWarmTicksAllocateNothing via PlatformerSystem.Tick | no |
 | `PlatformerSystem.Tick<W, B>(ref W, ref B, ref CharacterSystem, ref CharacterContext, in PlatformerEnv, in Buf<Material>, float)` | wrapper -> M.Min | Py.Character.Bench: SystemTickBackend.Run | yes: Py.Character.Tests: BackendTests.PlatformerOnTheQueriesBackendWarmTicksAllocateNothing | via M.Max |
 | `PlatformerSystem.Save(ref Buf<PlatformerState>)` | instance | Py.Micro: PlatformerSnapshotBench.FixedSave; Py.Character.Bench: SystemSave.Run; +4 more | measured | no |
 | `PlatformerSystem.Restore(in Buf<PlatformerState>)` | instance | Py.Micro: PlatformerSnapshotBench.FixedRestore; Py.Character.Bench: SystemRestore.Run; +4 more | measured | no |

@@ -48,14 +48,16 @@ namespace Py.Unity
             {
                 state = PlatformerState.At(characters.States.Ptr[index].Pose.rot * V3.Up);
                 profile.EvaluateGrounding = characters.Props.Ptr[index].EvaluateGrounding;
+                profile.Settings.StandShape = characters.StandShapeOf(index);
                 profile.Active = true;
             }
             profile.Seen = true;
             ref var settings = ref profile.Settings;
             float radius = settings.Radius;
             int shape = settings.CrouchShape;
+            int standShape = settings.StandShape;
             settings = definition.Settings;
-            settings.StandShape = characters.StandShapeOf(index);
+            settings.StandShape = standShape;
             if (!state.Crouched && (settings.Abilities & (PlatformerAbilities.Roll | PlatformerAbilities.Crouch)) == 0)
             {
                 profile.CrouchHeight = 0f;
@@ -192,6 +194,17 @@ namespace Py.Unity
 
         internal readonly void ApplyShapes(ref World world, in CharacterSystem characters)
         {
+            if (!characters.HasCapsuleSelections)
+            {
+                for (int i = 0; i < profiles.Length; i++)
+                {
+                    ref var profile = ref profiles.Ptr[i];
+                    if (!profile.Active) continue;
+                    Platformer.ApplyShapes(world.Bodies.Ptr, characters.Bodies.Ptr, controller.States.Ptr,
+                        profile.Settings.StandShape, profile.Settings.CrouchShape, i, i + 1);
+                }
+                return;
+            }
             for (int i = 0; i < profiles.Length; i++)
             {
                 ref var profile = ref profiles.Ptr[i];

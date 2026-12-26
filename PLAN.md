@@ -117,6 +117,8 @@ The gate in AGENTS.md (build, tests, netstandard tests) plus its performance rul
 
 ## 3. Characters (character thread)
 
+- [x] Py #165. Character capsule selection before movement, width and height clearance on entry and exit, stance restoration, first-tick ECS requests and rollback. See [Switching a character capsule](README.md#switching-a-character-capsule) and the capsule tests in PlatformerTests, PlatformerSnapshotTests and PlatformerHostTests.
+
 After `docs/ref/character.md`: properties, update steps in order, grounding, step handling, slopes, ground snapping, collide-and-slide with velocity projection, decollision, moving platforms and parent momentum, character-vs-dynamic impulses, character-vs-character, control helpers. Then the 38 tests listed in that file's section 10, rollback state, and a scale benchmark.
 
 - [x] Closed-form ground probe (`perf/planar-ground`, opt-in, details in docs/PERF.md): `CharacterSystem.PlanarGround` makes the ground probe compute hits on boxes in closed form when the capsule sits over one face, and falls back to the sweep otherwise. Off by default, and goldens are unchanged. The new golden `town-planar` matches at 1 and 4 workers and with SIMD off. Character updates are 6 to 8% faster in the bench (in-process A/B, 10k and 100k). The 20 to 30% estimated earlier is not reachable this way, because the region gather is still needed for movement.

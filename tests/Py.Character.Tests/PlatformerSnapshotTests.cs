@@ -25,6 +25,12 @@ public unsafe class PlatformerSnapshotTests
             s.Run(3);
             s.R.System.Save(ref initial);
             bool Set(int body, int shape) => s.R.System.TrySetCapsule(ref s.R.World, body, shape);
+            ulong idle = s.R.World.Digest();
+            Assert.Equal(0UL, s.R.System.CapsuleDigest());
+            Assert.True(Set(first, s.R.Capsule));
+            Assert.Equal(idle, s.R.World.Digest());
+            Assert.NotEqual(0UL, s.R.System.CapsuleDigest());
+            Assert.Equal(s.R.Capsule, s.R.System.CapsuleOverride(first));
             Assert.True(Set(first, small));
             Assert.True(Set(second, s.CrouchShape));
             s.In(b).Buttons = PlatformerButtons.Crouch;
@@ -34,16 +40,20 @@ public unsafe class PlatformerSnapshotTests
             s.R.World.Capture(bytes.Ptr);
             Assert.True(snapshot.TrySave(s.R.World, ref s.R.System, s.P, s.Anchors, attached));
             ulong active = s.R.World.Digest();
+            ulong selection = s.R.System.CapsuleDigest();
 
             (ulong, ulong) Replay()
             {
                 Assert.Equal(active, s.R.World.Digest());
+                Assert.Equal(selection, s.R.System.CapsuleDigest());
                 Assert.Equal(small, s.R.System.Colliders[a].Shape);
                 Assert.True(Set(second, -1));
                 Assert.Equal(s.CrouchShape, s.R.BodyOf(second).Shape);
                 s.Step();
                 Assert.Equal(small, s.R.BodyOf(first).Shape);
                 Assert.True(Set(first, -1));
+                Assert.Equal(-1, s.R.System.CapsuleOverride(first));
+                Assert.Equal(0UL, s.R.System.CapsuleDigest());
                 Assert.Equal(s.R.Capsule, s.R.BodyOf(first).Shape);
                 s.In(b).Buttons = default;
                 s.Run(4);
