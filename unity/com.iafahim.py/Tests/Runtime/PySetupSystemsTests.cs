@@ -143,6 +143,10 @@ namespace Py.Unity
                 var holder = entities.CreateEntity();
                 entities.AddComponentData(holder, py);
                 var pad = Trigger(entities);
+                var survivor = Trigger(entities);
+                entities.SetComponentData(survivor, LocalTransform.FromPosition(new float3(40f, 0f, 0f)));
+                var partner = Deck(entities, 40f);
+                entities.AddBuffer<PyTriggerEvent>(partner);
                 var old = Deck(entities, 0f);
                 var systems = new[] { ecs.CreateSystem<PyBodySpawnSystem>(), ecs.CreateSystem<PyStepSystem>(), ecs.CreateSystem<PyTriggerEventSystem>() };
                 double time = 0;
@@ -153,7 +157,7 @@ namespace Py.Unity
                 var next = Deck(entities, 0f);
                 entities.AddBuffer<PyTriggerEvent>(next);
                 Tick(ecs, systems, 1, ref time);
-                Assert.AreEqual(id, entities.GetComponentData<PyBody>(next).Id);
+                Assert.AreEqual(id, entities.GetComponentData<PyBody>(next).Id, "same tick body slot reuse");
                 Assert.IsFalse(entities.Exists(old));
                 Assert.AreEqual(2, entities.GetBuffer<PyTriggerEvent>(pad).Length);
                 Edge(entities, pad, 0, old, ContactKind.Leave);
@@ -162,19 +166,36 @@ namespace Py.Unity
                 Edge(entities, next, 0, pad, ContactKind.Enter);
                 entities.SetEnabled(holder, false);
                 Tick(ecs, systems, 1, ref time);
-                Assert.AreEqual(0, entities.GetBuffer<PyTriggerEvent>(pad).Length);
+                Assert.AreEqual(0, entities.GetBuffer<PyTriggerEvent>(pad).Length, "disabled world pad");
+                Assert.AreEqual(0, entities.GetBuffer<PyTriggerEvent>(next).Length, "disabled world replacement body");
+                py.Dispose();
                 entities.SetComponentData(holder, replacement);
                 entities.SetEnabled(holder, true);
                 Tick(ecs, systems, 1, ref time);
                 Assert.AreEqual(1, entities.GetBuffer<PyTriggerEvent>(pad).Length);
                 Edge(entities, pad, 0, next, ContactKind.Enter);
+                Assert.AreEqual(1, entities.GetBuffer<PyTriggerEvent>(survivor).Length);
+                Edge(entities, survivor, 0, partner, ContactKind.Enter);
+                Assert.AreEqual(1, entities.GetBuffer<PyTriggerEvent>(partner).Length);
+                Edge(entities, partner, 0, survivor, ContactKind.Enter);
                 entities.SetEnabled(next, false);
                 Tick(ecs, systems, 1, ref time);
+                Assert.AreEqual(1, entities.GetBuffer<PyTriggerEvent>(pad).Length);
                 Edge(entities, pad, 0, next, ContactKind.Leave);
-                Assert.AreEqual(0, entities.GetBuffer<PyTriggerEvent>(next).Length);
+                Assert.AreEqual(0, entities.GetBuffer<PyTriggerEvent>(next).Length, "disabled body received leave");
+                Assert.AreEqual(0, entities.GetBuffer<PyTriggerEvent>(survivor).Length);
+                Assert.AreEqual(0, entities.GetBuffer<PyTriggerEvent>(partner).Length);
                 entities.SetEnabled(next, true);
                 Tick(ecs, systems, 1, ref time);
+                Assert.AreEqual(1, entities.GetBuffer<PyTriggerEvent>(pad).Length);
+                Edge(entities, pad, 0, next, ContactKind.Enter);
+                Assert.AreEqual(1, entities.GetBuffer<PyTriggerEvent>(next).Length);
                 Edge(entities, next, 0, pad, ContactKind.Enter);
+                Tick(ecs, systems, 1, ref time);
+                Assert.AreEqual(0, entities.GetBuffer<PyTriggerEvent>(pad).Length);
+                Assert.AreEqual(0, entities.GetBuffer<PyTriggerEvent>(next).Length);
+                Assert.AreEqual(0, entities.GetBuffer<PyTriggerEvent>(survivor).Length);
+                Assert.AreEqual(0, entities.GetBuffer<PyTriggerEvent>(partner).Length);
             }
             finally
             {
