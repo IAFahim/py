@@ -27,6 +27,7 @@
     <Compile Include="..\..\tools\Py.Golden\Scenarios.cs" Link="Golden\Scenarios.cs" />
     <Compile Include="..\..\tools\Py.Golden\Crowd.cs" Link="Golden\Crowd.cs" />
     <Compile Include="..\..\tools\Py.Golden\Soak.cs" Link="Golden\Soak.cs" />
+    <Content Include="../../unity/com.iafahim.py/Tests/Editor/ledge.json" Link="ledge.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Golden\*.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -1,0 +1,38 @@
+{
+  "name": "Py.Unity.Export.Tests",
+  "references": [
+    "Py",
+    "Py.Character",
+    "Py.Vehicles",
+    "Py.Unity",
+    "Py.Unity.Entities",
+    "Py.Unity.Authoring",
+    "Unity.Mathematics",
+    "Unity.Collections",
+    "Unity.Entities",
+    "Unity.Entities.Hybrid",
+    "Unity.Transforms",
+    "Py.Unity.Bakers",
+    "UnityEngine.TestRunner",
+    "UnityEditor.TestRunner"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "overrideReferences": true,
+  "precompiledReferences": [
+    "nunit.framework.dll"
+  ],
+  "autoReferenced": false,
+  "defineConstraints": [
+    "PY_ENTITIES",
+    "UNITY_INCLUDE_TESTS"
+  ],
+  "versionDefines": [
+    {
+      "name": "com.unity.entities",
+      "expression": "1.0.0",
+      "define": "PY_ENTITIES"
+    }
+  ]
+}

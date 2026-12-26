@@ -1,0 +1,79 @@
+{
+  "Anchors": [ ],
+  "Bodies": [
+    {
+      "Definition": {
+        "AngularDamping": 0.05,
+        "Center": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "Filter": {
+          "BelongsTo": 2,
+          "CollidesWith": 4,
+          "GroupIndex": 0
+        },
+        "GravityFactor": 1,
+        "InitialAngularVelocity": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "InitialLinearVelocity": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "LinearDamping": 0.01,
+        "Mass": 1,
+        "Material": {
+          "CustomTags": 0,
+          "Friction": 0.25,
+          "FrictionCombine": 0,
+          "Response": 0,
+          "Restitution": 0,
+          "RestitutionCombine": 2
+        },
+        "Mode": 0,
+        "OverrideMotion": 1,
+        "Pose": {
+          "pos": {
+            "x": 3,
+            "y": 1,
+            "z": 0
+          },
+          "rot": {
+            "w": 1,
+            "x": 0,
+            "y": 0,
+            "z": 0
+          }
+        },
+        "ReportTriggers": 0,
+        "Shape": 0,
+        "Size": {
+          "x": 4,
+          "y": 0.5,
+          "z": 1
+        }
+      },
+      "Id": "Ledge"
+    }
+  ],
+  "Characters": [ ],
+  "Joints": [ ],
+  "Vehicles": [ ],
+  "Version": 1,
+  "World": {
+    "Capacity": 128,
+    "Gravity": {
+      "x": 0,
+      "y": -12,
+      "z": 0
+    },
+    "SolverIterations": 6,
+    "Substeps": 2
+  },
+  "Zones": [ ]
+}
