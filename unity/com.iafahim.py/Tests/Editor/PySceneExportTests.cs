@@ -7,6 +7,7 @@ using UnityEditor.PackageManager;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using AssetDatabase = UnityEditor.AssetDatabase;
 using Object = UnityEngine.Object;
 
 namespace Py.Unity
@@ -18,6 +19,7 @@ namespace Py.Unity
         Scene scene;
         NewSceneSetup? startup;
         string directory = "";
+        string assetFolder = "";
         string FilePath => Path.Combine(directory, "physics.json");
 
         [SetUp]
@@ -80,12 +82,19 @@ namespace Py.Unity
             }
             finally
             {
-                foreach (var asset in assets) Object.DestroyImmediate(asset);
+                foreach (var asset in assets)
+                    if (asset != null && !UnityEditor.EditorUtility.IsPersistent(asset)) Object.DestroyImmediate(asset);
                 assets.Clear();
                 if (Directory.Exists(directory))
                 {
                     File.Delete(FilePath);
                     Directory.Delete(directory);
+                }
+                if (assetFolder.Length > 0)
+                {
+                    var folder = assetFolder;
+                    assetFolder = "";
+                    Assert.IsTrue(AssetDatabase.DeleteAsset(folder), folder);
                 }
             }
         }
@@ -170,6 +179,64 @@ namespace Py.Unity
             Assert.AreEqual(0.42f, data.Vehicles[0].Wheels[0].Radius);
             Assert.AreEqual(0.73f, data.Vehicles[0].Table[0]);
             Assert.AreEqual(vehicle.ReverseGear, data.Vehicles[0].Table[vehicle.TableLength - 1]);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ReopenedSceneDistinguishesEmptyLinksFromDeletedPlatformer(bool deletePlatformer)
+        {
+            var anchor = Add<PyRopeAnchorAuthoring>("Fixed");
+            anchor.transform.position = new Vector3(1, 2, 3);
+            var actor = Add<PyCharacterAuthoring>("Hero");
+            actor.Character = Asset<PyCharacterAsset>();
+            if (deletePlatformer) actor.Platformer = Asset<PyPlatformerAsset>();
+
+            var guid = AssetDatabase.CreateFolder("Assets", "PyExport-" + Guid.NewGuid().ToString("N"));
+            Assert.IsNotEmpty(guid);
+            assetFolder = AssetDatabase.GUIDToAssetPath(guid);
+            Assert.IsNotEmpty(assetFolder);
+            foreach (var asset in assets)
+                AssetDatabase.CreateAsset(asset, assetFolder + "/" + asset.GetType().Name + ".asset");
+            var platformerPath = deletePlatformer ? AssetDatabase.GetAssetPath(actor.Platformer) : "";
+            var path = assetFolder + "/Test.unity";
+            Assert.IsTrue(EditorSceneManager.SaveScene(scene, path));
+            PySceneExport.Write(directory);
+            Assert.AreEqual(deletePlatformer, Read(FilePath).Characters[0].Platformer.HasValue);
+            var expected = File.ReadAllBytes(FilePath);
+            File.Delete(FilePath);
+
+            if (startup.HasValue)
+            {
+                Assert.AreEqual(1, SceneManager.sceneCount);
+                scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            }
+            else
+            {
+                Activate(previous);
+                Assert.IsTrue(EditorSceneManager.CloseScene(scene, true));
+            }
+            Assert.IsFalse(SceneManager.GetSceneByPath(path).IsValid());
+            if (deletePlatformer)
+                Assert.IsTrue(AssetDatabase.DeleteAsset(platformerPath));
+
+            scene = EditorSceneManager.OpenScene(path, startup.HasValue ? OpenSceneMode.Single : OpenSceneMode.Additive);
+            Activate(scene);
+            if (deletePlatformer)
+            {
+                var error = Assert.Throws<InvalidOperationException>(() => PySceneExport.Write(directory));
+                StringAssert.Contains("missing Platformer on 'Hero'", error.Message);
+                Assert.IsEmpty(Directory.GetFiles(directory));
+                return;
+            }
+
+            PySceneExport.Write(directory);
+            CollectionAssert.AreEqual(expected, File.ReadAllBytes(FilePath));
+            var data = Read(FilePath);
+            Assert.AreEqual("Fixed", data.Anchors[0].Id);
+            Assert.AreEqual("", data.Anchors[0].Body);
+            Assert.AreEqual(new V3(1, 2, 3), data.Anchors[0].Point);
+            Assert.AreEqual("Hero", data.Characters[0].Id);
+            Assert.IsFalse(data.Characters[0].Platformer.HasValue);
         }
 
         [Test]
