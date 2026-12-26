@@ -88,7 +88,19 @@ namespace Py
                         jp.Align0 = M.Cross(jp.Axis, aB);
                         var yB = qb * AxisY;
                         jp.Angle0 = M.Atan2(M.Dot(M.Cross(jp.Perp1, yB), jp.Axis), M.Dot(jp.Perp1, yB));
-                        if (j.EnableDrive != 0) DriveRates(j.Drive, h, ref jp);
+                        if (j.EnableDrive != 0)
+                        {
+                            if (BoundedServo(j))
+                            {
+                                if (j.Arc == HingeArc.Upper && jp.Angle0 < -0.5f * M.Pi) jp.Angle0 += M.TwoPi;
+                                else if (j.Arc == HingeArc.Lower && jp.Angle0 > 0.5f * M.Pi) jp.Angle0 -= M.TwoPi;
+                                j.Arc = jp.Angle0 > 0.5f * M.Pi ? HingeArc.Upper :
+                                    jp.Angle0 < -0.5f * M.Pi ? HingeArc.Lower : HingeArc.Center;
+                            }
+                            else j.Arc = HingeArc.Free;
+                            DriveRates(j.Drive, h, ref jp);
+                        }
+                        else j.Arc = HingeArc.Free;
                         break;
                     }
                     case JointType.Dof:
@@ -764,6 +776,11 @@ namespace Py
             if (j.EnableDrive != 0) HingeDrive(ref j, ref jp, ref SA, A, ref SB, B, axis, soft, useBias, h);
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static bool BoundedServo(in Joint j) =>
+            j.EnableLimit != 0 && j.UpperAngle - j.LowerAngle > M.Pi && (j.LowerAngle > -M.Pi || j.UpperAngle < M.Pi) &&
+            j.Drive.TargetPosition >= j.LowerAngle && j.Drive.TargetPosition <= j.UpperAngle;
+
         static void HingeDrive(ref Joint j, ref JointPrep jp, ref BodyState SA, in SolverBody A, ref BodyState SB, in SolverBody B, V3 axis, Soft soft, bool useBias, float h)
         {
             float invMass = M.Dot(axis, A.InvI * axis) + M.Dot(axis, B.InvI * axis);
@@ -771,7 +788,7 @@ namespace Py
             if (k <= 0f) return;
             float angle = jp.Angle0 + M.Dot(SB.Th - SA.Th, axis);
             float target = j.Drive.TargetPosition;
-            float e = WrapAngle(angle - target);
+            float e = j.Arc != HingeArc.Free ? angle - target : WrapAngle(angle - target);
             float cdot = M.Dot(SB.W - SA.W, axis);
             float l = -(cdot + e * jp.DriveBeta + j.AxialImpulse * jp.DriveGamma) / k;
             float acc = j.AxialImpulse + l;

@@ -40,6 +40,14 @@ namespace Py
         [FieldOffset(24)] public float MaxForce;
     }
 
+    internal enum HingeArc : byte
+    {
+        Free,
+        Center,
+        Lower,
+        Upper
+    }
+
     [Serializable]
     public struct Joint
     {
@@ -50,6 +58,7 @@ namespace Py
         public byte EnableMotor;
         public byte EnableDrive;
         public byte Locks;
+        internal HingeArc Arc;
         public int BodyA;
         public int BodyB;
         public Pose FrameA;
