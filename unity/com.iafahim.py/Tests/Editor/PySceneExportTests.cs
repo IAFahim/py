@@ -35,8 +35,7 @@ namespace Py.Unity
             }
             var mode = startup.HasValue ? NewSceneMode.Single : NewSceneMode.Additive;
             scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, mode);
-            if (!SceneManager.SetActiveScene(scene))
-                throw new InvalidOperationException("Could not activate the py export test scene.");
+            Activate(scene);
             directory = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"))).FullName;
             var world = Add<PyWorldAuthoring>("World");
             var settings = Asset<PyWorldAsset>();
@@ -45,6 +44,13 @@ namespace Py.Unity
             settings.SolverIterations = 6;
             settings.Substeps = 2;
             world.Settings = settings;
+        }
+
+        static void Activate(Scene target)
+        {
+            if (SceneManager.GetActiveScene() != target)
+                SceneManager.SetActiveScene(target);
+            Assert.AreEqual(target, SceneManager.GetActiveScene(), "Could not activate the requested scene.");
         }
 
         T Asset<T>() where T : ScriptableObject
@@ -67,7 +73,7 @@ namespace Py.Unity
                         EditorSceneManager.NewScene(startup.Value, NewSceneMode.Single);
                     else
                     {
-                        if (previous.IsValid() && previous.isLoaded) SceneManager.SetActiveScene(previous);
+                        if (previous.IsValid() && previous.isLoaded) Activate(previous);
                         EditorSceneManager.CloseScene(scene, true);
                     }
                 }
