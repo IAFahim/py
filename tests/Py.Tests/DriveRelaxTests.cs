@@ -251,6 +251,53 @@ public class DriveRelaxTests
     }
 
     [Theory]
+    [InlineData(1f, false)]
+    [InlineData(-1f, false)]
+    [InlineData(1f, true)]
+    [InlineData(-1f, true)]
+    public unsafe void ServoTreatsSmallCorrectionsAfterOvershootLikeAFreshJoint(float sign, bool oneUlp)
+    {
+        var w = World.Create(16);
+        try
+        {
+            w.Gravity = V3.Zero;
+            w.SolverIterations = 1;
+            var axis = new V3(1f, 0f, 0f);
+            int shape = w.Shapes.AddBox(V3.Zero, new V3(0.25f), Q.Identity);
+            int bar = w.AddDynamic(shape, new Pose(M.AxisAngle(axis, sign * 3.12f), V3.Zero), 2f, Filter.Default);
+            var servo = Joint.Servo(Joint.World, Pose.Identity, bar, Pose.Identity, 0f, 50f, 5f, 0f);
+            servo.EnableLimit = 1;
+            servo.LowerAngle = -3f;
+            servo.UpperAngle = 3f;
+            int id = w.AddJoint(servo);
+            w.Motions[bar].Angular = axis * (sign * 500f);
+            w.Step();
+            Assert.True(w.Bodies[bar].Pose.rot.w < 0f);
+            w.Motions[bar].Angular = default;
+            ref var joint = ref w.Joints[id];
+            joint.LinearImpulse = joint.AngularImpulse = default;
+            joint.AxialImpulse = joint.LowerImpulse = joint.UpperImpulse = 0f;
+            byte* snapshot = stackalloc byte[w.SnapshotSize];
+            var corrected = M.AxisAngle(axis, -3.024f * sign);
+            if (oneUlp)
+            {
+                corrected = w.Bodies[bar].Pose.rot;
+                corrected.w = MathF.BitIncrement(corrected.w);
+            }
+            w.Bodies[bar].Pose.rot = corrected;
+            w.Capture(snapshot);
+            w.Step();
+            float actual = w.Motions[bar].Angular.x;
+            w.Restore(snapshot);
+            w.Joints[id] = servo;
+            w.Step();
+            Assert.True(w.Motions[bar].Angular.x * sign > 0f);
+            Assert.Equal(w.Motions[bar].Angular.x, actual);
+        }
+        finally { w.Dispose(); }
+    }
+
+    [Theory]
     [InlineData(2f, -2f, 2f)]
     [InlineData(-2f, 2f, 2f)]
     [InlineData(2.9f, -2.7f, 3f)]

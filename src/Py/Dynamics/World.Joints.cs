@@ -89,12 +89,14 @@ namespace Py
                         var aB = qb * AxisX;
                         jp.Align0 = M.Cross(jp.Axis, aB);
                         var yB = qb * AxisY;
-                        jp.Angle0 = M.Atan2(M.Dot(M.Cross(jp.Perp1, yB), jp.Axis), M.Dot(jp.Perp1, yB));
+                        float sine = M.Dot(M.Cross(jp.Perp1, yB), jp.Axis);
+                        float cosine = M.Dot(jp.Perp1, yB);
+                        jp.Angle0 = M.Atan2(sine, cosine);
                         if (j.EnableDrive != 0)
                         {
                             if (BoundedServo(j))
                             {
-                                if (previousArc > DirectArc && previousArc == SeamKey(jp.Angle0))
+                                if (previousArc == WrappedArc && j.SeamSine == sine && j.SeamCosine == cosine)
                                     jp.Angle0 += jp.Angle0 < 0f ? M.TwoPi : -M.TwoPi;
                                 if (ib == 0) jp.QB = qb;
                                 j.Arc = DirectArc;
@@ -608,7 +610,7 @@ namespace Py
             float h = job.H;
             SolveJoint(ref j, ref jp, ref SA, A, ref SB, B, h, 1f / h, job.Soft, useBias);
             if (job.FinalRelax && j.Arc != FreeArc && MathF.Abs(jp.Angle0) > M.HalfPi)
-                j.Arc = SolvedSeam(j, jp, A, B);
+                SaveSolvedSeam(ref j, jp, A, B);
             if (!useBias)
                 j.StepImpulse += j.Type == JointType.Distance
                     ? MathF.Abs(j.AxialImpulse + j.LowerImpulse - j.UpperImpulse)
@@ -728,17 +730,9 @@ namespace Py
 
         const byte FreeArc = 0;
         const byte DirectArc = 1;
-        const int SeamBins = 127;
+        const byte WrappedArc = 2;
 
-        static byte SeamKey(float angle)
-        {
-            float magnitude = MathF.Abs(angle);
-            if (magnitude <= M.HalfPi) return DirectArc;
-            int bin = (int)((M.Pi - magnitude) * ((SeamBins - 1) / M.HalfPi));
-            return (byte)(2 + (angle > 0f ? 0 : SeamBins) + bin);
-        }
-
-        static byte SolvedSeam(in Joint j, in JointPrep jp, in SolverBody a, in SolverBody b)
+        static void SaveSolvedSeam(ref Joint j, in JointPrep jp, in SolverBody a, in SolverBody b)
         {
             var axis = jp.Axis;
             var yA = jp.Perp1;
@@ -751,8 +745,12 @@ namespace Py
             var qb = jp.B == 0 ? jp.QB : b.Rot * j.FrameB.rot;
             var yB = qb * AxisY;
             float sine = M.Dot(M.Cross(yA, yB), axis);
-            if ((sine < 0f) == (jp.Angle0 < 0f)) return DirectArc;
-            return SeamKey(M.Atan2(sine, M.Dot(yA, yB)));
+            if ((sine < 0f) == (jp.Angle0 < 0f)) return;
+            float cosine = M.Dot(yA, yB);
+            if (cosine >= 0f) return;
+            j.SeamSine = sine;
+            j.SeamCosine = cosine;
+            j.Arc = WrappedArc;
         }
 
         static void SolveHinge(ref Joint j, ref JointPrep jp, ref BodyState SA, in SolverBody A, ref BodyState SB, in SolverBody B, Soft soft, bool useBias, float h, float invH)

@@ -73,6 +73,9 @@ namespace Py
 
         public const int World = -1;
 
+        internal float SeamSine { readonly get => MinDistance; set => MinDistance = value; }
+        internal float SeamCosine { readonly get => MaxDistance; set => MaxDistance = value; }
+
         internal readonly float GrabStiffness => MinDistance;
         internal readonly float GrabDamping => MaxDistance;
         internal readonly float GrabMaxForce => MaxMotorTorque;
