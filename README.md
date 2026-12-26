@@ -130,7 +130,7 @@ py is still an alpha, so names can change. [docs/AUDIT.md](docs/AUDIT.md) lists 
 - **Weld:** hold two bodies together (`Fixed`).
 - **Cone and twist:** how far a shoulder or hip can bend and twist.
 - **Lock any mix of directions:** for sliders, upright objects or a 2D game (`Dof`).
-- **Grab:** pull a body toward a moving point with limited strength, so heavy things stay too heavy.
+- **Grab:** pull a body toward a moving point with a strength you set, so some things are too heavy to lift.
 - Any of them can break when the load gets too high. **Opt-in.**
 - Joints can go between two bodies, or between a body and a fixed point in the world.
 
