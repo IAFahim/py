@@ -183,6 +183,56 @@ namespace Py.Unity
             }
         }
 
+        [Test]
+        public void SolidEdgesReachOnlyContactBuffersAndKeepTheRetiredEntity()
+        {
+            var py = PyWorld.Create(16, 1);
+            try
+            {
+                using var ecs = new global::Unity.Entities.World("py solid delivery");
+                var entities = ecs.EntityManager;
+                entities.AddComponentData(entities.CreateEntity(), py);
+                var floor = entities.CreateEntity();
+                var material = Material.Default;
+                material.Response = CollisionResponse.CollideRaiseEvents;
+                entities.AddComponentData(floor, new PyBodyDefinition
+                {
+                    Shape = PyShapeKind.Sphere, Pose = Pose.Identity, Size = V3.One, Material = material, Filter = Filter.Default
+                });
+                entities.AddBuffer<PyContactEvent>(floor);
+                entities.AddBuffer<PyTriggerEvent>(floor);
+                var actor = Dynamic(entities, new float3(0f, 2f, 0f));
+                entities.AddComponentData(actor, new PyBodyDefinition
+                {
+                    Mode = PyBodyMode.Dynamic, Mass = 1f, Shape = PyShapeKind.Sphere, Size = V3.One,
+                    Material = Material.Default, Filter = Filter.Default
+                });
+                entities.AddBuffer<PyContactEvent>(actor);
+                var systems = new[] { ecs.CreateSystem<PyBodySpawnSystem>(), ecs.CreateSystem<PyStepSystem>(), ecs.CreateSystem<PyTriggerEventSystem>() };
+                double time = 0;
+                Tick(ecs, systems, 1, ref time);
+                Assert.AreEqual(0, entities.GetBuffer<PyTriggerEvent>(floor).Length);
+                Assert.AreEqual(1, entities.GetBuffer<PyContactEvent>(floor).Length);
+                var enter = entities.GetBuffer<PyContactEvent>(floor)[0];
+                Assert.AreEqual(actor, enter.Other);
+                Assert.AreEqual(ContactKind.Enter, enter.Kind);
+                Assert.AreEqual(floor, entities.GetBuffer<PyContactEvent>(actor)[0].Other);
+                Tick(ecs, systems, 1, ref time);
+                Assert.AreEqual(0, entities.GetBuffer<PyContactEvent>(floor).Length);
+                entities.DestroyEntity(actor);
+                Tick(ecs, systems, 1, ref time);
+                Assert.AreEqual(0, entities.GetBuffer<PyTriggerEvent>(floor).Length);
+                Assert.AreEqual(1, entities.GetBuffer<PyContactEvent>(floor).Length);
+                var leave = entities.GetBuffer<PyContactEvent>(floor)[0];
+                Assert.AreEqual(actor, leave.Other);
+                Assert.AreEqual(ContactKind.Leave, leave.Kind);
+            }
+            finally
+            {
+                py.Dispose();
+            }
+        }
+
         static Entity Deck(EntityManager entities, float x)
         {
             var deck = Dynamic(entities, new float3(x, 0f, 0f));

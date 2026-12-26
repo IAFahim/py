@@ -17,15 +17,25 @@ namespace Py.Unity
         public byte Kind;
     }
 
-    [BurstCompile]
-    struct PyClearTriggersJob : IJobChunk
+    [InternalBufferCapacity(2)]
+    public struct PyContactEvent : IBufferElementData
     {
-        public BufferTypeHandle<PyTriggerEvent> Events;
+        public Entity Other;
+        public byte Kind;
+    }
+
+    [BurstCompile]
+    struct PyClearEdgesJob : IJobChunk
+    {
+        public BufferTypeHandle<PyTriggerEvent> Triggers;
+        public BufferTypeHandle<PyContactEvent> Contacts;
 
         public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask)
         {
-            var buffers = chunk.GetBufferAccessor(ref Events);
-            for (int i = 0; i < chunk.Count; i++) buffers[i].Clear();
+            var triggers = chunk.GetBufferAccessor(ref Triggers);
+            for (int i = 0; i < triggers.Length; i++) triggers[i].Clear();
+            var contacts = chunk.GetBufferAccessor(ref Contacts);
+            for (int i = 0; i < contacts.Length; i++) contacts[i].Clear();
         }
     }
 
@@ -51,12 +61,13 @@ namespace Py.Unity
     }
 
     [BurstCompile]
-    unsafe struct PyDeliverTriggersJob : IJob
+    unsafe struct PyDeliverEdgesJob : IJob
     {
         [NativeDisableUnsafePtrRestriction] public World* World;
         [ReadOnly] public NativeList<Entity> Current;
         public NativeList<Entity> Previous;
-        public BufferLookup<PyTriggerEvent> Events;
+        public BufferLookup<PyTriggerEvent> Triggers;
+        public BufferLookup<PyContactEvent> Contacts;
         public bool SameWorld;
 
         public void Execute()
@@ -64,7 +75,6 @@ namespace Py.Unity
             for (int i = 0; i < World->Transitions.Length; i++)
             {
                 ref readonly var edge = ref World->Events[World->Transitions[i]];
-                if (edge.IsTrigger == 0) continue;
                 var owners = Current;
                 if (edge.Kind == ContactKind.Leave)
                 {
@@ -75,10 +85,21 @@ namespace Py.Unity
                 var a = owners[edge.BodyA];
                 var b = owners[edge.BodyB];
                 if (a.Equals(Entity.Null) || b.Equals(Entity.Null)) continue;
-                if (Events.TryGetBuffer(a, out var first)) first.Add(new PyTriggerEvent { Other = b, Kind = edge.Kind });
-                if (Events.TryGetBuffer(b, out var second)) second.Add(new PyTriggerEvent { Other = a, Kind = edge.Kind });
+                Deliver(a, b, edge);
+                Deliver(b, a, edge);
             }
             Previous.Clear();
+        }
+
+        void Deliver(Entity listener, Entity other, in ContactEvent edge)
+        {
+            if (edge.IsTrigger != 0)
+            {
+                if (Triggers.TryGetBuffer(listener, out var triggers))
+                    triggers.Add(new PyTriggerEvent { Other = other, Kind = edge.Kind });
+            }
+            else if (Contacts.TryGetBuffer(listener, out var contacts))
+                contacts.Add(new PyContactEvent { Other = other, Kind = edge.Kind });
         }
     }
 
@@ -91,8 +112,10 @@ namespace Py.Unity
         EntityQuery worlds;
         EntityTypeHandle entities;
         ComponentTypeHandle<PyBody> ids;
-        BufferTypeHandle<PyTriggerEvent> buffers;
-        BufferLookup<PyTriggerEvent> events;
+        BufferTypeHandle<PyTriggerEvent> triggerBuffers;
+        BufferTypeHandle<PyContactEvent> contactBuffers;
+        BufferLookup<PyTriggerEvent> triggers;
+        BufferLookup<PyContactEvent> contacts;
         NativeList<Entity> previous;
         NativeList<Entity> current;
         int generation;
@@ -101,7 +124,7 @@ namespace Py.Unity
         {
             listeners = state.GetEntityQuery(new EntityQueryDesc
             {
-                All = new[] { ComponentType.ReadWrite<PyTriggerEvent>() },
+                Any = new[] { ComponentType.ReadWrite<PyTriggerEvent>(), ComponentType.ReadWrite<PyContactEvent>() },
                 Options = EntityQueryOptions.IncludeDisabledEntities
             });
             state.RequireForUpdate(listeners);
@@ -109,8 +132,10 @@ namespace Py.Unity
             worlds = state.GetEntityQuery(ComponentType.ReadOnly<PyWorld>());
             entities = state.GetEntityTypeHandle();
             ids = state.GetComponentTypeHandle<PyBody>(true);
-            buffers = state.GetBufferTypeHandle<PyTriggerEvent>();
-            events = state.GetBufferLookup<PyTriggerEvent>();
+            triggerBuffers = state.GetBufferTypeHandle<PyTriggerEvent>();
+            contactBuffers = state.GetBufferTypeHandle<PyContactEvent>();
+            triggers = state.GetBufferLookup<PyTriggerEvent>();
+            contacts = state.GetBufferLookup<PyContactEvent>();
         }
 
         public void OnStartRunning(ref SystemState state)
@@ -122,8 +147,12 @@ namespace Py.Unity
 
         public void OnUpdate(ref SystemState state)
         {
-            buffers.Update(ref state);
-            state.Dependency = new PyClearTriggersJob { Events = buffers }.Schedule(listeners, state.Dependency);
+            triggerBuffers.Update(ref state);
+            contactBuffers.Update(ref state);
+            state.Dependency = new PyClearEdgesJob
+            {
+                Triggers = triggerBuffers, Contacts = contactBuffers
+            }.Schedule(listeners, state.Dependency);
             var py = worlds.CalculateEntityCount() == 1 ? worlds.GetSingleton<PyWorld>() : default;
             if (py.Value == null)
             {
@@ -132,14 +161,15 @@ namespace Py.Unity
             }
             entities.Update(ref state);
             ids.Update(ref state);
-            events.Update(ref state);
+            triggers.Update(ref state);
+            contacts.Update(ref state);
             var collected = new PyTriggerOwnersJob
             {
                 Entities = entities, Bodies = ids, Owners = current
             }.Schedule(bodies, state.Dependency);
-            state.Dependency = new PyDeliverTriggersJob
+            state.Dependency = new PyDeliverEdgesJob
             {
-                World = py.Value, Current = current, Previous = previous, Events = events,
+                World = py.Value, Current = current, Previous = previous, Triggers = triggers, Contacts = contacts,
                 SameWorld = generation == py.Generation
             }.Schedule(collected);
             generation = py.Generation;

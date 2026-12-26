@@ -233,6 +233,7 @@ namespace Unity.Entities
 
     public struct BufferAccessor<T> where T : unmanaged, IBufferElementData
     {
+        public readonly int Length => 0;
         public readonly DynamicBuffer<T> this[int index] => default;
     }
 

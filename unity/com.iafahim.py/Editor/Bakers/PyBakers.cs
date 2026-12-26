@@ -37,6 +37,8 @@ namespace Py.Unity
             AddComponent(entity, definition);
             if (definition.ReportTriggers != 0 || definition.Material.Response == CollisionResponse.RaiseTriggerEvents)
                 AddBuffer<PyTriggerEvent>(entity);
+            if (definition.Material.Response == CollisionResponse.CollideRaiseEvents)
+                AddBuffer<PyContactEvent>(entity);
         }
     }
 
