@@ -73,6 +73,7 @@ namespace Py.Unity
         public PyBodyMode Mode;
         public byte OverrideMotion;
         public byte ReportTriggers;
+        public byte PublishEvents;
         public V3 InitialLinearVelocity;
         public V3 InitialAngularVelocity;
         public float LinearDamping;
@@ -416,6 +417,7 @@ namespace Py.Unity
                 entities.AddComponentData(e, new PyBody { Id = id });
                 entities.AddComponentData(e, new PyBodyCleanup { Id = id, SpawnShapePlusOne = world->Bodies[id].Shape + 1 });
                 if (body.Mode == PyBodyMode.Kinematic) entities.AddComponent<PyDriven>(e);
+                if (body.PublishEvents != 0) entities.AddBuffer<PyBodyEvent>(e);
             }
             pending.Dispose();
         }

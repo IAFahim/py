@@ -645,6 +645,8 @@ This needs `com.unity.entities` (and Entities Graphics to see the result).
 
 py steps once per Entities fixed step. The bootstrap system sets `World.FixedDelta` to the group's timestep, which is 60 per second by default.
 
+To react to what touches a body, tick **Publish Events** on its Body asset. Its entity gets a `DynamicBuffer<PyBodyEvent>` holding what entered or left it in the latest fixed step: the other entity, the other py body id, `ContactKind.Enter` or `ContactKind.Leave`, and whether it was a trigger. Read it in `FixedStepSimulationSystemGroup` after `PyStepSystem`. A leave still names the entity that was there, even if it has since been destroyed. A trigger box needs **Response** set to **Raise Trigger Events**, and a kinematic body needs **Report Triggers** to be seen by a static one.
+
 ### Drive characters and cars from your own system
 
 Characters read `PyCharacterInput` (`Move`, `Jump`) and write `PyCharacterState` (`Velocity`, `GroundNormal`, `IsGrounded`). Cars read `PyVehicleInput` (`Steering`, `Throttle`, `Brake`, `Handbrake`). A player, an AI or a test can write them. This system makes every character run forward and jump whenever it lands:

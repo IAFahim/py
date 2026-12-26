@@ -98,6 +98,7 @@ namespace Py.Unity
     {
         PyWorldBindings bindings;
         PyJointStep joints;
+        PyBodyEventDelivery delivery;
         EntityQuery drivenQuery;
         EntityQuery bodyQuery;
         ComponentTypeHandle<PyBody> ids;
@@ -108,6 +109,7 @@ namespace Py.Unity
         {
             bindings.Create(ref state);
             joints.Create(ref state);
+            delivery.Create(ref state);
             drivenQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyBody>(), ComponentType.ReadOnly<LocalTransform>(), ComponentType.ReadOnly<PyDriven>());
             bodyQuery = state.GetEntityQuery(ComponentType.ReadOnly<PyBody>(), ComponentType.ReadWrite<LocalTransform>(), ComponentType.Exclude<PyDriven>());
             ids = state.GetComponentTypeHandle<PyBody>(true);
@@ -122,7 +124,12 @@ namespace Py.Unity
 
         public void OnStopRunning(ref SystemState state) => joints.Stop(ref state);
 
-        public void OnDestroy(ref SystemState state) => joints.Dispose(ref state);
+        public void OnDestroy(ref SystemState state)
+        {
+            joints.Dispose(ref state);
+            state.CompleteDependency();
+            delivery.Dispose();
+        }
 
         public void OnUpdate(ref SystemState state)
         {
@@ -131,6 +138,7 @@ namespace Py.Unity
             if (world == null)
             {
                 joints.Stop(ref state);
+                delivery.Forget(ref state);
                 return;
             }
             ids.Update(ref state);
@@ -146,6 +154,7 @@ namespace Py.Unity
             dep = joints.Attach(ref state, py, dep);
             dep = PyJobs.ScheduleStep(world, py.Workers, dep);
             dep = joints.Detach(ref state, py, dep);
+            dep = delivery.Schedule(ref state, world, dep);
             state.Dependency = new PyCopyOutJob { World = world, Ids = ids, Transforms = writeTransforms }.ScheduleParallel(bodyQuery, dep);
         }
     }

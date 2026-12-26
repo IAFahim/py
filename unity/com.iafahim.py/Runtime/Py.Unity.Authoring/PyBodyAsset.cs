@@ -43,6 +43,8 @@ namespace Py.Unity
         public CollisionResponse Response = CollisionResponse.Collide;
         [Tooltip("Enable this on a moving kinematic body to detect static triggers. Trigger surfaces already report overlaps.")]
         public bool ReportTriggers;
+        [Tooltip("Give this body's entity a PyBodyEvent buffer holding the bodies that entered or left it in the latest fixed step.")]
+        public bool PublishEvents;
         [Tooltip("Characters with the Climb ability can climb this surface by moving toward it.")]
         public bool Climbable;
         [Tooltip("Use 0 for a slippery surface or 1 for high grip.")]
@@ -81,6 +83,7 @@ namespace Py.Unity
                 Material = material,
                 Filter = filter,
                 ReportTriggers = ReportTriggers ? (byte)1 : (byte)0,
+                PublishEvents = PublishEvents ? (byte)1 : (byte)0,
                 OverrideMotion = 1,
                 InitialLinearVelocity = PyAuthoringMath.ToPy(InitialLinearVelocity),
                 InitialAngularVelocity = PyAuthoringMath.ToPy(InitialAngularVelocity) * PyAuthoringMath.DegreesToRadians,

@@ -87,6 +87,8 @@ namespace Unity.Entities
         public readonly void* GetUnsafePtr() => Items;
         public readonly void* GetUnsafeReadOnlyPtr() => Items;
 
+        public void Clear() => Count = 0;
+
         public int Add(T item)
         {
             Items[Count] = item;
@@ -118,6 +120,7 @@ namespace Unity.Entities
         {
         }
         public DynamicBuffer<T> GetBuffer<T>(Entity entity, bool isReadOnly = false) where T : unmanaged, IBufferElementData => default;
+        public DynamicBuffer<T> AddBuffer<T>(Entity entity) where T : unmanaged, IBufferElementData => default;
         public void CompleteDependencyBeforeRW<T>()
         {
         }
@@ -144,6 +147,16 @@ namespace Unity.Entities
         public int CalculateEntityCount() => 0;
         public int CalculateChunkCountWithoutFiltering() => 0;
         public NativeArray<Entity> ToEntityArray(Allocator allocator) => new NativeArray<Entity>(0, allocator);
+        public NativeList<Entity> ToEntityListAsync(Allocator allocator, JobHandle dependsOn, out JobHandle handle)
+        {
+            handle = dependsOn;
+            return new NativeList<Entity>(0, allocator);
+        }
+        public NativeList<T> ToComponentDataListAsync<T>(Allocator allocator, JobHandle dependsOn, out JobHandle handle) where T : unmanaged, IComponentData
+        {
+            handle = dependsOn;
+            return new NativeList<T>(0, allocator);
+        }
         public void CompleteDependency()
         {
         }
@@ -177,6 +190,8 @@ namespace Unity.Entities
         public BufferTypeHandle<T> GetBufferTypeHandle<T>(bool isReadOnly = false) where T : unmanaged, IBufferElementData => default;
         public ComponentLookup<T> GetComponentLookup<T>(bool isReadOnly = false) where T : unmanaged, IComponentData => default;
         public EntityTypeHandle GetEntityTypeHandle() => default;
+        public BufferLookup<T> GetBufferLookup<T>(bool isReadOnly = false) where T : unmanaged, IBufferElementData => default;
+        public Allocator WorldUpdateAllocator => Allocator.TempJob;
         public void CompleteDependency() => Dependency.Complete();
         public void RequireForUpdate(EntityQuery query)
         {
@@ -199,6 +214,15 @@ namespace Unity.Entities
         {
             get => default;
             set { }
+        }
+    }
+
+    public struct BufferLookup<T> where T : unmanaged, IBufferElementData
+    {
+        public readonly bool HasBuffer(Entity entity) => false;
+        public DynamicBuffer<T> this[Entity entity] => default;
+        public void Update(ref SystemState state)
+        {
         }
     }
 

@@ -118,6 +118,17 @@ namespace Unity.Collections
 
         public void Clear() => length = 0;
 
+        public NativeList(Allocator allocator) : this(1, allocator)
+        {
+        }
+
+        public readonly NativeArray<T> AsArray() => new NativeArray<T>(length, Allocator.Temp);
+
+        public void AddRange(NativeArray<T> items)
+        {
+            for (int i = 0; i < items.Length; i++) Add(items[i]);
+        }
+
         public void Dispose()
         {
             if (buffer != null) Marshal.FreeHGlobal((IntPtr)buffer);
@@ -247,6 +258,14 @@ namespace Unity.Jobs
 
         public static void ScheduleBatchedJobs()
         {
+        }
+
+        public static JobHandle CombineDependencies(JobHandle first, JobHandle second, JobHandle third)
+        {
+            first.Complete();
+            second.Complete();
+            third.Complete();
+            return default;
         }
 
         public void Complete()
