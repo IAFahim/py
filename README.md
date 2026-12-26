@@ -337,6 +337,16 @@ In this mode Unity Physics steps its own bodies; py supplies the queries, the ch
 - Entity order can differ between machines. Give replicated actors a `PySpawnOrder` with the same `Value` on every host so py assigns the same body ids.
 - Compare the full `World.Digest()` each tick to find a desync. Matching visible positions is not enough.
 
+### Export a physics scene
+
+With Entities installed, open the authoring scene (or the SubScene itself) and make it active in Edit Mode. Give it one configured py World. Use unique GameObject names within each py component kind. Choose **Tools > py > Export scene JSON** and select a JSON file. The optional Studio authoring tool offers **Py physics scene** and stages `physics.json` with the same writer. Repeat the export after edits.
+
+[Version 1](unity/com.iafahim.py/Tests/Editor/ledge.json) uses UTF-8, case-sensitive fields and numeric enums. Read `World` for capacity, gravity, solver iterations and substeps. Keep each list in hierarchy order. Treat `Id` as an ordinal, case-sensitive key within its list. Renaming changes the key. Poses use world metres and xyzw rotations. `Bodies[].Definition` holds the scaled shape, material, filter, mass and starting motion. Shape 0 uses box half extents, 1 sphere radius in x, 2 capsule radius and half segment in x/y, 3 cylinder radius and half height in x/y. Modes 0, 1 and 2 are static, dynamic and kinematic.
+
+Resolve joint `BodyA` and `BodyB` against the body IDs. Use the converted local frames, limits, break impulse and drive values in metres, radians and seconds. Rope joints use distance limits. An anchor's `Point` is body-local when `Body` is set and world-space when empty. `Characters` contains capsule, control and optional platformer settings. `Zones` carries world regions, filters and effects. `Vehicles` contains chassis and engine settings, ordered wheels and a local table of torque samples, forward gears and reverse. The spec's offsets are zero-based within that vehicle.
+
+The host supplies tick length, controls, rendering, runtime state and code-created content. Export one active scene at a time. Enable all py components, repair missing references and keep linked bodies in that scene. See the [portable binding test](tests/Py.Tests/AuthoringExportTests.cs) for a .NET host that reads a scaled box and checks ray hits and layer filtering with the core.
+
 ## Characters
 
 `Py.Character` is a kinematic collide-and-slide controller after Unity's Character Controller package: grounding, steps, slopes, ground snapping, moving platforms and pushing dynamic bodies. Your movement code is a struct that implements `ICharacterRules`; most methods can forward to `CharacterDefaults`, and `CharacterControl` has ready ground, air and jump moves. [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md#7-characters-built-from-blocks) builds a double jump and a sprint step by step. `PlatformerSystem` adds wall runs, ledges, dash, gliding, swimming and ropes ([docs/MULTIPLAYER.md](docs/MULTIPLAYER.md#31-characters-and-the-platformer-layer)).

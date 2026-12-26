@@ -1,0 +1,27 @@
+{
+  "name": "Py.Studio.Editor",
+  "references": [
+    "Studio.Authoring.Editor",
+    "Py.Unity.Bakers"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "autoReferenced": false,
+  "versionDefines": [
+    {
+      "name": "com.iafahim.studio.editor",
+      "expression": "0.1.0",
+      "define": "STUDIO_AUTHORING"
+    },
+    {
+      "name": "com.unity.entities",
+      "expression": "1.0.0",
+      "define": "PY_ENTITIES"
+    }
+  ],
+  "defineConstraints": [
+    "STUDIO_AUTHORING",
+    "PY_ENTITIES"
+  ]
+}
