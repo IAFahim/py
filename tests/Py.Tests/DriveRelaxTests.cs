@@ -144,6 +144,46 @@ public class DriveRelaxTests
     }
 
     [Theory]
+    [InlineData(2f, -2f, 2f)]
+    [InlineData(-2f, 2f, 2f)]
+    [InlineData(2.9f, -2.7f, 3f)]
+    [InlineData(-2.9f, 2.7f, 3f)]
+    [InlineData(1.4f, -2.7f, 3f)]
+    [InlineData(-1.4f, 2.7f, 3f)]
+    [InlineData(-2f, 2f, 0f)]
+    [InlineData(2f, -2f, 0f)]
+    public void ServoTakesTheReachableArc(float start, float target, float limit)
+    {
+        var w = World.Create();
+        try
+        {
+            w.Gravity = V3.Zero;
+            w.Solver.SleepVelocity = -1f;
+            int shape = w.Shapes.AddBox(V3.Zero, new V3(0.25f), Q.Identity);
+            int bar = w.AddDynamic(shape, new Pose(M.AxisAngle(new V3(1f, 0f, 0f), start), V3.Zero), 2f, Filter.Default);
+            var servo = Joint.Servo(Joint.World, Pose.Identity, bar, Pose.Identity, target, 50f, 5f, 0f);
+            servo.EnableLimit = (byte)(limit > 0f ? 1 : 0);
+            servo.LowerAngle = -limit;
+            servo.UpperAngle = limit;
+            w.AddJoint(servo);
+            for (int t = 0; t < 600; t++)
+            {
+                w.Step();
+                float speed = w.Motions[bar].Angular.x;
+                if (t == 0) Assert.True(speed * (limit > 0f ? target : start) > 0f, $"First speed {speed}");
+                var q = w.Bodies[bar].Pose.rot;
+                if (limit > 0f) Assert.InRange(MathF.Abs(2f * M.Atan2(q.x, q.w)), 0f, limit + 0.01f);
+                if (t >= 500)
+                {
+                    Assert.InRange(M.Length(w.Motions[bar].Angular), 0f, 0.001f);
+                    Assert.InRange(M.Length(M.AngularDelta(M.AxisAngle(new V3(1f, 0f, 0f), target), q)), 0f, 0.001f);
+                }
+            }
+        }
+        finally { w.Dispose(); }
+    }
+
+    [Theory]
     [InlineData(1, 20000f, 1.2f, false, 22f)]
     [InlineData(1, 200000f, 1.2f, false, 22f)]
     [InlineData(1, 200000f, 1.2f, true, 30f)]

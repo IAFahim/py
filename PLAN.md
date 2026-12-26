@@ -2,6 +2,8 @@
 
 Every item from here to production readiness, in order. Anyone can take an item: read [AGENTS.md](AGENTS.md) and studio's `libs/README.md` and `libs/BRIEF.md` first, branch, open a pull request, and keep this file current.
 
+- [x] #163. Limited hinge servos follow the reachable arc to in-range targets across wide stops.
+
 ## Built against
 
 | Repo | Commit | Date |

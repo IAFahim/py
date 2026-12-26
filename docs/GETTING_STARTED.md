@@ -284,6 +284,8 @@ Use the same collision response for the body and its surface materials. The body
 
 A joint links two bodies, or a body and the world (`Joint.World`). Anchors and frames are in each body's local space; for `Joint.World` they are world positions. Make the joint with a `Joint.*` builder, change any field you like, then `world.AddJoint` it.
 
+A servo with a target between its stops follows the allowed interval even when the shorter arc crosses a stop. Use angles in radians between `-M.Pi` and `M.Pi`. An unrestricted servo takes the shortest arc.
+
 A door is a **hinge** with limits. A hinge turns about its frame's X axis, so the frame is turned to point X up:
 
 ```csharp
