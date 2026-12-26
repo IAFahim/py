@@ -55,7 +55,7 @@ namespace Py.Unity
             float radius = settings.Radius;
             int shape = settings.CrouchShape;
             settings = definition.Settings;
-            settings.StandShape = characters.Colliders.Ptr[index].Shape;
+            settings.StandShape = characters.StandShapeOf(index);
             if (!state.Crouched && (settings.Abilities & (PlatformerAbilities.Roll | PlatformerAbilities.Crouch)) == 0)
             {
                 profile.CrouchHeight = 0f;
@@ -196,8 +196,9 @@ namespace Py.Unity
             {
                 ref var profile = ref profiles.Ptr[i];
                 if (!profile.Active) continue;
-                Platformer.ApplyShapes(world.Bodies.Ptr, characters.Bodies.Ptr, controller.States.Ptr,
-                    profile.Settings.StandShape, profile.Settings.CrouchShape, i, i + 1);
+                var system = controller;
+                system.Params = profile.Settings;
+                system.ApplyShapes(ref world, characters, i, i + 1);
             }
         }
 

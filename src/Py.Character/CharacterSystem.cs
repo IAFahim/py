@@ -28,6 +28,7 @@ namespace Py.Character
         public Aabb* StaticSource;
         public const int StaticRegionCapacity = 8;
         public const int MaxUpdateEvery = 64;
+        internal Buf<CapsuleSelection> Capsules;
         Buf<int> characterOfBody;
         Buf<int> platformOfBody;
 
@@ -106,6 +107,7 @@ namespace Py.Character
             Stored.Add(default);
             RestStates.Add(default);
             if (Lods.Length != 0) Lods.Add(default);
+            if (Capsules.Length != 0) Capsules.Add(default);
             StatefulCounts.Add(0);
             DeferredRanges.Add(default);
             for (int k = 0; k < StatefulCapacity; k++) Stateful.Add(default);
@@ -136,6 +138,7 @@ namespace Py.Character
                     StaticRegionIds.Ptr[index * StaticRegionCapacity + k] = StaticRegionIds.Ptr[last * StaticRegionCapacity + k];
                 characterOfBody.Ptr[Bodies.Ptr[index]] = index;
             }
+            if (Capsules.Length != 0) Capsules.RemoveAtSwapBack(index);
             States.Length = last;
             Props.Length = last;
             Bodies.Length = last;
@@ -548,8 +551,83 @@ namespace Py.Character
 
         public readonly ref StatefulHit StatefulAt(int index, int i) => ref Stateful.Ptr[index * StatefulCapacity + i];
 
+        internal struct CapsuleSelection
+        {
+            internal int Original;
+            internal int Stance;
+        }
+
+        struct CapsuleBlocker : ICollector<DistanceHit>
+        {
+            internal Buf<Material> Materials;
+            public bool EarlyOutOnFirstHit => true;
+            public float MaxFraction => 0f;
+            public int Count { get; private set; }
+
+            public bool Add(in DistanceHit hit)
+            {
+                if (hit.Distance >= -0.000001f || (hit.Material < Materials.Length && !BodyMath.IsCollidable(Materials.Ptr[hit.Material]))) return false;
+                Count = 1;
+                return true;
+            }
+        }
+
+        static bool Upright(in Shape shape) =>
+            shape.Type == ShapeType.Capsule && shape.Radius > 0f && shape.A.x == 0f && shape.A.z == 0f &&
+            shape.B.x == 0f && shape.B.z == 0f && shape.A.y == shape.Radius && shape.B.y >= shape.A.y &&
+            shape.B.y + shape.Radius <= float.MaxValue;
+
+        public readonly int StandShapeOf(int index)
+        {
+            int original = Capsules.Length == 0 ? 0 : Capsules.Ptr[index].Original;
+            return original == 0 ? Colliders.Ptr[index].Shape : original - 1;
+        }
+
+        public bool TrySetCapsule(ref World world, int body, int shape)
+        {
+            int i = CharacterOf(body);
+            if ((uint)i >= (uint)Count || (uint)body >= (uint)world.Bodies.Length || Bodies.Ptr[i] != body) return false;
+            ref var actor = ref world.Bodies.Ptr[body];
+            if (!actor.IsAlive || !actor.IsDynamic) return false;
+            var selection = Capsules.Length == 0 ? default : Capsules.Ptr[i];
+            bool clear = shape == CharacterConstants.None;
+            if (clear && selection.Stance == 0) return true;
+            int target = clear ? selection.Stance - 1 : shape;
+            int current = actor.Shape;
+            int original = StandShapeOf(i);
+            int count = world.Shapes.Shapes.Length;
+            if ((uint)target >= (uint)count || (uint)current >= (uint)count || (uint)original >= (uint)count) return false;
+            ref var before = ref world.Shapes.Shapes.Ptr[current];
+            ref var after = ref world.Shapes.Shapes.Ptr[target];
+            if (!Upright(before) || !Upright(after) || !Upright(world.Shapes.Shapes.Ptr[original])) return false;
+            if (current == target && !clear && selection.Stance != 0) return true;
+            if (current != target)
+            {
+                if (after.Radius > before.Radius || after.B.y + after.Radius > before.B.y + before.Radius)
+                {
+                    var input = new DistanceInput(target, States.Ptr[i].Pose, 0f, actor.Filter, body);
+                    var blocker = new CapsuleBlocker { Materials = world.Materials };
+                    if (world.Distance(input, ref blocker)) return false;
+                }
+                actor.Pose = States.Ptr[i].Pose;
+                actor.Shape = target;
+                RestStates.Ptr[i] = default;
+                world.UpdateBounds(body, body + 1);
+                world.FinishBroadphase();
+            }
+            if (Capsules.Length == 0) Capsules.Resize(Count);
+            if (selection.Stance == 0) selection.Stance = current + 1;
+            selection.Original = original + 1;
+            if (clear) selection.Stance = 0;
+            Capsules.Ptr[i] = selection;
+            Colliders.Ptr[i].Shape = target;
+            return true;
+        }
+
         public void Save(ref CharacterSnapshot snapshot)
         {
+            snapshot.Capsules.CopyFrom(Capsules);
+            if (Capsules.Length != 0) snapshot.Colliders.CopyFrom(Colliders);
             snapshot.States.CopyFrom(States);
             snapshot.RestStates.CopyFrom(RestStates);
             snapshot.Lods.CopyFrom(Lods);
@@ -595,6 +673,8 @@ namespace Py.Character
 
         public void Restore(in CharacterSnapshot snapshot)
         {
+            Capsules.CopyFrom(snapshot.Capsules);
+            if (Capsules.Length != 0) Colliders.CopyFrom(snapshot.Colliders);
             States.CopyFrom(snapshot.States);
             RestStates.CopyFrom(snapshot.RestStates);
             Lods.CopyFrom(snapshot.Lods);
@@ -635,6 +715,7 @@ namespace Py.Character
             States.Dispose();
             Props.Dispose();
             Bodies.Dispose();
+            Capsules.Dispose();
             Colliders.Dispose();
             Stored.Dispose();
             RestStates.Dispose();
@@ -661,6 +742,8 @@ namespace Py.Character
         public Buf<TrackedTransform> Platforms;
         public Buf<CharacterRestState> RestStates;
         public Buf<CharacterLod> Lods;
+        internal Buf<CharacterSystem.CapsuleSelection> Capsules;
+        internal Buf<CharacterCollider> Colliders;
         public readonly bool PackStatefulHits;
 
         public CharacterSnapshot(bool packStatefulHits)
@@ -671,6 +754,8 @@ namespace Py.Character
 
         public void Dispose()
         {
+            Capsules.Dispose();
+            Colliders.Dispose();
             States.Dispose();
             RestStates.Dispose();
             Lods.Dispose();

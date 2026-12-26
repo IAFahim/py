@@ -190,6 +190,76 @@ public unsafe class PlatformerTests
     }
 
     [Fact]
+    public void CapsuleChecksWidthAndHeightAtTheCurrentFeetAndRetries()
+    {
+        using var s = new PlatformerScene();
+        s.Floor();
+        int a = s.Add(default);
+        int b = s.Add(V3.Right * 5f);
+        int first = s.R.Body(a);
+        int second = s.R.Body(b);
+        int wide = s.R.World.Shapes.AddCapsule(V3.Up * 0.8f, V3.Up * 0.8f, 0.8f);
+        int wall = s.Static(V3.Right * 0.8f + V3.Up, new V3(0.2f, 2f, 2f));
+        bool Set(int id, int shape) => s.R.System.TrySetCapsule(ref s.R.World, id, shape);
+        ulong before = s.R.World.Digest();
+        Assert.False(Set(first, wide));
+        Assert.False(Set(wall, wide));
+        Assert.False(Set(-1, wide));
+        Assert.False(Set(first, int.MaxValue));
+        Assert.False(Set(first, s.R.BodyOf(wall).Shape));
+        Assert.Equal(before, s.R.World.Digest());
+        Assert.True(Set(second, wide));
+        Assert.True(Set(first, s.CrouchShape));
+        Assert.Equal(wide, s.R.BodyOf(second).Shape);
+        Assert.Equal(default, s.S(a).Pose.pos);
+        Assert.Equal(s.CrouchShape, s.R.System.Colliders[a].Shape);
+        ulong low = s.R.World.Digest();
+        Assert.NotEqual(before, low);
+        Assert.True(Set(first, s.CrouchShape));
+        Assert.Equal(low, s.R.World.Digest());
+        s.Static(V3.Up * 1.8f, new V3(2f, 0.2f, 2f));
+        Assert.False(Set(first, -1));
+        Assert.Equal(s.CrouchShape, s.R.BodyOf(first).Shape);
+        s.S(a).Pose.pos = V3.Forward * 5f;
+        s.R.Sync();
+        Assert.True(Set(first, -1));
+        Assert.Equal(s.R.Capsule, s.R.BodyOf(first).Shape);
+        Assert.True(Set(first, wide));
+        Assert.Equal(V3.Forward * 5f, s.R.BodyOf(first).Pose.pos);
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 128; i++)
+        {
+            if (!Set(first, s.CrouchShape) || !Set(first, wide) || !Set(first, -1)) throw new InvalidOperationException();
+        }
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - start);
+    }
+
+    [Fact]
+    public void CapsuleOverridesGeometryWhileCrouchChoosesTheRestoreTarget()
+    {
+        using var s = new PlatformerScene();
+        s.Floor();
+        s.P.Params.StandShape = s.R.Capsule;
+        s.P.Params.CrouchShape = s.CrouchShape;
+        int c = s.Add(default);
+        int id = s.R.Body(c);
+        s.Run(3);
+        int low = s.R.World.Shapes.AddCapsule(V3.Up * 0.4f, V3.Up * 0.6f, 0.4f);
+        Assert.True(s.R.System.TrySetCapsule(ref s.R.World, id, low));
+        s.In(c).Buttons = PlatformerButtons.Crouch;
+        s.Run(2);
+        Assert.True(s.St(c).Crouched);
+        Assert.Equal(low, s.R.BodyOf(id).Shape);
+        Assert.True(s.R.System.TrySetCapsule(ref s.R.World, id, -1));
+        Assert.Equal(s.CrouchShape, s.R.BodyOf(id).Shape);
+        s.Static(V3.Up * 1.8f, new V3(3f, 0.2f, 3f));
+        s.In(c).Buttons = default;
+        s.Run(3);
+        Assert.True(s.St(c).Crouched);
+        Assert.Equal(s.CrouchShape, s.R.BodyOf(id).Shape);
+    }
+
+    [Fact]
     public void CrouchUnderALowCeilingStaysCrouched()
     {
         using var s = new PlatformerScene();

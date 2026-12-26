@@ -124,6 +124,15 @@ namespace Py.Character
 
         public readonly void ApplyShapes(ref World world, in CharacterSystem characters, int start, int end)
         {
+            if (characters.Capsules.Length != 0)
+            {
+                fixed (World* w = &world)
+                {
+                    var writer = new WorldBodyWriter(w);
+                    ApplySelected(ref writer, characters, start, M.Min(end, M.Min(States.Length, characters.Count)));
+                }
+                return;
+            }
             Platformer.ApplyShapes(world.Bodies.Ptr, characters.Bodies.Ptr, States.Ptr, Params.StandShape, Params.CrouchShape, start, M.Min(end, States.Length));
         }
 
@@ -145,7 +154,29 @@ namespace Py.Character
 
         public readonly void ApplyShapes<B>(ref B bodies, ref CharacterSystem characters, int start, int end) where B : struct, IBodyWriter
         {
+            if (characters.Capsules.Length != 0)
+            {
+                ApplySelected(ref bodies, characters, start, M.Min(end, M.Min(States.Length, characters.Count)));
+                return;
+            }
             Platformer.ApplyShapes(ref bodies, characters.Colliders.Ptr, characters.Bodies.Ptr, States.Ptr, Params.StandShape, Params.CrouchShape, start, M.Min(end, M.Min(States.Length, characters.Count)));
+        }
+
+        readonly void ApplySelected<B>(ref B bodies, in CharacterSystem characters, int start, int end) where B : struct, IBodyWriter
+        {
+            if (Params.StandShape < 0 || Params.CrouchShape < 0) return;
+            for (int i = start; i < end; i++)
+            {
+                int shape = States.Ptr[i].Crouched ? Params.CrouchShape : Params.StandShape;
+                ref var selection = ref characters.Capsules.Ptr[i];
+                if (selection.Stance != 0)
+                {
+                    selection.Stance = shape + 1;
+                    continue;
+                }
+                characters.Colliders.Ptr[i].Shape = shape;
+                bodies.SetShape(characters.Bodies.Ptr[i], shape);
+            }
         }
 
         public readonly void Tick<W, B>(ref W world, ref B bodies, ref CharacterSystem characters, ref CharacterContext ctx, in PlatformerEnv env, in Buf<Material> materials, float dt) where W : struct, ICharacterWorld where B : struct, IBodyWriter

@@ -84,6 +84,8 @@ namespace Py.Unity
             return Characters.Bodies.Ptr[index];
         }
 
+        public bool TrySetCapsule(ref World world, int body, int shape) => Characters.TrySetCapsule(ref world, body, shape);
+
         internal void ReleaseBodyReferences(int body)
         {
             if (Platformer != null) Platformer->ReleaseBodyReferences(ref Characters, body);
@@ -302,6 +304,17 @@ namespace Py.Unity
         CharacterContext* contexts;
         int contextCount;
         Entity hostBinding;
+
+        public bool TrySetCapsule(EntityManager entities, int body, int shape)
+        {
+            if (host == null || !entities.Exists(hostBinding) || !entities.HasComponent<PyWorldBinding>(hostBinding)) return false;
+            entities.CompleteDependencyBeforeRW<PyWorld>();
+            var binding = entities.GetComponentData<PyWorldBinding>(hostBinding);
+            if (binding.Characters != host || binding.Value == null || bindings.Worlds.CalculateEntityCount() != 1) return false;
+            var current = bindings.Worlds.GetSingleton<PyWorld>();
+            return current.Value == binding.Value && current.Lifetime == binding.Lifetime &&
+                host->TrySetCapsule(ref *current.Value, body, shape);
+        }
 
         public void OnCreate(ref SystemState state)
         {

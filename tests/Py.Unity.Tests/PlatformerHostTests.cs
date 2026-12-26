@@ -81,6 +81,30 @@ public unsafe class PlatformerHostTests : IDisposable
     }
 
     [Fact]
+    public void CapsuleWinsOverProfileRefreshUntilClearSucceeds()
+    {
+        Box(-V3.Up * 0.5f, new V3(30f, 0.5f, 30f));
+        int body = Spawn(V3.Up * 0.01f);
+        int stand = world.Bodies[body].Shape;
+        host.EnableProfiles();
+        Tick(body);
+        int low = world.Shapes.AddCapsule(V3.Up * 0.4f, V3.Up * 0.6f, 0.4f);
+        Assert.True(host.TrySetCapsule(ref world, body, low));
+        Tick(body);
+        Tick(body);
+        Assert.Equal(low, world.Bodies[body].Shape);
+        int roof = Box(V3.Up * 1.6f, new V3(1f, 0.1f, 1f));
+        Assert.False(host.TrySetCapsule(ref world, body, -1));
+        Tick(body);
+        Assert.Equal(low, world.Bodies[body].Shape);
+        world.Remove(roof);
+        world.UpdateBroadphase();
+        Assert.True(host.TrySetCapsule(ref world, body, -1));
+        Tick(body);
+        Assert.Equal(stand, world.Bodies[body].Shape);
+    }
+
+    [Fact]
     public void CrouchWaitsForClearanceAndReusesItsShapeAcrossReactivation()
     {
         Box(-V3.Up * 0.5f, new V3(30f, 0.5f, 30f));
