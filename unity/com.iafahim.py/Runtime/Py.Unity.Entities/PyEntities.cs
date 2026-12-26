@@ -68,6 +68,7 @@ namespace Py.Unity
         public NativeList<Entity> Previous;
         public BufferLookup<PyTriggerEvent> Triggers;
         public BufferLookup<PyContactEvent> Contacts;
+        [ReadOnly] public ComponentLookup<Disabled> DisabledEntities;
         public bool SameWorld;
 
         public void Execute()
@@ -93,6 +94,7 @@ namespace Py.Unity
 
         void Deliver(Entity listener, Entity other, in ContactEvent edge)
         {
+            if (edge.Kind == ContactKind.Leave && DisabledEntities.HasComponent(listener)) return;
             if (edge.IsTrigger != 0)
             {
                 if (Triggers.TryGetBuffer(listener, out var triggers))
@@ -118,6 +120,7 @@ namespace Py.Unity
         BufferLookup<PyContactEvent> contacts;
         NativeList<Entity> previous;
         NativeList<Entity> current;
+        ComponentLookup<Disabled> disabledEntities;
         int generation;
 
         public void OnCreate(ref SystemState state)
@@ -132,6 +135,7 @@ namespace Py.Unity
             worlds = state.GetEntityQuery(ComponentType.ReadOnly<PyWorld>());
             entities = state.GetEntityTypeHandle();
             ids = state.GetComponentTypeHandle<PyBody>(true);
+            disabledEntities = state.GetComponentLookup<Disabled>(true);
             triggerBuffers = state.GetBufferTypeHandle<PyTriggerEvent>();
             contactBuffers = state.GetBufferTypeHandle<PyContactEvent>();
             triggers = state.GetBufferLookup<PyTriggerEvent>();
@@ -161,6 +165,7 @@ namespace Py.Unity
             }
             entities.Update(ref state);
             ids.Update(ref state);
+            disabledEntities.Update(ref state);
             triggers.Update(ref state);
             contacts.Update(ref state);
             var collected = new PyTriggerOwnersJob
@@ -170,7 +175,7 @@ namespace Py.Unity
             state.Dependency = new PyDeliverEdgesJob
             {
                 World = py.Value, Current = current, Previous = previous, Triggers = triggers, Contacts = contacts,
-                SameWorld = generation == py.Generation
+                DisabledEntities = disabledEntities, SameWorld = generation == py.Generation
             }.Schedule(collected);
             generation = py.Generation;
             var spare = previous;
