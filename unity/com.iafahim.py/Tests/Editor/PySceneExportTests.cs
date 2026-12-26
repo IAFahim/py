@@ -237,6 +237,7 @@ namespace Py.Unity
             Assert.AreEqual(new V3(1, 2, 3), data.Anchors[0].Point);
             Assert.AreEqual("Hero", data.Characters[0].Id);
             Assert.IsFalse(data.Characters[0].Platformer.HasValue);
+            StringAssert.Contains("\"Platformer\"", File.ReadAllText(FilePath));
         }
 
         [Test]
