@@ -222,7 +222,7 @@ Also: determinism across .NET JIT, NativeAOT and the netstandard2.1 build (same 
 
 ## 8. Unity adapter (later)
 
-- [x] #166. Deliver trigger enter and leave transitions to opt-in entity buffers after the fixed step. Preserve the previous entity version for retired bodies and reset delivery on world replacement.
+- [x] #166. Deliver trigger and solid contact enter and leave transitions to independent entity buffers after the fixed step. Preserve the previous entity version for retired bodies and reset delivery on world replacement.
 
 A thin package that maps py's types to Unity.Mathematics by layout, reads and writes ECS components, can run py's world on Burst, and can swap py's query backend for Unity Physics' `CollisionWorld` behind the same collector interfaces. No logic lives there.
 

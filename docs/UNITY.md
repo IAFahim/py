@@ -173,11 +173,13 @@ For a runtime collider change, [preload the variants and switch on a tick](GETTI
 
 The [moving deck tests](../unity/com.iafahim.py/Tests/Runtime/PySetupSystemsTests.cs) and [profile tests](../unity/com.iafahim.py/Tests/Runtime/PyPlatformerSystemsTests.cs) exercise the fixed-step systems. For a standalone replay see [changing attachments](MECHANICS.md#change-decks-ropes-or-the-player-roster).
 
-### Listen for trigger crossings
+### Listen for trigger crossings and solid contacts
 
 Select **Raise Trigger Events** on the trigger's py Body asset. For a kinematic visitor crossing a static trigger, enable **Report Triggers** on the visitor. The baker adds a `PyTriggerEvent` buffer for either setting. A runtime listener can opt in with `entities.AddBuffer<PyTriggerEvent>(bodyEntity)`. Each endpoint needs a unique `PyBody` link in the same world. Only the side reading events needs a buffer. The buffer subscribes to pairs the simulation already reports.
 
-Run the consumer in `FixedStepSimulationSystemGroup` with `[UpdateAfter(typeof(PyTriggerEventSystem))]`. Read the buffer once per tick, including when several ticks run in one frame. Each entry gives `Other` (the counterpart entity) and `Kind` (`ContactKind.Enter` or `ContactKind.Leave`) in simulation order. A continuing overlap produces an empty buffer. Adding a listener mid-overlap delivers future edges only.
+For solid pairs choose **Collide Raise Events**. The baker adds a separate `PyContactEvent` buffer. Runtime entities can add either buffer or both. A solid contact needs at least one body reporting contacts. Trigger crossings go only to `PyTriggerEvent`, solid contacts only to `PyContactEvent`.
+
+Run the consumer in `FixedStepSimulationSystemGroup` with `[UpdateAfter(typeof(PyTriggerEventSystem))]`. Read each buffer once per tick, including when several ticks run in one frame. Each entry gives `Other` (the counterpart entity) and `Kind` (`ContactKind.Enter` or `ContactKind.Leave`) in simulation order. A continuing overlap produces an empty buffer. Adding a listener mid-overlap delivers future edges only.
 
 When a body despawns, its partner receives a leave with the original entity version, even if the physics slot immediately goes to another body. Check `EntityManager.Exists(edge.Other)` before accessing it. The buffer clears even when the simulation pauses. Replacing the world starts a fresh history. No listener buffers means the delivery system skips its update.
 
