@@ -106,6 +106,7 @@ C# has no `static_assert` on struct sizes, so the checks are `PyUnityLayout.Chec
 - `PyBody { int Id }` links an entity to a py body. `PyDriven` tags bodies whose `LocalTransform` drives py (kinematic, moved by game code); all other `PyBody` entities are driven by py.
 - `PyStepSystem` (`FixedStepSimulationSystemGroup`) schedules, with no main-thread sync: `PyCopyInJob` (Burst `IJobChunk`, `LocalTransform` to `Body.Pose` for driven entities), `PyJobs.ScheduleStep` (the whole step under Burst, see below), `PyCopyOutJob` (Burst `IJobChunk`, `Body.Pose` to `LocalTransform` position and rotation, scale untouched). The copies read raw chunk pointers (`GetComponentDataPtrRO/RW`) into `PyTransforms.CopyIn/CopyOut`, plain static loops that are also tested in .NET (0 bytes allocated).
 - py's tick is still py's: `World.FixedDelta` is not touched. Set the group's timestep and `FixedDelta` to the same value.
+- `PyTriggerEventSystem` publishes trigger edges after `PyStepSystem`. Read each listener's `DynamicBuffer<PyTriggerEvent>` every fixed step before the next update clears it.
 - Keep exactly one enabled `PyWorld` per Entities world. No world or several worlds pause the systems. A temporary gap preserves the character host. Replacing a simulation retires its old bindings before the next copy job. Rebind any manual `PyBody` links after a replacement. Create with `PyWorld.Create` so a reused address still identifies a new allocation. Complete jobs before disposing caller-owned worlds. Avoid wrapping a reused pointer manually, since it has no allocation ID.
 - Disabling an authored entity removes its native simulation body. Re-enabling it starts from the current transform and reuses an unchanged shape. Disabling a control system pauses input consumption.
 - `PyWorld.Workers` is the worker count of the step. A positive number is used as given. 0 (the default) leaves one job thread free for other systems: py takes `JobsUtility.JobWorkerCount - 1` job threads at most, and one worker per 250 awake bodies below that (`World.WorkersFor`). A negative number `-n` leaves `n` job threads free. `PyJobs.Team(workers)` gives the number a setting resolves to.
@@ -171,6 +172,14 @@ For a runtime collider change, [preload the variants and switch on a tick](GETTI
 4. Send movement and one-shot jumps through `PyCharacterInput`. For a profiled character, also write look direction and button masks through `PyPlatformerInput`. Put sustained buttons in `Held` and edge-triggered actions in `Pressed`. One fixed step consumes a press. Read `PyPlatformerState.Value` only when `IsActive` is set. Authoring a profile enables the extra controller path for that character.
 
 The [moving deck tests](../unity/com.iafahim.py/Tests/Runtime/PySetupSystemsTests.cs) and [profile tests](../unity/com.iafahim.py/Tests/Runtime/PyPlatformerSystemsTests.cs) exercise the fixed-step systems. For a standalone replay see [changing attachments](MECHANICS.md#change-decks-ropes-or-the-player-roster).
+
+### Listen for trigger crossings
+
+Select **Raise Trigger Events** on the trigger's py Body asset. For a kinematic visitor crossing a static trigger, enable **Report Triggers** on the visitor. The baker adds a `PyTriggerEvent` buffer for either setting. A runtime listener can opt in with `entities.AddBuffer<PyTriggerEvent>(bodyEntity)`. Each endpoint needs a unique `PyBody` link in the same world. Only the side reading events needs a buffer. The buffer subscribes to pairs the simulation already reports.
+
+Run the consumer in `FixedStepSimulationSystemGroup` with `[UpdateAfter(typeof(PyTriggerEventSystem))]`. Read the buffer once per tick, including when several ticks run in one frame. Each entry gives `Other` (the counterpart entity) and `Kind` (`ContactKind.Enter` or `ContactKind.Leave`) in simulation order. A continuing overlap produces an empty buffer. Adding a listener mid-overlap delivers future edges only.
+
+When a body despawns, its partner receives a leave with the original entity version, even if the physics slot immediately goes to another body. Check `EntityManager.Exists(edge.Other)` before accessing it. The buffer clears even when the simulation pauses. Replacing the world starts a fresh history. No listener buffers means the delivery system skips its update.
 
 ### Controller jobs
 
