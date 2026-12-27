@@ -331,7 +331,12 @@ namespace Py
             Size(ref Motions, n);
             Size(ref Bounds, n);
             if (ForceX.Length != Bodies.Capacity) SyncColumns();
-            else stamps.AsSpan().Clear();
+            else
+            {
+                stamps.Ptr[LayersValid] = 0;
+                stamps.Ptr[WatchCount] = 0;
+                if (old > n) new Span<byte>((byte*)(stamps.Ptr + WatchStart) + n, old - n).Clear();
+            }
             if (old > n)
             {
                 int tail = old - n;

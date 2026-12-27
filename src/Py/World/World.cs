@@ -286,7 +286,7 @@ namespace Py
         public void ApplySpans(long tick)
         {
             if (spansClean != 0 && (tick >= spanTick ? tick < spanNext : tick >= spanPrev)) return;
-            if (DynamicTree.Layered) stamps.Ptr[LayersValid] = 0;
+            stamps.Ptr[LayersValid] = 0;
             WorldKernels.ApplySpans(Bodies.Ptr, Bodies.Length, Spans.Ptr, Spans.Length, tick, out spanPrev, out spanNext);
             spanTick = tick;
             spansClean = 1;
@@ -376,6 +376,11 @@ namespace Py
                     count++;
                 }
             }
+            if (count > limit && limit < WatchLimit)
+            {
+                state[LayersValid] = 0;
+                return;
+            }
             state[WatchCount] = count;
             if (count > limit && count * 2 >= DynamicIds.Length) DynamicTree.OpenLayers();
             else DynamicTree.RefreshLayers(Bodies.Ptr, count > limit ? exposed : null);
@@ -388,16 +393,15 @@ namespace Py
 
         internal readonly bool LayeredRaysReady => CurrentLayers && (WatchedDynamics != 1 || FiltersMatch(1));
 
-        internal readonly bool UseRayLayers
+        internal readonly bool UseRayLayers => CanPruneRays(WatchLimit);
+
+        readonly bool CanPruneRays(int rays)
         {
-            get
-            {
-                if (!CurrentLayers) return false;
-                int count = WatchedDynamics;
-                if (count == 0) return true;
-                if (count > WatchLimit) return count * 2 < DynamicIds.Length;
-                return FiltersMatch(count);
-            }
+            if (!CurrentLayers) return false;
+            int count = WatchedDynamics;
+            if (count == 0) return true;
+            if (count > WatchLimit) return count * 2 < DynamicIds.Length;
+            return (count - 1) / 16 < rays && FiltersMatch(count);
         }
 
         readonly bool FiltersMatch(int count)

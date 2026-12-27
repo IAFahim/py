@@ -52,7 +52,7 @@ namespace Py
             if (body.IsDynamic) dynamicVersion++;
             else staticStamp ^= StaticKey(id, body);
             if ((body.Flags & BodyFlags.Bullet) != 0) bulletCount++;
-            if (DynamicTree.Layered) stamps.Ptr[LayersValid] = 0;
+            stamps.Ptr[LayersValid] = 0;
             return true;
         }
     }

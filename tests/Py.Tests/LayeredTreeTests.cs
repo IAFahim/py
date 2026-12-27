@@ -232,6 +232,69 @@ public unsafe class LayeredTreeTests
         finally { w.Dispose(); }
     }
 
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(4, true)]
+    [InlineData(1, false)]
+    [InlineData(4, false)]
+    public void RetainedFilterAfterRestoreAndOwnerEditWithLayersOffMatchPlain(int count, bool restore)
+    {
+        var w = Row(out var ray);
+        try
+        {
+            int floor = w.Shapes.AddBox(new V3(0, -2, 0), new V3(60, 0.5f, 60), Q.Identity);
+            int ground = w.AddStatic(floor, Pose.Identity, ray.Filter);
+            w.UpdateBroadphase();
+            Assert.Equal(ground, Cast(w, ray));
+            var reader = w;
+            if (restore)
+            {
+                byte* snapshot = stackalloc byte[w.SnapshotSize];
+                w.Capture(snapshot);
+                ref var retained = ref w.BodyRef(5);
+                w.Restore(snapshot);
+                Assert.True(w.Bodies.Ptr == reader.Bodies.Ptr);
+                reader = w;
+                retained.Filter = retained.BaseFilter = ray.Filter;
+            }
+            else
+            {
+                w.DynamicTree.Layered = false;
+                var body = w.Bodies[5];
+                Assert.True(w.TrySetCollider(5, body.Shape, body.Material, ray.Filter));
+            }
+            var inputs = stackalloc RayCastInput[count];
+            var hits = stackalloc RayCastHit[count];
+            for (int i = 0; i < count; i++) inputs[i] = ray;
+            reader.CastRays(inputs, hits, 0, count);
+            reader.DynamicTree.Layered = false;
+            Assert.Equal(5, Cast(reader, ray));
+            for (int i = 0; i < count; i++) Assert.Equal(5, hits[i].Body);
+            w.DynamicTree.Layered = true;
+            w.UpdateBroadphase();
+            Assert.True(w.LayeredRaysReady);
+            Assert.Equal(5, Cast(w, ray));
+        }
+        finally { w.Dispose(); }
+    }
+
+    [Fact]
+    public void ChangedDynamicFlagCannotReadBeyondPreparedFilters()
+    {
+        var w = World.Create();
+        try
+        {
+            w.DynamicTree.Layered = true;
+            int ball = w.Shapes.AddSphere(V3.Zero, 0.5f);
+            w.AddStatic(ball, Pose.Identity, Filter.Default);
+            w.UpdateBroadphase();
+            w.BodyRef(0).Flags |= BodyFlags.Dynamic;
+            w.RefreshLayers();
+            Assert.False(w.UseRayLayers);
+        }
+        finally { w.Dispose(); }
+    }
+
     [Fact]
     public void RestoreDropsExposuresEvenWithStableCapacity()
     {
