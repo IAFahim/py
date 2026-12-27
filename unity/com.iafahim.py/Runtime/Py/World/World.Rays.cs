@@ -80,7 +80,7 @@ namespace Py
         readonly bool TryCastSingleStatic(RayCastInput* inputs, RayCastHit* hits, int count)
         {
             var filter = inputs[0].Filter;
-            if (DynamicTree.Wide.Length != 0 && (!DynamicTree.Excludes(filter) || !CanPruneRays(count))) return false;
+            if (DynamicTree.Wide.Length != 0 && (!DynamicTree.Excludes(filter) || !CanPruneRays(count * 2))) return false;
             int id = -1;
             for (int i = 0; i < StaticTree.Items.Length; i++)
             {

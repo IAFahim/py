@@ -402,7 +402,7 @@ namespace Py
             int count = WatchedDynamics;
             if (count == 0) return true;
             if (count > WatchLimit) return count * 2 < DynamicIds.Length;
-            return (count - 1) / 16 < rays && FiltersMatch(count);
+            return ((uint)(count - 1) / 8 < (uint)rays) && FiltersMatch(count);
         }
 
         readonly bool FiltersMatch(int count)
