@@ -28,6 +28,7 @@ namespace Py.Character
         public Aabb* StaticSource;
         public const int StaticRegionCapacity = 8;
         public const int MaxUpdateEvery = 64;
+        internal Buf<CapsuleSelection> Capsules;
         Buf<int> characterOfBody;
         Buf<int> platformOfBody;
 
@@ -106,6 +107,7 @@ namespace Py.Character
             Stored.Add(default);
             RestStates.Add(default);
             if (Lods.Length != 0) Lods.Add(default);
+            if (Capsules.Length != 0) Capsules.Add(default);
             StatefulCounts.Add(0);
             DeferredRanges.Add(default);
             for (int k = 0; k < StatefulCapacity; k++) Stateful.Add(default);
@@ -136,6 +138,7 @@ namespace Py.Character
                     StaticRegionIds.Ptr[index * StaticRegionCapacity + k] = StaticRegionIds.Ptr[last * StaticRegionCapacity + k];
                 characterOfBody.Ptr[Bodies.Ptr[index]] = index;
             }
+            if (Capsules.Length != 0) Capsules.RemoveAtSwapBack(index);
             States.Length = last;
             Props.Length = last;
             Bodies.Length = last;
@@ -548,8 +551,141 @@ namespace Py.Character
 
         public readonly ref StatefulHit StatefulAt(int index, int i) => ref Stateful.Ptr[index * StatefulCapacity + i];
 
+        internal struct CapsuleSelection
+        {
+            internal int Original;
+            internal int Stance;
+        }
+
+        const float FloatSpacingAtOne = 1f / 8388608f;
+
+        struct CapsuleBlocker : ICollector<DistanceHit>
+        {
+            internal Buf<Material> Materials;
+            internal V3 Up;
+            internal float FootTolerance;
+            public bool EarlyOutOnFirstHit => true;
+            public float MaxFraction => 0f;
+            public int Count { get; private set; }
+
+            public bool Add(in DistanceHit hit)
+            {
+                if (hit.Distance >= -0.000001f || (hit.Material < Materials.Length && !BodyMath.IsCollidable(Materials.Ptr[hit.Material]))) return false;
+                if (hit.Distance >= -FootTolerance && M.Dot(hit.Normal, Up) >= 0.99999f) return false;
+                Count = 1;
+                return true;
+            }
+        }
+
+        static bool Upright(in Shape shape) =>
+            shape.Type == ShapeType.Capsule && shape.Radius > 0f && shape.A.x == 0f && shape.A.z == 0f &&
+            shape.B.x == 0f && shape.B.z == 0f && shape.B.y >= shape.A.y &&
+            System.MathF.Abs(shape.A.y - shape.Radius) <= M.Max(0.000001f, M.Min(0.001f, shape.B.y * (0.5f * FloatSpacingAtOne))) &&
+            shape.B.y + shape.Radius <= float.MaxValue;
+
+        public readonly bool HasCapsuleSelections => Capsules.Length != 0;
+
+        public readonly int CapsuleOverride(int body)
+        {
+            int i = CharacterOf(body);
+            return (uint)i < (uint)Capsules.Length && Capsules.Ptr[i].Stance != 0 ? Colliders.Ptr[i].Shape : CharacterConstants.None;
+        }
+
+        public readonly ulong CapsuleDigest()
+        {
+            ulong hash = 0;
+            for (int i = 0; i < Capsules.Length; i++)
+            {
+                var selection = Capsules.Ptr[i];
+                if (selection.Stance == 0) continue;
+                hash = (hash ^ (uint)Bodies.Ptr[i]) * PyHash.Step;
+                hash = (hash ^ (uint)Colliders.Ptr[i].Shape) * PyHash.Step;
+                hash = (hash ^ ((ulong)(uint)selection.Original << 32 | (uint)selection.Stance)) * PyHash.Step;
+            }
+            return hash;
+        }
+
+        public readonly int StandShapeOf(int index)
+        {
+            if ((uint)index >= (uint)Count) return CharacterConstants.None;
+            int original = Capsules.Length == 0 ? 0 : Capsules.Ptr[index].Original;
+            return original == 0 ? Colliders.Ptr[index].Shape : original - 1;
+        }
+
+        public readonly int ResolveStance(int index, int shape)
+        {
+            if ((uint)index >= (uint)Count || shape < 0) return CharacterConstants.None;
+            if (Capsules.Length == 0) return shape;
+            ref var selection = ref Capsules.Ptr[index];
+            if (selection.Original == 0) selection.Original = Colliders.Ptr[index].Shape + 1;
+            if (selection.Stance == 0)
+            {
+                Colliders.Ptr[index].Shape = shape;
+                return shape;
+            }
+            selection.Stance = shape + 1;
+            return Colliders.Ptr[index].Shape;
+        }
+
+        public bool TrySetCapsule(ref World world, int body, int shape)
+        {
+            int i = CharacterOf(body);
+            if ((uint)i >= (uint)Count || (uint)body >= (uint)world.Bodies.Length || Bodies.Ptr[i] != body) return false;
+            ref var actor = ref world.Bodies.Ptr[body];
+            if (!actor.IsAlive || !actor.IsDynamic) return false;
+            var selection = Capsules.Length == 0 ? default : Capsules.Ptr[i];
+            bool clear = shape == CharacterConstants.None;
+            if (clear && selection.Stance == 0) return true;
+            int target = clear ? selection.Stance - 1 : shape;
+            int current = actor.Shape;
+            int original = StandShapeOf(i);
+            int count = world.Shapes.Shapes.Length;
+            if ((uint)target >= (uint)count || (uint)current >= (uint)count || (uint)original >= (uint)count) return false;
+            ref var before = ref world.Shapes.Shapes.Ptr[current];
+            ref var after = ref world.Shapes.Shapes.Ptr[target];
+            if (!Upright(before) || !Upright(after) || !Upright(world.Shapes.Shapes.Ptr[original])) return false;
+            if (current == target && !clear && selection.Stance != 0) return true;
+            if (current != target)
+            {
+                if (after.Radius > before.Radius || after.B.y + after.Radius > before.B.y + before.Radius)
+                {
+                    ref var state = ref States.Ptr[i];
+                    var pose = state.Pose;
+                    if (state.Parent >= 0 && HasTrackedTransform(world, state.Parent))
+                    {
+                        var parent = world.Bodies.Ptr[state.Parent].Pose;
+                        pose.pos += parent.Apply(state.ParentLocalAnchorPoint) - state.GroundHit.Position;
+                    }
+                    var up = pose.rot * V3.Up;
+                    float elevation = System.MathF.Abs(M.Dot(pose.pos, up));
+                    var input = new DistanceInput(target, pose, 0f, actor.Filter, body);
+                    var blocker = new CapsuleBlocker
+                    {
+                        Materials = world.Materials,
+                        Up = up,
+                        FootTolerance = M.Min(0.001f, M.Max(elevation, after.B.y) * FloatSpacingAtOne)
+                    };
+                    if (world.Distance(input, ref blocker)) return false;
+                }
+                actor.Pose = States.Ptr[i].Pose;
+                actor.Shape = target;
+                RestStates.Ptr[i] = default;
+                world.UpdateBounds(body, body + 1);
+                world.FinishBroadphase();
+            }
+            if (Capsules.Length == 0) Capsules.Resize(Count);
+            selection.Original = original + 1;
+            if (clear) selection.Stance = 0;
+            else if (selection.Stance == 0) selection.Stance = current + 1;
+            Capsules.Ptr[i] = selection;
+            Colliders.Ptr[i].Shape = target;
+            return true;
+        }
+
         public void Save(ref CharacterSnapshot snapshot)
         {
+            snapshot.Capsules.CopyFrom(Capsules);
+            if (Capsules.Length != 0) snapshot.Colliders.CopyFrom(Colliders);
             snapshot.States.CopyFrom(States);
             snapshot.RestStates.CopyFrom(RestStates);
             snapshot.Lods.CopyFrom(Lods);
@@ -595,6 +731,16 @@ namespace Py.Character
 
         public void Restore(in CharacterSnapshot snapshot)
         {
+            if (snapshot.Capsules.Length == 0)
+            {
+                for (int i = 0; i < Capsules.Length; i++)
+                {
+                    int original = Capsules.Ptr[i].Original;
+                    if (original != 0) Colliders.Ptr[i].Shape = original - 1;
+                }
+            }
+            Capsules.CopyFrom(snapshot.Capsules);
+            if (Capsules.Length != 0) Colliders.CopyFrom(snapshot.Colliders);
             States.CopyFrom(snapshot.States);
             RestStates.CopyFrom(snapshot.RestStates);
             Lods.CopyFrom(snapshot.Lods);
@@ -635,6 +781,7 @@ namespace Py.Character
             States.Dispose();
             Props.Dispose();
             Bodies.Dispose();
+            Capsules.Dispose();
             Colliders.Dispose();
             Stored.Dispose();
             RestStates.Dispose();
@@ -661,6 +808,8 @@ namespace Py.Character
         public Buf<TrackedTransform> Platforms;
         public Buf<CharacterRestState> RestStates;
         public Buf<CharacterLod> Lods;
+        internal Buf<CharacterSystem.CapsuleSelection> Capsules;
+        internal Buf<CharacterCollider> Colliders;
         public readonly bool PackStatefulHits;
 
         public CharacterSnapshot(bool packStatefulHits)
@@ -671,6 +820,8 @@ namespace Py.Character
 
         public void Dispose()
         {
+            Capsules.Dispose();
+            Colliders.Dispose();
             States.Dispose();
             RestStates.Dispose();
             Lods.Dispose();

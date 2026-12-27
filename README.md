@@ -186,6 +186,16 @@ py is still an alpha, so names can change. [docs/AUDIT.md](docs/AUDIT.md) lists 
 
 </details>
 
+#### Switching a character capsule
+
+Call `characters.TrySetCapsule(ref world, body, shape)` after registration and before movement. Pass the body ID from `characters.Bodies[index]`. Prebuild each shape with `world.Shapes.AddCapsule(V3.Up * radius, V3.Up * (height - radius), radius)` and use a total height of at least twice the radius. Both capsules share the pose origin at the feet. Refresh the broadphase after moving obstacles and before requesting a larger shape.
+
+Pass `-1` to exit. A blocked change returns `false` and keeps the current capsule. Retry on subsequent ticks as the character moves clear. An explicit capsule controls geometry until cleared. Crouch input still controls movement and the stance to restore. Run `PlatformerSystem.Tick` or `PlatformerSystem.ApplyShapes` after the controller update so the restore target follows the latest stance. A custom shape writer can use `characters.ResolveStance(index, stanceShape)` for each configured character. The raw pointer kernel lacks character selection state.
+
+In Entities, attach `PyCharacterCapsuleRequest` before `PyCharacterSystem` and set `Shape` to a shape ID in the current world. The system processes requests after registration and before movement, including the first tick. Read `Applied` after the job completes. Keep requesting `-1` until `Applied` is `-1` before removing the component. A blocked exit automatically retries while the request remains.
+
+Capture the world and `CharacterSnapshot` or `PlatformerSnapshot` together. Include `characters.CapsuleDigest()` alongside `world.Digest()` to distinguish explicit selections with identical physical geometry. The caller owns the desired shape and any pending retry.
+
 #### Platformer moves
 
 <details>

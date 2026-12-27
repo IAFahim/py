@@ -16,7 +16,122 @@ namespace Py.Unity
             CollectionAssert.AreEqual(Trace(1), Trace(4));
         }
 
+        [Test]
+        public void CapsuleRequestRunsOnSpawnAndRetriesBlockedExit()
+        {
+            var py = PyWorld.Create(16, 1);
+            var actor = ScriptableObject.CreateInstance<PyCharacterAsset>();
+            var profile = ScriptableObject.CreateInstance<PyPlatformerAsset>();
+            try
+            {
+                using var ecs = new global::Unity.Entities.World("py capsule request");
+                var entities = ecs.EntityManager;
+                entities.AddComponentData(entities.CreateEntity(), py);
+                int low = py.Value->Shapes.AddCapsule(V3.Up * 0.4f, V3.Up * 0.6f, 0.4f);
+                int floor = py.Value->Shapes.AddBox(-V3.Up * 0.5f, new V3(5f, 0.5f, 5f), Q.Identity);
+                py.Value->AddStatic(floor, Pose.Identity, Filter.Default);
+                actor.Radius = 0.4f;
+                actor.Height = 2f;
+                var definition = actor.ToDefinition();
+                var control = actor.ToControl();
+                var e = entities.CreateEntity();
+                entities.AddComponentData(e, LocalTransform.FromPositionRotation(new float3(0f, 0.01f, 0f), quaternion.identity));
+                entities.AddComponentData(e, definition);
+                entities.AddComponentData(e, control);
+                entities.AddComponentData(e, new PyCharacterInput());
+                entities.AddComponentData(e, new PyCharacterState());
+                entities.AddComponentData(e, profile.ToDefinition(definition, control));
+                entities.AddComponentData(e, new PyPlatformerInput());
+                entities.AddComponentData(e, new PyPlatformerState());
+                entities.AddComponentData(e, new PyCharacterCapsuleRequest { Shape = low, Applied = -1 });
+                var controller = ecs.CreateSystem<PyCharacterSystem>();
+
+                int Move(int tick)
+                {
+                    ecs.SetTime(new global::Unity.Core.TimeData(tick / 60d, 1f / 60f));
+                    controller.Update(ecs.Unmanaged);
+                    entities.CompleteAllTrackedJobs();
+                    return entities.GetComponentData<PyCharacterCapsuleRequest>(e).Applied;
+                }
+
+                Assert.AreEqual(low, Move(1));
+                int body = entities.GetComponentData<PyBody>(e).Id;
+                Assert.AreEqual(low, py.Value->Bodies[body].Shape);
+                int stamp = py.Value->BroadphaseStamp;
+                Assert.AreEqual(low, Move(2));
+                Assert.AreEqual(stamp, py.Value->BroadphaseStamp);
+                int box = py.Value->Shapes.AddBox(V3.Up * 1.6f, new V3(2f, 0.1f, 2f), Q.Identity);
+                int roof = py.Value->AddStatic(box, Pose.Identity, Filter.Default);
+                entities.SetComponentData(e, new PyCharacterCapsuleRequest { Shape = -1 });
+                Assert.AreEqual(low, Move(3));
+                Assert.AreEqual(low, py.Value->Bodies[body].Shape);
+                py.Value->Remove(roof);
+                Assert.AreEqual(-1, Move(4));
+                int restored = py.Value->Bodies[body].Shape;
+                Assert.AreEqual(2f, py.Value->Shapes.Shapes[restored].B.y + actor.Radius);
+                int count = py.Value->Shapes.Shapes.Length;
+                entities.SetComponentData(e, new PyCharacterCapsuleRequest { Shape = low });
+                Assert.AreEqual(low, Move(5));
+                entities.SetEnabled(e, false);
+                Move(6);
+                entities.SetComponentData(e, new PyCharacterCapsuleRequest { Shape = -1 });
+                entities.SetEnabled(e, true);
+                Assert.AreEqual(-1, Move(7));
+                body = entities.GetComponentData<PyBody>(e).Id;
+                Assert.AreEqual(restored, py.Value->Bodies[body].Shape);
+                Assert.AreEqual(count, py.Value->Shapes.Shapes.Length);
+            }
+            finally
+            {
+                py.Dispose();
+                Object.DestroyImmediate(actor);
+                Object.DestroyImmediate(profile);
+            }
+        }
+
         public struct Cohort : IComponentData { }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void CompetingExpansionsUseBodyOrderAcrossArchetypes(bool reverse)
+        {
+            var py = PyWorld.Create(16, 1);
+            var actor = ScriptableObject.CreateInstance<PyCharacterAsset>();
+            try
+            {
+                using var ecs = new global::Unity.Entities.World("ordered capsule requests");
+                var entities = ecs.EntityManager;
+                entities.AddComponentData(entities.CreateEntity(), py);
+                int wide = py.Value->Shapes.AddCapsule(V3.Up * 0.8f, V3.Up * 1.2f, 0.8f);
+                actor.Radius = 0.4f;
+                actor.Height = 2f;
+                var pair = new Entity[2];
+                for (int j = 0; j < 2; j++)
+                {
+                    int i = reverse ? 1 - j : j;
+                    var e = pair[i] = entities.CreateEntity();
+                    if (j == 0) entities.AddComponent<Cohort>(e);
+                    entities.AddComponentData(e, new PySpawnOrder { Value = i });
+                    entities.AddComponentData(e, LocalTransform.FromPositionRotation(new float3(i * 1.4f, 0f, 0f), quaternion.identity));
+                    entities.AddComponentData(e, actor.ToDefinition());
+                    entities.AddComponentData(e, actor.ToControl());
+                    entities.AddComponentData(e, new PyCharacterInput());
+                    entities.AddComponentData(e, new PyCharacterState());
+                    entities.AddComponentData(e, new PyCharacterCapsuleRequest { Shape = wide, Applied = -1 });
+                }
+                var controller = ecs.CreateSystem<PyCharacterSystem>();
+                controller.Update(ecs.Unmanaged);
+                entities.CompleteAllTrackedJobs();
+                Assert.Less(entities.GetComponentData<PyBody>(pair[0]).Id, entities.GetComponentData<PyBody>(pair[1]).Id);
+                Assert.AreEqual(wide, entities.GetComponentData<PyCharacterCapsuleRequest>(pair[0]).Applied);
+                Assert.AreEqual(-1, entities.GetComponentData<PyCharacterCapsuleRequest>(pair[1]).Applied);
+            }
+            finally
+            {
+                py.Dispose();
+                Object.DestroyImmediate(actor);
+            }
+        }
 
         [Test]
         public void CrouchingShapeIdsAndDigestsIgnoreProfileArchetypeOrder()

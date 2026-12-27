@@ -5,6 +5,156 @@ namespace Py.Character.Tests;
 public unsafe class PlatformerSnapshotTests
 {
     [Fact]
+    public void RisingSupportChecksTheCarriedFeetAgainstTheRoofBeforeMovement()
+    {
+        using var s = new PlatformerScene();
+        int deck = s.R.Box(-V3.Up * 0.5f, Q.Identity, new V3(8f, 1f, 8f), Motion3.Kinematic, true);
+        int i = s.Add(V3.Up * 0.01f);
+        s.Run(4);
+        Assert.Equal(deck, s.R.S(i).Parent);
+        int body = s.R.Body(i);
+        Assert.True(s.R.System.TrySetCapsule(ref s.R.World, body, s.CrouchShape));
+        var feet = s.R.S(i).Pose;
+        s.R.World.BodyRef(deck).Pose.pos.y += 0.02f;
+        int roof = s.Static(V3.Up * 2.12f, new V3(4f, 0.2f, 4f));
+        Assert.False(s.R.System.TrySetCapsule(ref s.R.World, body, -1));
+        s.R.World.Remove(roof);
+        s.R.Sync();
+        Assert.True(s.R.System.TrySetCapsule(ref s.R.World, body, -1));
+        Assert.Equal(feet, s.R.S(i).Pose);
+        s.Step();
+        Assert.InRange(s.R.S(i).Pose.pos.y - feet.pos.y, 0.019f, 0.021f);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void StandIdentitySurvivesAnotherActorsOverrideAndCrouchedRollback(bool writer)
+    {
+        using var s = new PlatformerScene();
+        s.P.Params.StandShape = s.R.Capsule;
+        s.P.Params.CrouchShape = s.CrouchShape;
+        int a = s.Add(default);
+        int b = s.Add(V3.Right * 4f);
+        var snapshot = new CharacterSnapshot();
+        var bodies = new WorldBodyWriter(s.R.W);
+        try
+        {
+            s.R.System.Save(ref snapshot);
+            if (!writer) Assert.True(s.R.System.TrySetCapsule(ref s.R.World, s.R.Body(a), s.CrouchShape));
+            s.P.States[b].Flags |= PlatformerFlags.Crouched;
+            if (writer) s.P.ApplyShapes(ref bodies, ref s.R.System, a, b + 1);
+            else s.P.ApplyShapes(ref s.R.World, s.R.System, a, b + 1);
+            Assert.Equal(s.CrouchShape, s.R.BodyOf(s.R.Body(b)).Shape);
+            Assert.Equal(s.R.Capsule, s.R.System.StandShapeOf(b));
+            if (writer)
+            {
+                s.R.System.Save(ref snapshot);
+                s.P.States[b].Flags = default;
+                s.P.ApplyShapes(ref bodies, ref s.R.System, a, b + 1);
+            }
+            Assert.True(s.R.System.TrySetCapsule(ref s.R.World, s.R.Body(b), s.CrouchShape));
+            s.R.System.Restore(snapshot);
+            Assert.Equal(writer ? s.CrouchShape : s.R.Capsule, s.R.System.Colliders[b].Shape);
+            Assert.Equal(s.R.Capsule, s.R.System.StandShapeOf(b));
+            Assert.Equal(0UL, s.R.System.CapsuleDigest());
+        }
+        finally
+        {
+            snapshot.Dispose();
+        }
+    }
+
+    [Fact]
+    public void ElevatedFeetAndTallBakedCapsulesAllowExit()
+    {
+        using var s = new PlatformerScene();
+        s.Static(V3.Up * 127.5f, new V3(8f, 1f, 8f));
+        int stand = s.R.World.Shapes.AddCapsule(V3.Up * 0.4f, V3.Up * 1.6f, 0.4f);
+        int low = s.R.World.Shapes.AddCapsule(V3.Up * 0.4f, V3.Up * 0.6f, 0.4f);
+        int actor = s.R.System.Add(ref s.R.World, stand, new Pose(Q.Identity, V3.Up * 128f), Filter.Default, CharacterProperties.Default);
+        s.R.Sync();
+        Assert.True(s.R.System.TrySetCapsule(ref s.R.World, s.R.Body(actor), low));
+        Assert.True(s.R.System.TrySetCapsule(ref s.R.World, s.R.Body(actor), -1));
+        float half = 50f - 0.4f;
+        int tall = s.R.World.Shapes.AddCapsule(V3.Up * (50f - half), V3.Up * (50f + half), 0.4f);
+        Assert.True(s.R.System.TrySetCapsule(ref s.R.World, s.R.Body(actor), tall));
+    }
+
+    [Fact]
+    public void RollbackRestoresTheActiveCapsuleAndItsExitAcrossTwoActors()
+    {
+        using var s = new PlatformerScene();
+        s.Floor();
+        s.P.Params.StandShape = s.R.Capsule;
+        s.P.Params.CrouchShape = s.CrouchShape;
+        int a = s.Add(default);
+        int b = s.Add(V3.Right * 4f);
+        int first = s.R.Body(a);
+        int second = s.R.Body(b);
+        int small = s.R.World.Shapes.AddCapsule(V3.Up * 0.3f, V3.Up * 0.7f, 0.3f);
+        var attached = new Buf<RopeAnchor>();
+        var bytes = new AlignedBuf<byte>();
+        var snapshot = new PlatformerSnapshot();
+        var initial = new CharacterSnapshot();
+        try
+        {
+            s.Run(3);
+            s.R.System.Save(ref initial);
+            bool Set(int body, int shape) => s.R.System.TrySetCapsule(ref s.R.World, body, shape);
+            ulong idle = s.R.World.Digest();
+            Assert.Equal(0UL, s.R.System.CapsuleDigest());
+            Assert.True(Set(first, s.R.Capsule));
+            Assert.Equal(idle, s.R.World.Digest());
+            Assert.NotEqual(0UL, s.R.System.CapsuleDigest());
+            Assert.Equal(s.R.Capsule, s.R.System.CapsuleOverride(first));
+            Assert.True(Set(first, small));
+            Assert.True(Set(second, s.CrouchShape));
+            s.In(b).Buttons = PlatformerButtons.Crouch;
+            s.Run(2);
+            Assert.True(s.St(b).Crouched);
+            bytes.Resize(s.R.World.SnapshotSize);
+            s.R.World.Capture(bytes.Ptr);
+            Assert.True(snapshot.TrySave(s.R.World, ref s.R.System, s.P, s.Anchors, attached));
+            ulong active = s.R.World.Digest();
+            ulong selection = s.R.System.CapsuleDigest();
+
+            (ulong, ulong) Replay()
+            {
+                Assert.Equal(active, s.R.World.Digest());
+                Assert.Equal(selection, s.R.System.CapsuleDigest());
+                Assert.Equal(small, s.R.System.Colliders[a].Shape);
+                Assert.True(Set(second, -1));
+                Assert.Equal(s.CrouchShape, s.R.BodyOf(second).Shape);
+                s.Step();
+                Assert.Equal(small, s.R.BodyOf(first).Shape);
+                Assert.True(Set(first, -1));
+                Assert.Equal(-1, s.R.System.CapsuleOverride(first));
+                Assert.Equal(0UL, s.R.System.CapsuleDigest());
+                Assert.Equal(s.R.Capsule, s.R.BodyOf(first).Shape);
+                s.In(b).Buttons = default;
+                s.Run(4);
+                return (s.R.World.Digest(), s.P.Digest());
+            }
+
+            var expected = Replay();
+            Assert.True(Set(first, small));
+            s.R.System.Restore(initial);
+            Assert.Equal(s.R.Capsule, s.R.System.Colliders[a].Shape);
+            s.R.World.Restore(bytes.Ptr);
+            Assert.True(snapshot.TryRestore(s.R.World, ref s.R.System, ref s.P, ref s.Anchors, ref attached));
+            Assert.Equal(expected, Replay());
+        }
+        finally
+        {
+            initial.Dispose();
+            snapshot.Dispose();
+            bytes.Dispose();
+            attached.Dispose();
+        }
+    }
+
+    [Fact]
     public void ReplayingRidersAfterTradingAnActorForAPlatformIsBitExact()
     {
         using var s = new PlatformerScene();
