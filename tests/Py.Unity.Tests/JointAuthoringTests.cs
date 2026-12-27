@@ -27,6 +27,75 @@ public unsafe class JointAuthoringTests : IDisposable
 
     PyJoint Link(PyJointAuthoring settings) => settings.ToDefinition(first, second, Vector3.one, Vector3.one);
 
+    PyJoint KickServo(out int bar)
+    {
+        world.Gravity = default;
+        world.SolverIterations = 1;
+        var axis = new V3(1f, 0f, 0f);
+        int box = world.Shapes.AddBox(default, new V3(0.25f), Q.Identity);
+        bar = world.AddDynamic(box, new Pose(M.AxisAngle(axis, 3.12f), default), 2f, Filter.Zero);
+        world.Motions[bar].Angular = axis * 500f;
+        var servo = Joint.Servo(a, Pose.Identity, bar, Pose.Identity, 0f, 50f, 5f, 0f);
+        servo.EnableLimit = 1;
+        servo.LowerAngle = -3f;
+        servo.UpperAngle = 3f;
+        var link = new PyJoint { BodyA = first, BodyB = second, Constraint = servo };
+        StepServo(ref link, bar);
+        Assert.True(world.Bodies[bar].Pose.rot.w < 0f);
+        world.Motions[bar].Angular = default;
+        link.Constraint.LinearImpulse = link.Constraint.AngularImpulse = default;
+        link.Constraint.AxialImpulse = link.Constraint.LowerImpulse = link.Constraint.UpperImpulse = 0f;
+        return link;
+    }
+
+    void StepServo(ref PyJoint link, int bar)
+    {
+        int slot = link.Attach(ref world, 1, a, bar);
+        world.Step();
+        link.Detach(ref world, 1, slot);
+    }
+
+    [Fact]
+    public void ServoReturnsInsideStopsWhenItsSlotChanges()
+    {
+        var link = KickServo(out int bar);
+        world.AddJoint(Joint.Hinge(a, Pose.Identity, b, Pose.Identity));
+        StepServo(ref link, bar);
+        Assert.True(world.Motions[bar].Angular.x < 0f);
+        for (int i = 0; i < 600; i++)
+        {
+            StepServo(ref link, bar);
+            Assert.True(world.Bodies[bar].Pose.rot.w > -0.99f);
+        }
+        Assert.InRange(MathF.Abs(world.Bodies[bar].Pose.rot.x), 0f, 0.001f);
+    }
+
+    [Fact]
+    public void DetachedServoReplaysFromComponentAndWorld()
+    {
+        var link = KickServo(out int bar);
+        var saved = link;
+        byte* snapshot = stackalloc byte[world.SnapshotSize];
+        world.Capture(snapshot);
+        for (int i = 0; i < 5; i++) StepServo(ref link, bar);
+        ulong expected = world.Digest();
+        world.Restore(snapshot);
+        link = saved;
+        for (int i = 0; i < 5; i++) StepServo(ref link, bar);
+        Assert.Equal(expected, world.Digest());
+    }
+
+    [Fact]
+    public void DetachedServoLeavesNoSnapshotHistory()
+    {
+        KickServo(out _);
+        ulong expected = world.Digest();
+        byte* snapshot = stackalloc byte[world.SnapshotSize];
+        world.Capture(snapshot);
+        world.Restore(snapshot);
+        Assert.Equal(expected, world.Digest());
+    }
+
     [Theory]
     [InlineData(PyJointKind.BallSocket, JointType.BallSocket)]
     [InlineData(PyJointKind.Fixed, JointType.Fixed)]

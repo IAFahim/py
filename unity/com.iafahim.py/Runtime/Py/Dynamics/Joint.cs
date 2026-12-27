@@ -50,6 +50,7 @@ namespace Py
         public byte EnableMotor;
         public byte EnableDrive;
         public byte Locks;
+        internal byte Arc;
         public int BodyA;
         public int BodyB;
         public Pose FrameA;
