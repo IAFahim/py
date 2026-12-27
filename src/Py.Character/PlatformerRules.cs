@@ -124,29 +124,17 @@ namespace Py.Character
 
         public readonly void ApplyShapes(ref World world, in CharacterSystem characters, int start, int end)
         {
-            if (characters.HasCapsuleSelections)
+            int limit = M.Min(end, M.Min(States.Length, characters.Count));
+            if (!characters.HasCapsuleSelections && !characters.WriterUsed)
             {
-                fixed (World* w = &world)
-                {
-                    var writer = new WorldBodyWriter(w);
-                    ApplySelected(ref writer, characters, start, M.Min(end, M.Min(States.Length, characters.Count)));
-                }
+                Platformer.ApplyShapes(world.Bodies.Ptr, characters.Bodies.Ptr, States.Ptr, Params.StandShape, Params.CrouchShape, start, limit);
                 return;
             }
-            int stand = Params.StandShape;
-            int crouch = Params.CrouchShape;
-            if (stand < 0 || crouch < 0) return;
-            int limit = M.Min(end, M.Min(States.Length, characters.Count));
-            var states = States.Ptr;
-            var bodies = world.Bodies.Ptr;
-            var ids = characters.Bodies.Ptr;
-            var selections = characters.Capsules.Ptr;
-            var colliders = characters.Colliders.Ptr;
-            for (int i = start; i < limit; i++)
+            fixed (World* w = &world)
             {
-                int shape = states[i].Crouched ? crouch : stand;
-                if (selections[i].Original != 0) colliders[i].Shape = shape;
-                bodies[ids[i]].Shape = shape;
+                var writer = new WorldBodyWriter(w);
+                if (characters.HasCapsuleSelections) ApplySelected(ref writer, characters, start, limit);
+                else Platformer.ApplyShapes(ref writer, characters.Colliders.Ptr, characters.Bodies.Ptr, States.Ptr, Params.StandShape, Params.CrouchShape, start, limit);
             }
         }
 
@@ -173,15 +161,8 @@ namespace Py.Character
             if (start >= limit) return;
             if (!characters.HasCapsuleSelections)
             {
-                var selections = characters.Capsules.Ptr;
-                var colliders = characters.Colliders.Ptr;
-                for (int i = start; i < limit; i++)
-                {
-                    if (selections[i].Original == 0) selections[i].Original = colliders[i].Shape + 1;
-                    int shape = States.Ptr[i].Crouched ? Params.CrouchShape : Params.StandShape;
-                    colliders[i].Shape = shape;
-                    bodies.SetShape(characters.Bodies.Ptr[i], shape);
-                }
+                characters.MarkWriterUsed();
+                Platformer.ApplyShapes(ref bodies, characters.Colliders.Ptr, characters.Bodies.Ptr, States.Ptr, Params.StandShape, Params.CrouchShape, start, limit);
                 return;
             }
             ApplySelected(ref bodies, characters, start, limit);

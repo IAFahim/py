@@ -108,6 +108,36 @@ public unsafe class PlatformerSnapshotTests
     }
 
     [Fact]
+    public void SnapshotStoresOnlyTheShapeStateInUse()
+    {
+        using var s = new PlatformerScene();
+        int i = s.Add(default);
+        s.P.Params.StandShape = s.R.Capsule;
+        s.P.Params.CrouchShape = s.CrouchShape;
+        var snapshot = new CharacterSnapshot();
+        try
+        {
+            s.P.States[i].Flags |= PlatformerFlags.Crouched;
+            s.P.ApplyShapes(ref s.R.World, s.R.System, 0, 1);
+            s.R.System.Save(ref snapshot);
+            Assert.False(snapshot.Capsules.IsCreated);
+            Assert.False(snapshot.Shapes.IsCreated);
+            var writer = new WorldBodyWriter(s.R.W);
+            s.P.ApplyShapes(ref writer, ref s.R.System, 0, 1);
+            s.R.System.Restore(snapshot);
+            Assert.Equal(s.R.Capsule, s.R.System.Colliders[i].Shape);
+            s.P.ApplyShapes(ref writer, ref s.R.System, 0, 1);
+            s.R.System.Save(ref snapshot);
+            Assert.False(snapshot.Capsules.IsCreated);
+            Assert.Equal(s.CrouchShape, snapshot.Shapes[i]);
+        }
+        finally
+        {
+            snapshot.Dispose();
+        }
+    }
+
+    [Fact]
     public void WriterSnapshotRestoresShapeWithoutOverwritingHostFilter()
     {
         using var s = new PlatformerScene();

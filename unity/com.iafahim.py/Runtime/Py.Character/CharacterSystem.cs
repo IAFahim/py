@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Runtime.CompilerServices;
 
 namespace Py.Character
@@ -30,6 +31,7 @@ namespace Py.Character
         public const int StaticRegionCapacity = 8;
         public const int MaxUpdateEvery = 64;
         internal Buf<CapsuleSelection> Capsules;
+        Buf<int> writerUsed;
         Buf<int> characterOfBody;
         Buf<int> platformOfBody;
 
@@ -54,6 +56,8 @@ namespace Py.Character
             s.StaticRegions = new Buf<StaticRegion>(capacity);
             s.StaticRegionIds = new Buf<int>(M.Max(1, capacity * StaticRegionCapacity));
             s.Capsules = new Buf<CapsuleSelection>(capacity);
+            s.writerUsed = Buf<int>.Exact(1);
+            s.writerUsed.Add(0);
             s.StaticEpoch = 1;
             s.Rest = CharacterRest.Default;
             return s;
@@ -109,7 +113,7 @@ namespace Py.Character
             Stored.Add(default);
             RestStates.Add(default);
             if (Lods.Length != 0) Lods.Add(default);
-            Capsules.Add(default);
+            Capsules.Add(new CapsuleSelection { Original = collider.Shape + 1 });
             StatefulCounts.Add(0);
             DeferredRanges.Add(default);
             for (int k = 0; k < StatefulCapacity; k++) Stateful.Add(default);
@@ -141,7 +145,11 @@ namespace Py.Character
                 characterOfBody.Ptr[Bodies.Ptr[index]] = index;
             }
             Capsules.RemoveAtSwapBack(index);
-            if (last == 0) selectionsEnabled = false;
+            if (last == 0)
+            {
+                selectionsEnabled = false;
+                writerUsed.Ptr[0] = 0;
+            }
             States.Length = last;
             Props.Length = last;
             Bodies.Length = last;
@@ -600,6 +608,13 @@ namespace Py.Character
             System.MathF.Abs(shape.A.y - shape.Radius) <= M.Max(0.000001f, M.Min(0.001f, shape.B.y * (0.5f * FloatSpacingAtOne))) &&
             shape.B.y + shape.Radius <= float.MaxValue;
 
+        internal readonly bool WriterUsed => writerUsed.IsCreated && Volatile.Read(ref writerUsed.Ptr[0]) != 0;
+
+        internal readonly void MarkWriterUsed()
+        {
+            if (!WriterUsed) Interlocked.Exchange(ref writerUsed.Ptr[0], 1);
+        }
+
         public readonly bool HasCapsuleSelections => selectionsEnabled;
 
         public readonly int CapsuleOverride(int body)
@@ -635,7 +650,6 @@ namespace Py.Character
             if ((uint)index >= (uint)Count || shape < 0) return CharacterConstants.None;
             if (!selectionsEnabled) return shape;
             ref var selection = ref Capsules.Ptr[index];
-            if (selection.Original == 0) selection.Original = Colliders.Ptr[index].Shape + 1;
             if (selection.Stance == 0)
             {
                 Colliders.Ptr[index].Shape = shape;
@@ -721,13 +735,12 @@ namespace Py.Character
             snapshot.SelectionsEnabled = selectionsEnabled;
             snapshot.Capsules.Clear();
             snapshot.Shapes.Clear();
-            for (int i = 0; i < Count; i++)
+            snapshot.WriterUsed = WriterUsed;
+            if (selectionsEnabled) snapshot.Capsules.CopyFrom(Capsules);
+            if (selectionsEnabled || snapshot.WriterUsed)
             {
-                if (Capsules.Ptr[i].Original == 0) continue;
-                snapshot.Capsules.CopyFrom(Capsules);
                 snapshot.Shapes.Resize(Count);
-                for (int j = 0; j < Count; j++) snapshot.Shapes.Ptr[j] = Colliders.Ptr[j].Shape;
-                break;
+                for (int i = 0; i < Count; i++) snapshot.Shapes.Ptr[i] = Colliders.Ptr[i].Shape;
             }
             snapshot.States.CopyFrom(States);
             snapshot.RestStates.CopyFrom(RestStates);
@@ -774,21 +787,22 @@ namespace Py.Character
 
         public void Restore(in CharacterSnapshot snapshot)
         {
-            if (snapshot.Capsules.Length == 0)
-            {
-                for (int i = 0; i < Capsules.Length; i++)
-                {
-                    int original = Capsules.Ptr[i].Original;
-                    if (original != 0) Colliders.Ptr[i].Shape = original - 1;
-                }
-                Capsules.Clear();
-                Capsules.Resize(snapshot.States.Length);
-            }
+            if (snapshot.SelectionsEnabled) Capsules.CopyFrom(snapshot.Capsules);
             else
             {
-                Capsules.CopyFrom(snapshot.Capsules);
-                for (int i = 0; i < Capsules.Length; i++) Colliders.Ptr[i].Shape = snapshot.Shapes.Ptr[i];
+                Capsules.Resize(snapshot.States.Length);
+                if (selectionsEnabled)
+                    for (int i = 0; i < Capsules.Length; i++) Capsules.Ptr[i].Stance = 0;
             }
+            if (snapshot.Shapes.Length != 0)
+            {
+                for (int i = 0; i < snapshot.Shapes.Length; i++) Colliders.Ptr[i].Shape = snapshot.Shapes.Ptr[i];
+            }
+            else if (selectionsEnabled || WriterUsed)
+            {
+                for (int i = 0; i < Capsules.Length; i++) Colliders.Ptr[i].Shape = Capsules.Ptr[i].Original - 1;
+            }
+            if (writerUsed.IsCreated) writerUsed.Ptr[0] = snapshot.WriterUsed ? 1 : 0;
             selectionsEnabled = snapshot.SelectionsEnabled;
             States.CopyFrom(snapshot.States);
             RestStates.CopyFrom(snapshot.RestStates);
@@ -808,6 +822,8 @@ namespace Py.Character
         {
             Bodies.CopyFrom(bodies);
             Colliders.CopyFrom(colliders);
+            if (!selectionsEnabled && !WriterUsed)
+                for (int i = 0; i < Colliders.Length; i++) Capsules.Ptr[i].Original = Colliders.Ptr[i].Shape + 1;
             PlatformBodies.CopyFrom(platforms);
             int count = world.Bodies.Length;
             characterOfBody.Resize(count);
@@ -830,6 +846,7 @@ namespace Py.Character
             States.Dispose();
             Props.Dispose();
             Bodies.Dispose();
+            writerUsed.Dispose();
             Capsules.Dispose();
             Colliders.Dispose();
             Stored.Dispose();
@@ -860,6 +877,7 @@ namespace Py.Character
         internal Buf<CharacterSystem.CapsuleSelection> Capsules;
         internal Buf<int> Shapes;
         internal bool SelectionsEnabled;
+        internal bool WriterUsed;
         public readonly bool PackStatefulHits;
 
         public CharacterSnapshot(bool packStatefulHits)
