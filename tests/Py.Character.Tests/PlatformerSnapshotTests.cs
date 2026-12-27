@@ -441,6 +441,65 @@ public unsafe class PlatformerSnapshotTests
     }
 
     [Theory]
+    [InlineData(1, false, false)]
+    [InlineData(1, true, false)]
+    [InlineData(40, false, false)]
+    [InlineData(40, true, false)]
+    [InlineData(40, true, true)]
+    public void RollbackRestoresTheRegisteredShapeAndTheCurrentStance(int count, bool writer, bool selected)
+    {
+        using var s = new PlatformerScene();
+        s.P.Params.StandShape = s.R.Capsule;
+        s.P.Params.CrouchShape = s.CrouchShape;
+        var attached = new Buf<RopeAnchor>();
+        var saved = new PlatformerSnapshot();
+        var world = new AlignedBuf<byte>();
+        try
+        {
+            for (int i = 0; i < count; i++)
+            {
+                s.Add(V3.Right * (4f * i));
+                if (i % 2 == 0) s.P.States[i].Flags |= PlatformerFlags.Crouched;
+            }
+            var bodies = new WorldBodyWriter(s.R.W);
+            if (writer) s.P.ApplyShapes(ref bodies, ref s.R.System, 0, count);
+            else s.P.ApplyShapes(ref s.R.World, s.R.System, 0, count);
+            s.R.World.UpdateBroadphase();
+            if (selected) Assert.True(s.R.System.TrySetCapsule(ref s.R.World, s.R.Body(0), s.CrouchShape));
+            var actors = s.R.System.Bodies.AsSpan().ToArray();
+            var expected = s.R.System.Colliders.AsSpan().ToArray();
+            world.Resize(s.R.World.SnapshotSize);
+            s.R.World.Capture(world.Ptr);
+            Assert.True(saved.TrySave(s.R.World, ref s.R.System, s.P, s.Anchors, attached));
+            Assert.True(s.R.System.TrySetCapsule(ref s.R.World, actors[0], s.CrouchShape));
+            ulong digest = s.R.System.CapsuleDigest();
+            Assert.NotEqual(0UL, digest);
+            s.R.System.Dispose();
+            s.R.System = CharacterSystem.Create(1);
+            s.R.System.Attach(actors[0], Pose.Identity, new CharacterCollider { Shape = s.CrouchShape, Filter = Filter.Default }, CharacterProperties.Default);
+            s.R.World.Restore(world.Ptr);
+            Assert.True(saved.TryRestore(s.R.World, ref s.R.System, ref s.P, ref s.Anchors, ref attached));
+            Assert.Equal(count, s.R.System.Colliders.Length);
+            Assert.True(s.R.System.Colliders.Capacity >= count);
+            Assert.Equal(actors, s.R.System.Bodies.AsSpan().ToArray());
+            for (int i = 0; i < count; i++)
+            {
+                Assert.Equal(expected[i], s.R.System.Colliders[i]);
+                Assert.Equal(s.R.Capsule, s.R.System.StandShapeOf(i));
+                Assert.Equal(i, s.R.System.CharacterOf(actors[i]));
+            }
+            Assert.True(s.R.System.TrySetCapsule(ref s.R.World, actors[0], s.CrouchShape));
+            Assert.Equal(digest, s.R.System.CapsuleDigest());
+        }
+        finally
+        {
+            saved.Dispose();
+            attached.Dispose();
+            world.Dispose();
+        }
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(8)]
     public void RewindCanGrowAndShrinkAllRowsAndForgetDiscardedIds(int capacity)

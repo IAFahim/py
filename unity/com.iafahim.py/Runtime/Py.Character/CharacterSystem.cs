@@ -732,16 +732,21 @@ namespace Py.Character
 
         public void Save(ref CharacterSnapshot snapshot)
         {
-            snapshot.SelectionsEnabled = selectionsEnabled;
-            snapshot.Capsules.Clear();
-            snapshot.Shapes.Clear();
-            snapshot.WriterUsed = WriterUsed;
-            if (selectionsEnabled) snapshot.Capsules.CopyFrom(Capsules);
+            SaveState(ref snapshot);
             if (selectionsEnabled || snapshot.WriterUsed)
             {
                 snapshot.Shapes.Resize(Count);
                 for (int i = 0; i < Count; i++) snapshot.Shapes.Ptr[i] = Colliders.Ptr[i].Shape;
             }
+        }
+
+        internal void SaveState(ref CharacterSnapshot snapshot)
+        {
+            snapshot.SelectionsEnabled = selectionsEnabled;
+            snapshot.Capsules.Clear();
+            snapshot.Shapes.Clear();
+            snapshot.WriterUsed = WriterUsed;
+            if (selectionsEnabled) snapshot.Capsules.CopyFrom(Capsules);
             snapshot.States.CopyFrom(States);
             snapshot.RestStates.CopyFrom(RestStates);
             snapshot.Lods.CopyFrom(Lods);
@@ -787,20 +792,26 @@ namespace Py.Character
 
         public void Restore(in CharacterSnapshot snapshot)
         {
+            if (snapshot.Shapes.Length != 0)
+            {
+                Colliders.Resize(snapshot.Shapes.Length);
+                for (int i = 0; i < snapshot.Shapes.Length; i++) Colliders.Ptr[i].Shape = snapshot.Shapes.Ptr[i];
+            }
+            else if (selectionsEnabled || WriterUsed)
+            {
+                for (int i = 0; i < M.Min(Capsules.Length, Colliders.Length); i++) Colliders.Ptr[i].Shape = Capsules.Ptr[i].Original - 1;
+            }
+            RestoreState(snapshot);
+        }
+
+        void RestoreState(in CharacterSnapshot snapshot)
+        {
             if (snapshot.SelectionsEnabled) Capsules.CopyFrom(snapshot.Capsules);
             else
             {
                 Capsules.Resize(snapshot.States.Length);
                 if (selectionsEnabled)
                     for (int i = 0; i < Capsules.Length; i++) Capsules.Ptr[i].Stance = 0;
-            }
-            if (snapshot.Shapes.Length != 0)
-            {
-                for (int i = 0; i < snapshot.Shapes.Length; i++) Colliders.Ptr[i].Shape = snapshot.Shapes.Ptr[i];
-            }
-            else if (selectionsEnabled || WriterUsed)
-            {
-                for (int i = 0; i < Capsules.Length; i++) Colliders.Ptr[i].Shape = Capsules.Ptr[i].Original - 1;
             }
             if (writerUsed.IsCreated) writerUsed.Ptr[0] = snapshot.WriterUsed ? 1 : 0;
             selectionsEnabled = snapshot.SelectionsEnabled;
@@ -818,13 +829,18 @@ namespace Py.Character
             StaticEpoch++;
         }
 
-        internal void RestoreRoster(in World world, in Buf<int> bodies, in Buf<CharacterCollider> colliders, in Buf<int> platforms)
+        internal void RestoreRoster(in World world, in CharacterSnapshot snapshot, in Buf<int> bodies, in Buf<CharacterCollider> colliders, in Buf<int> platforms, in Buf<int> standingShapes)
         {
             Bodies.CopyFrom(bodies);
             Colliders.CopyFrom(colliders);
-            if (!selectionsEnabled && !WriterUsed)
-                for (int i = 0; i < Colliders.Length; i++) Capsules.Ptr[i].Original = Colliders.Ptr[i].Shape + 1;
             PlatformBodies.CopyFrom(platforms);
+            RestoreState(snapshot);
+            if (!selectionsEnabled)
+            {
+                var originals = standingShapes.Length == 0 ? null : standingShapes.Ptr;
+                for (int i = 0; i < Colliders.Length; i++)
+                    Capsules.Ptr[i].Original = (originals == null ? Colliders.Ptr[i].Shape : originals[i]) + 1;
+            }
             int count = world.Bodies.Length;
             characterOfBody.Resize(count);
             platformOfBody.Resize(count);
