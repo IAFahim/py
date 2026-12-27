@@ -17,5 +17,6 @@
     <ProjectReference Include="..\..\src\Py.Character\Py.Character.csproj" />
     <ProjectReference Include="..\..\src\Py.Vehicles\Py.Vehicles.csproj" />
     <ProjectReference Include="..\..\tools\Py.Tour\Py.Tour.csproj" />
+    <Content Include="..\..\unity\com.iafahim.py\Tests\Editor\ledge.json" Link="ledge.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
