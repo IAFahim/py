@@ -2,7 +2,7 @@
 
 Every item from here to production readiness, in order. Anyone can take an item: read [AGENTS.md](AGENTS.md) and studio's `libs/README.md` and `libs/BRIEF.md` first, branch, open a pull request, and keep this file current.
 
-- [x] #164. Bound retained filter checks to one slot per layer readiness check. Refresh conservative unions for multiple exposed slots and keep pose and flag writers off BodyRef. Measure 32- and 1024-ray batches at 0, 64, 512 and 4096 exposed slots.
+- [x] #164. Share retained filter snapshots across refits, reset exposures on restore and bound dynamic checks to 512. Cover copied queries, static shortcuts and dense fallback. [32- and 1024-ray measurements](docs/PERF.md#retained-filters).
 
 ## Built against
 

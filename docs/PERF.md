@@ -1496,9 +1496,25 @@ Digests at 10k are identical to main for all nine flag sets, `--verify` is uncha
 
 # Layered rays fall back after hand edits (`core/layer-failsafe`)
 
-Acquiring a writable `World.BodyRef` invalidates active layer unions until refresh. The world records each distinct slot in a bitmap even with layering off. Growth of the body buffer clears tracking. A single exposed slot keeps an exact filter snapshot. A mismatch selects the plain walk until refresh.
+## Retained filters
 
-With two or more exposed slots, refresh gives every affected leaf all layer bits and a mixed group. This preserves positive group matches even with empty masks. Unaffected siblings keep their precise unions. Queries still test the live filter at each candidate. Both the single-static shortcut and the batched walk do constant work to check readiness. With every slot exposed the batch uses the plain walk. Many exposed slots can increase traversal even for long batches that used to reject at the root. Tracking uses one bit per slot, two integers for the count and last slot, and one filter in the world.
+The first writable `World.BodyRef` for a slot invalidates the active unions. Distinct slots have separate exposure bytes, including when layering is off, because a reference can outlive a later opt-in. The first exposure while the cache is valid clears its shared validity word atomically. Growth of body storage and snapshot restore reset tracking. Removing a body clears its byte. Static slots never enter the dynamic checks.
+
+Refresh stores up to 512 dynamic slot IDs and exact filters in the shared layer allocation after the node unions (16 bytes per check, capacity reserved at tree preparation). A read copy sees the same snapshots through an owner refit. Batch entry compares live filters and chooses the plain walk on a mismatch. The cap bounds validation to 8 KiB of snapshots plus the live filter reads. It retains root exclusion for sparse edits in the 4096-box case below. Above 512, affected leaves accept every mask and group. If at least half the dynamic slots are exposed above that limit, batches take the plain walk. Static geometry still uses live filters. No query writes the cache.
+
+Local .NET 10.0.404, Release Linux x64, CPU 7, tiering off. Median of seven alternating processes per version, 21 timed samples per process after ten warmups. Same 4096-box setup and deterministic inputs as `LayeredRayBench` (floor plus random boxes, every eighth box in layer 4), with the wheel filter added. Times in µs per 1024 rays, **32 per call / 1024 per call**. The plain row disables layering. Zero managed bytes in the timed ray passes and refresh. These are local samples.
+
+| Exposed dynamic slots | Mixed (1,5) a5a35a9 | Mixed revised | Wheel (1,1) a5a35a9 | Wheel revised |
+| --- | ---: | ---: | ---: | ---: |
+| Plain | 167 / 166 | 168 / 169 | 160 / 159 | 167 / 162 |
+| 0 | 208 / 204 | 213 / 209 | 33 / 32 | 34 / 33 |
+| 1 | 215 / 204 | 215 / 209 | 33 / 32 | 34 / 33 |
+| 2 | 195 / 192 | 210 / 204 | 91 / 92 | 34 / 33 |
+| 64 | 188 / 181 | 230 / 209 | 121 / 120 | 37 / 33 |
+| 512 | 185 / 184 | 243 / 210 | 145 / 142 | 61 / 34 |
+| 4096 | 238 / 226 | 169 / 171 | 232 / 226 | 161 / 163 |
+
+With the floor and one dynamic slot exposed, wheel batches went from 89 / 90 to 34 / 33 µs. At 4096 dynamic exposures the wheel refresh went from 9.9 to 5.5 µs. Mixed queries accept one in eight boxes and plain traversal won here. The earlier unbounded check (bc913e9) took 249 / 40 µs for dense wheel queries and 662 / 226 µs for dense mixed queries. Large selective batches can benefit from checking every filter, at a cost proportional to the number of exposures for every call.
 
 Read with `world.Bodies[id]` and use `world.TrySetCollider(id, body.Shape, body.Material, filter)` for filter changes to keep the watched set small. Direct buffer writes need an explicit `UpdateBroadphase` before querying.
 
@@ -1511,8 +1527,6 @@ Three more ways to leave the unions stale were found in review and closed in `co
 - Filters changed while `Layered` was off and then switched on again. `Layered` is now a property; switching it off drops the unions, so rays take the plain walk until the next broadphase update.
 - `World.ApplySpans` called by hand. Applying spans now counts as an edit.
 - A body removed and another one added in the same slot before the next update. `CastRays` uses the unions only while the tree was built for the current set of bodies.
-
-The cost is one integer compare per `CastRays` call and one branch per applied span set.
 
 # Contact impulse tallies out of the contact block (`core/contact-cold`)
 

@@ -104,7 +104,7 @@ namespace Py
             WakeAround(body);
             b.Filter = ColliderFilter(body, b.BaseFilter, Spans.Ptr, Spans.Length, Tick);
             b.Mode = SpanMode(body, b.Mode, b.BaseMode, Spans.Ptr, Spans.Length, Tick);
-            if (DynamicTree.Layered) stamps.Ptr[0]++;
+            if (DynamicTree.Layered) stamps.Ptr[LayersValid] = 0;
             ForgetContacts(body, ref WarmContacts, ref ContactCache, ref GapCache);
         }
 

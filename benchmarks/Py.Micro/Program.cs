@@ -473,7 +473,7 @@ namespace Py.Micro
         [Params(false, true)]
         public bool Layered;
 
-        [Params(0, 64, 512, 4096)]
+        [Params(0, 1, 2, 64, 512, 4096)]
         public int Watched;
 
         [Params(32, 1024)]

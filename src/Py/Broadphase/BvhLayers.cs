@@ -18,10 +18,31 @@ namespace Py
 
         internal readonly bool LayersReady => layered && layerBuilds == Builds && layers.Length == Wide.Length * 4;
 
-        internal void RefreshLayers(Body* bodies, int* watched)
+        internal struct LayerCheck
+        {
+            public int Body;
+            public Filter Filter;
+        }
+
+        internal readonly LayerCheck* LayerChecks => (LayerCheck*)(layers.Ptr + layers.Length);
+
+        internal LayerCheck* PrepareLayers(int capacity)
         {
             int nw = Wide.Length;
+            layers.Reserve(nw * 4 + (capacity * sizeof(LayerCheck) + sizeof(Filter) - 1) / sizeof(Filter));
             layers.Resize(nw * 4);
+            return LayerChecks;
+        }
+
+        internal void OpenLayers()
+        {
+            layers.AsSpan().Fill(new Filter(uint.MaxValue, uint.MaxValue, Mixed));
+            layerBuilds = Builds;
+        }
+
+        internal void RefreshLayers(Body* bodies, byte* watched)
+        {
+            int nw = Wide.Length;
             layerBuilds = Builds;
             var items = Items.Ptr;
             var out4 = layers.Ptr;
@@ -45,7 +66,7 @@ namespace Py
                             for (int p = first; p < first + c; p++)
                             {
                                 int id = items[p];
-                                if ((watched[id >> 5] & (1 << (id & 31))) != 0)
+                                if (watched[id] != 0)
                                 {
                                     acc = new Filter(uint.MaxValue, uint.MaxValue, Mixed);
                                     break;

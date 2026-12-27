@@ -200,6 +200,103 @@ public unsafe class LayeredTreeTests
         return hit.Body;
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    public void ReadCopySeesFilterSnapshotFromOwnerRefit(int count)
+    {
+        var w = World.Create();
+        try
+        {
+            w.DynamicTree.Layered = true;
+            var filter = new Filter(2, 2);
+            int floor = w.Shapes.AddBox(new V3(0, -2, 0), new V3(60, 0.5f, 60), Q.Identity);
+            w.AddStatic(floor, Pose.Identity, filter);
+            int ball = w.Shapes.AddSphere(V3.Zero, 0.5f);
+            for (int i = 0; i < 40; i++)
+                w.AddDynamic(ball, new Pose(Q.Identity, new V3(i * 2, 0, 0)), 1, i == 5 ? filter : new Filter(8, 8));
+            ref var body = ref w.BodyRef(6);
+            w.UpdateBroadphase();
+            var copy = w;
+            body.Filter = body.BaseFilter = new Filter(4, 4);
+            w.UpdateBroadphase();
+            Assert.Equal(copy.DynamicTree.Builds, w.DynamicTree.Builds);
+            body.Filter = body.BaseFilter = filter;
+            var inputs = stackalloc RayCastInput[count];
+            var hits = stackalloc RayCastHit[count];
+            for (int i = 0; i < count; i++)
+                inputs[i] = new RayCastInput { Origin = new V3(10, 5, 0), Direction = V3.Down, MaxDistance = 10, Filter = filter, IgnoreBody = -1 };
+            copy.CastRays(inputs, hits, 0, count);
+            for (int i = 0; i < count; i++) Assert.Equal(6, hits[i].Body);
+        }
+        finally { w.Dispose(); }
+    }
+
+    [Fact]
+    public void RestoreDropsExposuresEvenWithStableCapacity()
+    {
+        var w = Row(out var ray);
+        try
+        {
+            byte* snapshot = stackalloc byte[w.SnapshotSize];
+            w.Capture(snapshot);
+            w.AddDynamic(w.Bodies[5].Shape, new Pose(Q.Identity, new V3(80, 0, 0)), 1, ray.Filter);
+            w.BodyRef(40);
+            w.Restore(snapshot);
+            Assert.Equal(0, w.WatchedDynamics);
+            Assert.True(w.LayeredRaysReady);
+            for (int i = 0; i < w.BodyCount; i++) w.BodyRef(i);
+            w.Restore(snapshot);
+            Assert.True(w.DynamicTree.Excludes(ray.Filter));
+        }
+        finally { w.Dispose(); }
+    }
+
+    [Theory]
+    [InlineData(512, true)]
+    [InlineData(513, true)]
+    [InlineData(1024, false)]
+    public void RetainedEditsAcrossCheckLimitAndDenseFallback(int count, bool prune)
+    {
+        var w = World.Create(1100);
+        try
+        {
+            w.DynamicTree.Layered = true;
+            int shape = w.Shapes.AddSphere(V3.Zero, 0.5f);
+            w.AddStatic(shape, new Pose(Q.Identity, new V3(-10, 0, 0)), Filter.Default);
+            for (int i = 1; i <= 1030; i++)
+                w.AddDynamic(shape, new Pose(Q.Identity, new V3(2 * i, 0, 0)), 1, new Filter(2, 2));
+            for (int i = 0; i < count; i++) w.BodyRef(i);
+            ref var target = ref w.BodyRef(count);
+            w.UpdateBroadphase();
+            Assert.Equal(count, w.WatchedDynamics);
+            Assert.Equal(prune, w.UseRayLayers);
+            var ray = new RayCastInput { Origin = new V3(2 * count, 5, 0), Direction = V3.Down, MaxDistance = 10, Filter = new Filter(0, 0, 13), IgnoreBody = -1 };
+            Assert.Equal(-1, Cast(w, ray));
+            target.Filter = ray.Filter;
+            Assert.Equal(count, Cast(w, ray));
+            w.DynamicTree.Layered = false;
+            Assert.Equal(count, Cast(w, ray));
+        }
+        finally { w.Dispose(); }
+    }
+
+    [Fact]
+    public void TwoDynamicRefsKeepRootExclusionUntilAnEdit()
+    {
+        var w = Row(out var ray);
+        try
+        {
+            ref var target = ref w.BodyRef(5);
+            w.BodyRef(6);
+            w.UpdateBroadphase();
+            Assert.True(w.DynamicTree.Excludes(ray.Filter));
+            target.Filter = ray.Filter;
+            Assert.Equal(5, Cast(w, ray));
+        }
+        finally { w.Dispose(); }
+    }
+
     [Fact]
     public void ColliderFilterEditInvalidatesLayersWithoutExposingARef()
     {

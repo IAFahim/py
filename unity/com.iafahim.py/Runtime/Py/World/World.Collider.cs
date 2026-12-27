@@ -18,7 +18,7 @@ namespace Py
             {
                 b.BaseFilter = filter;
                 b.Filter = ColliderFilter(body, filter, Spans.Ptr, Spans.Length, Tick);
-                if (DynamicTree.Layered) stamps.Ptr[0]++;
+                if (DynamicTree.Layered) stamps.Ptr[LayersValid] = 0;
             }
             b.Material = material;
             ForgetContacts(body, ref WarmContacts, ref ContactCache, ref GapCache);
