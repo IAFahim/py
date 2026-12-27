@@ -298,6 +298,98 @@ public class DriveRelaxTests
     }
 
     [Theory]
+    [InlineData(2f, 300f, 50f, 0.2f)]
+    [InlineData(-2f, -300f, 50f, 0.2f)]
+    [InlineData(2.5f, 300f, 0.1f, 0.01f)]
+    [InlineData(2.5f, 600f, 0.1f, 0.01f)]
+    public unsafe void LegalTravelThroughZeroMatchesAFreshServo(float start, float kick, float stiffness, float damping)
+    {
+        var w = World.Create(16);
+        try
+        {
+            w.Gravity = V3.Zero;
+            w.Solver.SleepVelocity = -1f;
+            w.SolverIterations = 4;
+            var axis = new V3(1f, 0f, 0f);
+            int shape = w.Shapes.AddBox(V3.Zero, new V3(0.25f), Q.Identity);
+            int bar = w.AddDynamic(shape, new Pose(M.AxisAngle(axis, start), V3.Zero), 2f, Filter.Default);
+            var servo = Joint.Servo(Joint.World, Pose.Identity, bar, Pose.Identity, -start, stiffness, damping, 0f);
+            servo.EnableLimit = 1;
+            servo.LowerAngle = -3f;
+            servo.UpperAngle = 3f;
+            int id = w.AddJoint(servo);
+            w.Motions[bar].Angular = axis * -kick;
+            w.Step();
+            var q = w.Bodies[bar].Pose.rot;
+            Assert.InRange(2f * M.Atan2(q.x, q.w) * MathF.Sign(start), -3f, -M.HalfPi);
+            ref var joint = ref w.Joints[id];
+            joint.LinearImpulse = joint.AngularImpulse = default;
+            joint.AxialImpulse = joint.LowerImpulse = joint.UpperImpulse = 0f;
+            byte* snapshot = stackalloc byte[w.SnapshotSize];
+            w.Capture(snapshot);
+            w.Step();
+            float actual = w.Motions[bar].Angular.x;
+            w.Restore(snapshot);
+            w.Joints[id] = servo;
+            w.Step();
+            Assert.Equal(w.Motions[bar].Angular.x, actual);
+        }
+        finally { w.Dispose(); }
+    }
+
+    [Theory]
+    [InlineData(3000f, false)]
+    [InlineData(-3000f, false)]
+    [InlineData(1200f, true)]
+    [InlineData(-1200f, true)]
+    public unsafe void ServoRecoversFromDeepOrSleepingOvershoot(float kick, bool sleep)
+    {
+        var w = World.Create(16);
+        try
+        {
+            w.Gravity = V3.Zero;
+            w.SolverIterations = sleep ? 4 : 1;
+            var axis = new V3(1f, 0f, 0f);
+            int shape = w.Shapes.AddBox(V3.Zero, new V3(0.25f), Q.Identity);
+            int bar = w.AddDynamic(shape, new Pose(M.AxisAngle(axis, MathF.Sign(kick) * 3.12f), V3.Zero), 2f, Filter.Default);
+            var servo = Joint.Servo(Joint.World, Pose.Identity, bar, Pose.Identity, 0f, 50f, 0.2f, 0f);
+            servo.EnableLimit = 1;
+            servo.LowerAngle = -3f;
+            servo.UpperAngle = 3f;
+            servo.MinDistance = 11f;
+            servo.MaxDistance = 12f;
+            int id = w.AddJoint(servo);
+            w.Motions[bar].Angular = axis * kick;
+            w.Step();
+            var q = w.Bodies[bar].Pose.rot;
+            Assert.True(q.w < 0f);
+            if (!sleep) Assert.True(MathF.Abs(2f * M.Atan2(q.x, q.w)) > 3f * M.HalfPi);
+            w.Motions[bar].Angular = default;
+            ref var joint = ref w.Joints[id];
+            joint.LinearImpulse = joint.AngularImpulse = default;
+            joint.AxialImpulse = joint.LowerImpulse = joint.UpperImpulse = 0f;
+            if (sleep)
+            {
+                w.Bodies[bar].Flags |= BodyFlags.Sleeping;
+                w.Step();
+                Assert.True(w.IsSleeping(bar));
+                w.Wake(bar);
+            }
+            byte* snapshot = stackalloc byte[w.SnapshotSize];
+            w.Capture(snapshot);
+            w.Step();
+            Assert.True(w.Motions[bar].Angular.x * kick < 0f);
+            Assert.Equal(servo.MinDistance, joint.MinDistance);
+            Assert.Equal(servo.MaxDistance, joint.MaxDistance);
+            ulong digest = w.Digest();
+            w.Restore(snapshot, 2);
+            w.Step(2);
+            Assert.Equal(digest, w.Digest());
+        }
+        finally { w.Dispose(); }
+    }
+
+    [Theory]
     [InlineData(2f, -2f, 2f)]
     [InlineData(-2f, 2f, 2f)]
     [InlineData(2.9f, -2.7f, 3f)]
@@ -306,7 +398,9 @@ public class DriveRelaxTests
     [InlineData(-1.4f, 2.7f, 3f)]
     [InlineData(-2f, 2f, 0f)]
     [InlineData(2f, -2f, 0f)]
-    public void ServoTakesTheReachableArc(float start, float target, float limit)
+    [InlineData(2f, -2f, 3f, -300f, 0.2f)]
+    [InlineData(-2f, 2f, 3f, 300f, 0.2f)]
+    public void ServoTakesTheReachableArc(float start, float target, float limit, float kick = 0f, float damping = 5f)
     {
         var w = World.Create();
         try
@@ -315,7 +409,8 @@ public class DriveRelaxTests
             w.Solver.SleepVelocity = -1f;
             int shape = w.Shapes.AddBox(V3.Zero, new V3(0.25f), Q.Identity);
             int bar = w.AddDynamic(shape, new Pose(M.AxisAngle(new V3(1f, 0f, 0f), start), V3.Zero), 2f, Filter.Default);
-            var servo = Joint.Servo(Joint.World, Pose.Identity, bar, Pose.Identity, target, 50f, 5f, 0f);
+            w.Motions[bar].Angular = new V3(kick, 0f, 0f);
+            var servo = Joint.Servo(Joint.World, Pose.Identity, bar, Pose.Identity, target, 50f, damping, 0f);
             servo.EnableLimit = (byte)(limit > 0f ? 1 : 0);
             servo.LowerAngle = -limit;
             servo.UpperAngle = limit;

@@ -51,6 +51,12 @@ namespace Py
                 ref var jp = ref dyn.JointPreps.Ptr[i];
                 jp = default;
                 byte previousArc = j.Arc;
+                ServoSeam seam = default;
+                if (previousArc == WrappedArc && i < servoSeams.Length)
+                {
+                    seam = servoSeams.Ptr[i];
+                    servoSeams.Ptr[i] = default;
+                }
                 j.Arc = FreeArc;
                 j.StepImpulse = 0f;
                 if (j.Enabled == 0 || j.Broken != 0) continue;
@@ -61,7 +67,15 @@ namespace Py
                 int ib = hasB ? SolverIndex(j.BodyB) : 0;
                 ref var A = ref sb[ia];
                 ref var B = ref sb[ib];
-                if (A.InvMass == 0f && B.InvMass == 0f && M.LengthSq(A.InvI.c0) + M.LengthSq(B.InvI.c0) == 0f) continue;
+                if (A.InvMass == 0f && B.InvMass == 0f && M.LengthSq(A.InvI.c0) + M.LengthSq(B.InvI.c0) == 0f)
+                {
+                    if (previousArc == WrappedArc && i < servoSeams.Length && ((hasA && IsSleeping(j.BodyA)) || (hasB && IsSleeping(j.BodyB))))
+                    {
+                        j.Arc = WrappedArc;
+                        servoSeams.Ptr[i] = seam;
+                    }
+                    continue;
+                }
                 var poseA = hasA ? bodies[j.BodyA].Pose : Pose.Identity;
                 var poseB = hasB ? bodies[j.BodyB].Pose : Pose.Identity;
                 var pa = poseA.Apply(j.FrameA.pos);
@@ -96,7 +110,8 @@ namespace Py
                         {
                             if (BoundedServo(j))
                             {
-                                if (previousArc == WrappedArc && j.SeamSine == sine && j.SeamCosine == cosine)
+                                if (servoSeams.Length != n) servoSeams.Resize(n);
+                                if (previousArc == WrappedArc && seam.Sine == sine && seam.Cosine == cosine)
                                     jp.Angle0 += jp.Angle0 < 0f ? M.TwoPi : -M.TwoPi;
                                 if (ib == 0) jp.QB = qb;
                                 j.Arc = DirectArc;
@@ -459,6 +474,7 @@ namespace Py
         {
             Joints = Joints.Ptr,
             Preps = dyn.JointPreps.Ptr,
+            Seams = servoSeams.Ptr,
             Bodies = dyn.SolverBodies.Ptr,
             States = dyn.States.Ptr,
             H = h,
@@ -609,8 +625,11 @@ namespace Py
             ref var SB = ref *pb;
             float h = job.H;
             SolveJoint(ref j, ref jp, ref SA, A, ref SB, B, h, 1f / h, job.Soft, useBias);
-            if (job.FinalRelax && j.Arc != FreeArc && MathF.Abs(jp.Angle0) > M.HalfPi)
-                SaveSolvedSeam(ref j, jp, A, B);
+            if (job.FinalRelax && j.Arc != FreeArc)
+            {
+                float predicted = jp.Angle0 + M.Dot(SB.Th - SA.Th, jp.Axis);
+                if (MathF.Abs(predicted) > M.HalfPi) SaveSolvedSeam(ref j, jp, A, B, predicted, ref job.Seams[i]);
+            }
             if (!useBias)
                 j.StepImpulse += j.Type == JointType.Distance
                     ? MathF.Abs(j.AxialImpulse + j.LowerImpulse - j.UpperImpulse)
@@ -732,7 +751,7 @@ namespace Py
         const byte DirectArc = 1;
         const byte WrappedArc = 2;
 
-        static void SaveSolvedSeam(ref Joint j, in JointPrep jp, in SolverBody a, in SolverBody b)
+        static void SaveSolvedSeam(ref Joint j, in JointPrep jp, in SolverBody a, in SolverBody b, float predicted, ref ServoSeam seam)
         {
             var axis = jp.Axis;
             var yA = jp.Perp1;
@@ -745,11 +764,10 @@ namespace Py
             var qb = jp.B == 0 ? jp.QB : b.Rot * j.FrameB.rot;
             var yB = qb * AxisY;
             float sine = M.Dot(M.Cross(yA, yB), axis);
-            if ((sine < 0f) == (jp.Angle0 < 0f)) return;
+            if ((sine < 0f) == (predicted < 0f)) return;
             float cosine = M.Dot(yA, yB);
-            if (cosine >= 0f) return;
-            j.SeamSine = sine;
-            j.SeamCosine = cosine;
+            seam.Sine = sine;
+            seam.Cosine = cosine;
             j.Arc = WrappedArc;
         }
 
