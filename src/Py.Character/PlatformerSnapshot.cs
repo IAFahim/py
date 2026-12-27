@@ -32,8 +32,17 @@ namespace Py.Character
             system.SaveState(ref characters);
             if (characters.WriterUsed && !characters.SelectionsEnabled)
             {
-                standingShapes.Resize(system.Count);
-                for (int i = 0; i < system.Count; i++) standingShapes.Ptr[i] = system.StandShapeOf(i);
+                int count = system.Count;
+                standingShapes.Reserve(count);
+                standingShapes.Length = count;
+                int* standing = standingShapes.Ptr;
+                var capsules = system.Capsules.Ptr;
+                var colliders = system.Colliders.Ptr;
+                for (int i = 0; i < count; i++)
+                {
+                    int original = capsules[i].Original;
+                    standing[i] = original == 0 ? colliders[i].Shape + 1 : original;
+                }
             }
             else standingShapes.Clear();
             bodies.CopyFrom(system.Bodies);

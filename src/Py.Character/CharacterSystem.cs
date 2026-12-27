@@ -746,15 +746,16 @@ namespace Py.Character
                 snapshot.Shapes.Length = count;
                 var shapes = snapshot.Shapes.Ptr;
                 var colliders = Colliders.Ptr;
-                int i = 0;
-                for (; i <= count - 4; i += 4)
+                int* groups = shapes + (count & ~3);
+                int* end = shapes + count;
+                for (; shapes < groups; shapes += 4, colliders += 4)
                 {
-                    shapes[i] = colliders[i].Shape;
-                    shapes[i + 1] = colliders[i + 1].Shape;
-                    shapes[i + 2] = colliders[i + 2].Shape;
-                    shapes[i + 3] = colliders[i + 3].Shape;
+                    shapes[0] = colliders[0].Shape;
+                    shapes[1] = colliders[1].Shape;
+                    shapes[2] = colliders[2].Shape;
+                    shapes[3] = colliders[3].Shape;
                 }
-                for (; i < count; i++) shapes[i] = colliders[i].Shape;
+                for (; shapes < end; shapes++, colliders++) *shapes = colliders->Shape;
             }
             else snapshot.Shapes.Clear();
         }
@@ -779,7 +780,11 @@ namespace Py.Character
         {
             int* counts = StatefulCounts.Ptr;
             int total = 0;
-            for (int i = 0; i < StatefulCounts.Length; i++) total += counts[i];
+            int length = StatefulCounts.Length;
+            int row = 0;
+            for (; row <= length - 4; row += 4)
+                total += (counts[row] + counts[row + 1]) + (counts[row + 2] + counts[row + 3]);
+            for (; row < length; row++) total += counts[row];
             if (total > packed.Capacity) packed.Reserve(total);
             packed.Length = total;
             if (total == 0) return;
@@ -816,15 +821,16 @@ namespace Py.Character
                 Colliders.Resize(count);
                 var colliders = Colliders.Ptr;
                 var shapes = snapshot.Shapes.Ptr;
-                int i = 0;
-                for (; i <= count - 4; i += 4)
+                int* groups = shapes + (count & ~3);
+                int* end = shapes + count;
+                for (; shapes < groups; shapes += 4, colliders += 4)
                 {
-                    colliders[i].Shape = shapes[i];
-                    colliders[i + 1].Shape = shapes[i + 1];
-                    colliders[i + 2].Shape = shapes[i + 2];
-                    colliders[i + 3].Shape = shapes[i + 3];
+                    colliders[0].Shape = shapes[0];
+                    colliders[1].Shape = shapes[1];
+                    colliders[2].Shape = shapes[2];
+                    colliders[3].Shape = shapes[3];
                 }
-                for (; i < count; i++) colliders[i].Shape = shapes[i];
+                for (; shapes < end; shapes++, colliders++) colliders->Shape = *shapes;
             }
             else if (selectionsEnabled || WriterUsed)
             {
@@ -865,18 +871,38 @@ namespace Py.Character
             Colliders.CopyFrom(colliders);
             PlatformBodies.CopyFrom(platforms);
             RestoreState(snapshot);
-            if (!selectionsEnabled)
-            {
-                var originals = standingShapes.Length == 0 ? null : standingShapes.Ptr;
-                for (int i = 0; i < Colliders.Length; i++)
-                    Capsules.Ptr[i].Original = (originals == null ? Colliders.Ptr[i].Shape : originals[i]) + 1;
-            }
             int count = world.Bodies.Length;
-            characterOfBody.Resize(count);
-            platformOfBody.Resize(count);
-            for (int id = 0; id < count; id++)
-                characterOfBody.Ptr[id] = platformOfBody.Ptr[id] = CharacterConstants.None;
-            for (int i = 0; i < Bodies.Length; i++) characterOfBody.Ptr[Bodies.Ptr[i]] = i;
+            characterOfBody.Reserve(count);
+            platformOfBody.Reserve(count);
+            characterOfBody.Length = platformOfBody.Length = count;
+            characterOfBody.AsSpan().Fill(CharacterConstants.None);
+            platformOfBody.AsSpan().Fill(CharacterConstants.None);
+            var characters = characterOfBody.Ptr;
+            int rows = Bodies.Length;
+            var ids = Bodies.Ptr;
+            var capsules = Capsules.Ptr;
+            if (selectionsEnabled)
+            {
+                for (int i = 0; i < rows; i++) characters[ids[i]] = i;
+            }
+            else if (standingShapes.Length == 0)
+            {
+                var restored = Colliders.Ptr;
+                for (int i = 0; i < rows; i++)
+                {
+                    characters[ids[i]] = i;
+                    capsules[i].Original = restored[i].Shape + 1;
+                }
+            }
+            else
+            {
+                var originals = standingShapes.Ptr;
+                for (int i = 0; i < rows; i++)
+                {
+                    characters[ids[i]] = i;
+                    capsules[i].Original = originals[i];
+                }
+            }
             for (int i = 0; i < PlatformBodies.Length; i++) platformOfBody.Ptr[PlatformBodies.Ptr[i]] = i;
             Stored.Resize(Count);
             DeferredRanges.Resize(Count);

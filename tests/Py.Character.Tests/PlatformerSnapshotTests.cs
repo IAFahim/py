@@ -185,6 +185,48 @@ public unsafe class PlatformerSnapshotTests
     }
 
     [Fact]
+    public void WriterRollbackRestoresUnevenShapeAndHitColumns()
+    {
+        using var s = new PlatformerScene();
+        s.P.Params.StandShape = s.R.Capsule;
+        s.P.Params.CrouchShape = s.CrouchShape;
+        var saved = new CharacterSnapshot(packStatefulHits: true);
+        var writer = new WorldBodyWriter(s.R.W);
+        try
+        {
+            for (int i = 0; i < 11; i++)
+            {
+                s.Add(V3.Right * (4f * i));
+                if (i % 2 == 0) s.P.States[i].Flags |= PlatformerFlags.Crouched;
+                s.R.System.StatefulCounts[i] = 1;
+                s.R.System.StatefulAt(i, 0).Hit.Hit.Body = s.R.Body(i);
+            }
+            s.P.ApplyShapes(ref writer, ref s.R.System, 0, 11);
+            s.R.System.Save(ref saved);
+            for (int i = 0; i < 11; i++)
+            {
+                s.R.System.Colliders[i].Shape = i % 2 == 0 ? s.R.Capsule : s.CrouchShape;
+                s.R.System.Colliders[i].Filter = new Filter(2, 4);
+                s.R.System.StatefulCounts[i] = 0;
+                s.R.System.StatefulAt(i, 0) = default;
+            }
+            s.R.System.Restore(saved);
+            Assert.Equal(11, saved.Stateful.Length);
+            for (int i = 0; i < 11; i++)
+            {
+                Assert.Equal(i % 2 == 0 ? s.CrouchShape : s.R.Capsule, s.R.System.Colliders[i].Shape);
+                Assert.Equal(new Filter(2, 4), s.R.System.Colliders[i].Filter);
+                Assert.Equal(1, s.R.System.StatefulCount(i));
+                Assert.Equal(s.R.Body(i), s.R.System.StatefulAt(i, 0).Hit.Hit.Body);
+            }
+        }
+        finally
+        {
+            saved.Dispose();
+        }
+    }
+
+    [Fact]
     public void WriterSnapshotRestoresShapeWithoutOverwritingHostFilter()
     {
         using var s = new PlatformerScene();
