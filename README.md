@@ -63,9 +63,7 @@ Give the wall and the controller the same tag. Set `moves.Inputs[pip].Move` to `
 
 ```csharp
 internal const byte Climbable = 1;
-```
 
-```csharp
 internal static void AddVines(ref World world, V3 center, V3 halfSize)
 {
     var vines = Material.Default;
@@ -90,7 +88,7 @@ internal static void Tick(ref World world, ref CharacterSystem characters, ref C
 }
 ```
 
-[See the test](tests/Py.Examples/ShowcaseTests.cs#L156)
+[See the test](tests/Py.Examples/ShowcaseTests.cs#L179)
 
 </details>
 
@@ -112,7 +110,7 @@ internal static void AddMoon(ref World world, ref VolumeSet volumes, V3 center, 
 }
 ```
 
-[See the test](tests/Py.Examples/ShowcaseTests.cs#L188)
+[See the test](tests/Py.Examples/ShowcaseTests.cs#L211)
 
 </details>
 
@@ -148,7 +146,7 @@ internal static void SetUpdateRates(ref CharacterSystem crowd, V3 camera)
 }
 ```
 
-[See the test](tests/Py.Examples/ShowcaseTests.cs#L217)
+[See the test](tests/Py.Examples/ShowcaseTests.cs#L247)
 
 </details>
 
@@ -249,7 +247,7 @@ public static int AddTerrain(ref World world, out ushort rubberId)
 }
 ```
 
-[See the test](tests/Py.Examples/ShowcaseTests.cs#L479)
+[See the test](tests/Py.Examples/ShowcaseTests.cs#L576)
 
 </details>
 
@@ -286,7 +284,7 @@ internal static int AddCart(ref World world, V3 at, float wheelSpeed)
 }
 ```
 
-[See the test](tests/Py.Examples/ShowcaseTests.cs#L85)
+[See the test](tests/Py.Examples/ShowcaseTests.cs#L108)
 
 </details>
 
@@ -326,7 +324,7 @@ internal static int AddRaft(ref World world, V3 at, Span<int> logs)
 }
 ```
 
-[See the test](tests/Py.Examples/ShowcaseTests.cs#L34)
+[See the test](tests/Py.Examples/ShowcaseTests.cs#L57)
 
 </details>
 
@@ -355,7 +353,7 @@ internal static void Tick(ref World world, ref VolumeSet volumes, ref Cloth clot
 }
 ```
 
-[See the test](tests/Py.Examples/ShowcaseTests.cs#L60)
+[See the test](tests/Py.Examples/ShowcaseTests.cs#L83)
 
 </details>
 
@@ -403,7 +401,7 @@ internal static void Sort(ref World world, int eye, int servo)
 }
 ```
 
-[See the test](tests/Py.Examples/ShowcaseTests.cs#L342)
+[See the test](tests/Py.Examples/ShowcaseTests.cs#L372)
 
 </details>
 
@@ -434,7 +432,7 @@ public static void MoveGrab(ref World world, int grab, V3 cursor)
 public static void EndGrab(ref World world, int grab) => world.RemoveGrab(grab);
 ```
 
-[See the test](tests/Py.Examples/ShowcaseTests.cs#L259)
+[See the test](tests/Py.Examples/ShowcaseTests.cs#L289)
 
 </details>
 
@@ -457,7 +455,7 @@ internal static void SpinArm(ref World world, int arm, V3 hub, float turnsPerSec
 }
 ```
 
-[See the test](tests/Py.Examples/ShowcaseTests.cs#L133)
+[See the test](tests/Py.Examples/ShowcaseTests.cs#L156)
 
 </details>
 
@@ -480,7 +478,7 @@ internal static void Shoot(ref World world, Pose cannon, float speed, Span<int> 
 }
 ```
 
-[See the test](tests/Py.Examples/ShowcaseTests.cs#L103)
+[See the test](tests/Py.Examples/ShowcaseTests.cs#L126)
 
 </details>
 
@@ -514,7 +512,7 @@ internal static void Tick(ref World world, ref Cloth net)
 }
 ```
 
-[See the test](tests/Py.Examples/ShowcaseTests.cs#L103)
+[See the test](tests/Py.Examples/ShowcaseTests.cs#L126)
 
 </details>
 
@@ -559,9 +557,16 @@ internal static void Bang(ref World world, ref VolumeSet volumes, ref Destructib
     walls.Update(ref world);
     volumes.Explode(ref world, blast);
 }
+
+internal static int Tick(ref World world, ref Destructibles walls)
+{
+    world.Step();
+    walls.Update(ref world);
+    return walls.Breaks.Length;
+}
 ```
 
-[See the test](tests/Py.Examples/ShowcaseTests.cs#L10)
+[See the test](tests/Py.Examples/ShowcaseTests.cs#L10) · [Boulder tick test](tests/Py.Examples/ShowcaseTests.cs#L34)
 
 </details>
 
@@ -633,7 +638,7 @@ internal static bool RewindOne(ref World world, in PoseHistory history, int body
 }
 ```
 
-[See the test](tests/Py.Examples/ShowcaseTests.cs#L282)
+[See the test](tests/Py.Examples/ShowcaseTests.cs#L312)
 
 </details>
 
@@ -673,7 +678,7 @@ internal static bool Launch(ref World world, int plate, int marble)
 }
 ```
 
-[See the test](tests/Py.Examples/ShowcaseTests.cs#L454)
+[See the test](tests/Py.Examples/ShowcaseTests.cs#L551)
 
 </details>
 
@@ -736,7 +741,7 @@ internal static int Bumpers(ref World world, int ball, int firstBumper, int bump
 }
 ```
 
-[See the test](tests/Py.Examples/ShowcaseTests.cs#L375)
+[See the test](tests/Py.Examples/ShowcaseTests.cs#L405)
 
 </details>
 
@@ -787,7 +792,7 @@ Drive three laps against the pink rival with the arrow keys (or **WASD**); the c
 <details>
 <summary>Drive through a delayed connection</summary>
 
-Declare the containing class `unsafe` for the packet pointer. The test uses `Cars.Build(1)` from Slalom Lab for each end and delays each packet by six ticks. It gives the client the server tick and a buffer large enough for either packet.
+Declare the containing class `unsafe` for the packet pointer. Create both ends with `Cars.Build(2)` from Slalom Lab and `VehicleNetSettings.Production` (player car 0, server-driven rival car 1). `client.Rendered` draws your predicted kart, `server.Sim.CarPose(0)` is the server ghost and `client.RemotePose(1, out _)` interpolates the rival. The packet buffer holds either packet.
 
 ```csharp
 internal static void Tick(long time, ref VehicleNetServer server, ref VehicleNetClient client,
@@ -799,12 +804,37 @@ internal static void Tick(long time, ref VehicleNetServer server, ref VehicleNet
     if (server.SendTick(server.Tick) && (bytes = server.WriteSnapshot(0, packet, size)) > 0) toClient.Send(time, packet, bytes);
 
     while ((bytes = toClient.Receive(time, packet, size)) >= 0) client.Receive(packet, bytes);
-    client.Step(wheel, server.Tick);
+    client.Step(wheel);
     if ((bytes = client.WriteInput(packet, size)) > 0) toServer.Send(time, packet, bytes);
 }
 ```
 
-[See the test](tests/Py.Examples/ShowcaseTests.cs#L423)
+[See the test](tests/Py.Examples/ShowcaseTests.cs#L453)
+
+</details>
+
+<details>
+<summary>Track gates, laps and race order</summary>
+
+Store the previous car positions between steps and call `TrackRace` after `sim.Step()`. It advances each car through the ordered gates, updates laps and ranks the cars in `order`.
+
+```csharp
+internal static void TrackRace(ReadOnlySpan<Gate> gates, Span<RaceProgress> progress,
+    Span<V3> previous, in VehicleSim sim, int laps, Span<int> order)
+{
+    Span<V3> current = stackalloc V3[progress.Length];
+    for (int car = 0; car < progress.Length; car++)
+    {
+        current[car] = sim.CarPose(car).pos;
+        Race.Advance(gates, ref progress[car], previous[car], current[car], sim.World.Tick, laps);
+        previous[car] = current[car];
+    }
+
+    Race.Rank(gates, progress, current, laps, order);
+}
+```
+
+[See the test](tests/Py.Examples/ShowcaseTests.cs#L499)
 
 </details>
 
@@ -1478,6 +1508,53 @@ With Entities installed, open the authoring scene (or the SubScene itself) and m
 Resolve joint `BodyA` and `BodyB` against the body IDs. Use the converted local frames, limits, break impulse and drive values in metres, radians and seconds. Rope joints use distance limits. An anchor's `Point` is body-local when `Body` is set and world-space when empty. `Characters` contains capsule, control and optional platformer settings. `Zones` carries world regions, filters and effects. `Vehicles` contains chassis and engine settings, ordered wheels and a local table of torque samples, forward gears and reverse. The spec's offsets are zero-based within that vehicle.
 
 The host supplies tick length, controls, rendering, runtime state and code-created content. Export one active scene at a time. Enable all py components, repair missing references and keep linked bodies in that scene. See the [portable binding test](tests/Py.Tests/AuthoringExportTests.cs) for a .NET host that reads a scaled box and checks ray hits and layer filtering with the core.
+
+<details>
+<summary>Load an exported scene in .NET</summary>
+
+Uses `System.Text.Json`. This minimal loader reads world settings and static box bodies from a Version 1 export such as [ledge.json](unity/com.iafahim.py/Tests/Editor/ledge.json).
+
+```csharp
+internal static class ExportedScene
+{
+    internal static World Load(string path)
+    {
+        using var doc = JsonDocument.Parse(File.ReadAllBytes(path));
+        var scene = doc.RootElement;
+        var options = new JsonSerializerOptions { IncludeFields = true };
+        var settings = scene.GetProperty("World");
+        var world = World.Create(settings.GetProperty("Capacity").GetInt32());
+        try
+        {
+            world.Gravity = settings.GetProperty("Gravity").Deserialize<V3>(options);
+            world.SolverIterations = settings.GetProperty("SolverIterations").GetInt32();
+            world.Substeps = settings.GetProperty("Substeps").GetInt32();
+            foreach (var entry in scene.GetProperty("Bodies").EnumerateArray())
+            {
+                var body = entry.GetProperty("Definition");
+                int shape = world.Shapes.AddBox(
+                    body.GetProperty("Center").Deserialize<V3>(options),
+                    body.GetProperty("Size").Deserialize<V3>(options), Q.Identity);
+                ushort material = world.AddMaterial(body.GetProperty("Material").Deserialize<Material>(options));
+                world.AddStatic(shape, body.GetProperty("Pose").Deserialize<Pose>(options),
+                    body.GetProperty("Filter").Deserialize<Filter>(options), material);
+            }
+
+            world.UpdateBroadphase();
+            return world;
+        }
+        catch
+        {
+            world.Dispose();
+            throw;
+        }
+    }
+}
+```
+
+[See the test](tests/Py.Examples/ShowcaseTests.cs#L533)
+
+</details>
 
 ## Characters
 

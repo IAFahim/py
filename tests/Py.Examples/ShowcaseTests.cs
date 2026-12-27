@@ -31,6 +31,29 @@ public unsafe class ShowcaseTests
     }
 
     [Fact]
+    public void ABoulderBreaksTheWallDuringTick()
+    {
+        var world = World.Create();
+        var walls = Destructibles.Create();
+        try
+        {
+            int wall = SmashYard.AddWall(ref world, ref walls, V3.Zero);
+            int ball = world.Shapes.AddSphere(V3.Zero, 0.5f);
+            int boulder = world.AddDynamic(ball, new Pose(Q.Identity, new V3(0f, 1.5f, -3f)), 300f, Filter.Default);
+            world.MotionRef(boulder).Linear = new V3(0f, 0f, 18f);
+            int totalBreaks = 0;
+            for (int i = 0; i < 60; i++) totalBreaks += SmashYard.Tick(ref world, ref walls);
+            Assert.False(walls[wall].IsIntact);
+            Assert.True(totalBreaks > 0);
+        }
+        finally
+        {
+            walls.Dispose();
+            world.Dispose();
+        }
+    }
+
+    [Fact]
     public void CurrentCarriesTheLogsDownstream()
     {
         var world = World.Create();
@@ -202,6 +225,13 @@ public unsafe class ShowcaseTests
             Assert.True(characters.States[pip].IsGrounded);
             Assert.True(characters.States[pip].GroundingUp.x > 0.9f);
             Assert.InRange(characters.States[pip].Pose.pos.x, 3.9f, 4.1f);
+            V3 landed = characters.States[pip].Pose.pos;
+            moves.Inputs[pip].Move = V3.Forward;
+            for (int i = 0; i < 60; i++)
+                PipsIsland.Tick(ref world, ref characters, ref ctx, ref moves, volumes, default, default);
+            Assert.True(characters.States[pip].IsGrounded);
+            Assert.True(M.Distance(characters.States[pip].Pose.pos, landed) > 1f);
+            Assert.True(characters.States[pip].GroundingUp.x < 0.9f);
         }
         finally
         {
@@ -422,31 +452,98 @@ public unsafe class ShowcaseTests
     [Fact]
     public void DelayedInputsReachTheServerAndSnapshotsReachTheDriver()
     {
-        var settings = VehicleNetSettings.Production(64 * 1024, Cars.Dt, 50f, 1024);
-        var server = VehicleNetServer.Create(Cars.Build(1), settings, stackalloc int[] { 0 });
-        var client = VehicleNetClient.Create(Cars.Build(1), settings, 0);
-        var link = NetLinkSettings.Lossless(6, 72 * 1024, 64);
-        var up = NetLink.Create(link);
-        var down = NetLink.Create(link);
+        float Run(int delay)
+        {
+            var settings = VehicleNetSettings.Production(64 * 1024, Cars.Dt, 150f, 1024);
+            var server = VehicleNetServer.Create(Cars.Build(2), settings, stackalloc int[] { 0 });
+            var client = VehicleNetClient.Create(Cars.Build(2), settings, 0);
+            var link = NetLinkSettings.Lossless(delay, 72 * 1024, 64);
+            var up = NetLink.Create(link);
+            var down = NetLink.Create(link);
+            try
+            {
+                int size = Math.Max(server.MaxSnapshotPacket, client.MaxInputPacket);
+                using var buffer = new Buf<byte>(size);
+                byte* packet = buffer.Ptr;
+                var pedal = new VehicleInput { Throttle = 1f };
+                var rivalInput = new VehicleInput { Throttle = 0.6f };
+                for (long time = 0; time < 240; time++)
+                {
+                    server.Sim.Inputs[1] = rivalInput;
+                    LaggyRace.Tick(time, ref server, ref client, ref up, ref down, pedal, packet, size);
+                }
+
+                Assert.True(client.Synced);
+                Assert.True(server.Sim.CarPose(0).pos.z > 10f);
+                Assert.True(client.Rendered.pos.z > server.Sim.CarPose(0).pos.z);
+                Assert.True(client.Tick > server.Tick);
+                Assert.True(client.RemotePose(1, out Pose rival));
+                Assert.True(rival.pos.z > 5f);
+                return M.Distance(client.Rendered.pos, server.Sim.CarPose(0).pos);
+            }
+            finally
+            {
+                down.Dispose();
+                up.Dispose();
+                client.Dispose();
+                server.Dispose();
+            }
+        }
+
+        float lowDelayGap = Run(6);
+        float highDelayGap = Run(18);
+        Assert.True(highDelayGap > lowDelayGap);
+    }
+
+    [Fact]
+    public void RaceOrderUpdatesAsCarsCrossTheGates()
+    {
+        var sim = Cars.Build(2);
         try
         {
-            int size = Math.Max(server.MaxSnapshotPacket, client.MaxInputPacket);
-            using var buffer = new Buf<byte>(size);
-            byte* packet = buffer.Ptr;
-            var pedal = new VehicleInput { Throttle = 1f };
-            for (long time = 0; time < 180; time++)
-                LaggyRace.Tick(time, ref server, ref client, ref up, ref down, pedal, packet, size);
-            Assert.True(client.Synced);
-            Assert.True(server.Sim.CarPose(0).pos.z > 10f);
-            Assert.True(client.Rendered.pos.z > 10f);
-            Assert.True(client.Tick > server.Tick);
+            var gates = new[]
+            {
+                new Gate(new Pose(Q.Identity, new V3(5f, 1f, 5f)), 15f, 5f),
+                new Gate(new Pose(Q.Identity, new V3(5f, 1f, 25f)), 15f, 5f),
+            };
+            Span<RaceProgress> progress = stackalloc RaceProgress[2];
+            Span<V3> previous = stackalloc V3[2];
+            Span<int> order = stackalloc int[2];
+            for (int car = 0; car < 2; car++) previous[car] = sim.CarPose(car).pos;
+            for (int tick = 0; tick < 300 && !(progress[0].Lap == 1 && progress[0].Next == 0); tick++)
+            {
+                sim.Inputs[0] = new VehicleInput { Throttle = 1f };
+                sim.Inputs[1] = new VehicleInput { Throttle = 0.5f };
+                sim.Step();
+                LaggyRace.TrackRace(gates, progress, previous, sim, 1, order);
+            }
+
+            Assert.Equal(0, order[0]);
+            Assert.Equal(1, progress[0].Lap);
+            Assert.Equal(0, progress[0].Next);
+            Assert.True(Race.Score(progress[0], gates.Length) > Race.Score(progress[1], gates.Length));
         }
         finally
         {
-            down.Dispose();
-            up.Dispose();
-            client.Dispose();
-            server.Dispose();
+            sim.Dispose();
+        }
+    }
+
+    [Fact]
+    public void ExportedLedgeLoadsAndFiltersRays()
+    {
+        var world = ExportedScene.Load(Path.Combine(AppContext.BaseDirectory, "ledge.json"));
+        try
+        {
+            Assert.True(world.CastRay(new RayInput(new V3(6f, 4f, 0f), new V3(6f, -1f, 0f), new Filter(4u, 2u)), out RayHit hit));
+            Assert.Equal(1.5f, hit.Position.y, 4);
+            Assert.Equal(0.25f, world.Materials[hit.Material].Friction);
+            Assert.False(world.CastRay(new RayInput(new V3(8f, 4f, 0f), new V3(8f, -1f, 0f), new Filter(4u, 2u)), out _));
+            Assert.False(world.CastRay(new RayInput(new V3(6f, 4f, 0f), new V3(6f, -1f, 0f), new Filter(1u, 2u)), out _));
+        }
+        finally
+        {
+            world.Dispose();
         }
     }
 

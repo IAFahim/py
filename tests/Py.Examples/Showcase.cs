@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Py.Character;
 using Py.Vehicles;
 
@@ -33,6 +34,13 @@ internal static class SmashYard
         walls.Explode(world, blast);
         walls.Update(ref world);
         volumes.Explode(ref world, blast);
+    }
+
+    internal static int Tick(ref World world, ref Destructibles walls)
+    {
+        world.Step();
+        walls.Update(ref world);
+        return walls.Breaks.Length;
     }
 }
 
@@ -157,17 +165,6 @@ internal static class PipsIsland
 {
     internal const byte Climbable = 1;
 
-    internal static void AddMoon(ref World world, ref VolumeSet volumes, V3 center, float radius)
-    {
-        int rock = world.Shapes.AddSphere(V3.Zero, radius);
-        world.AddStatic(rock, new Pose(Q.Identity, center), Filter.Default);
-        volumes.Gravity.Add(new GravityZone
-        {
-            Kind = GravityKind.Point, Center = center, Radius = radius * 2.5f,
-            Strength = 30f, Falloff = Falloff.Constant, Filter = Filter.Default,
-        });
-    }
-
     internal static void AddVines(ref World world, V3 center, V3 halfSize)
     {
         var vines = Material.Default;
@@ -189,6 +186,17 @@ internal static class PipsIsland
     {
         moves.Tick(ref world, ref characters, ref ctx, PlatformerEnv.From(volumes, pads, ropes), world.FixedDelta);
         world.Step();
+    }
+
+    internal static void AddMoon(ref World world, ref VolumeSet volumes, V3 center, float radius)
+    {
+        int rock = world.Shapes.AddSphere(V3.Zero, radius);
+        world.AddStatic(rock, new Pose(Q.Identity, center), Filter.Default);
+        volumes.Gravity.Add(new GravityZone
+        {
+            Kind = GravityKind.Point, Center = center, Radius = radius * 2.5f,
+            Strength = 30f, Falloff = Falloff.Constant, Filter = Filter.Default,
+        });
     }
 }
 
@@ -332,8 +340,58 @@ internal static unsafe class LaggyRace
         if (server.SendTick(server.Tick) && (bytes = server.WriteSnapshot(0, packet, size)) > 0) toClient.Send(time, packet, bytes);
 
         while ((bytes = toClient.Receive(time, packet, size)) >= 0) client.Receive(packet, bytes);
-        client.Step(wheel, server.Tick);
+        client.Step(wheel);
         if ((bytes = client.WriteInput(packet, size)) > 0) toServer.Send(time, packet, bytes);
+    }
+
+    internal static void TrackRace(ReadOnlySpan<Gate> gates, Span<RaceProgress> progress,
+        Span<V3> previous, in VehicleSim sim, int laps, Span<int> order)
+    {
+        Span<V3> current = stackalloc V3[progress.Length];
+        for (int car = 0; car < progress.Length; car++)
+        {
+            current[car] = sim.CarPose(car).pos;
+            Race.Advance(gates, ref progress[car], previous[car], current[car], sim.World.Tick, laps);
+            previous[car] = current[car];
+        }
+
+        Race.Rank(gates, progress, current, laps, order);
+    }
+}
+
+internal static class ExportedScene
+{
+    internal static World Load(string path)
+    {
+        using var doc = JsonDocument.Parse(File.ReadAllBytes(path));
+        var scene = doc.RootElement;
+        var options = new JsonSerializerOptions { IncludeFields = true };
+        var settings = scene.GetProperty("World");
+        var world = World.Create(settings.GetProperty("Capacity").GetInt32());
+        try
+        {
+            world.Gravity = settings.GetProperty("Gravity").Deserialize<V3>(options);
+            world.SolverIterations = settings.GetProperty("SolverIterations").GetInt32();
+            world.Substeps = settings.GetProperty("Substeps").GetInt32();
+            foreach (var entry in scene.GetProperty("Bodies").EnumerateArray())
+            {
+                var body = entry.GetProperty("Definition");
+                int shape = world.Shapes.AddBox(
+                    body.GetProperty("Center").Deserialize<V3>(options),
+                    body.GetProperty("Size").Deserialize<V3>(options), Q.Identity);
+                ushort material = world.AddMaterial(body.GetProperty("Material").Deserialize<Material>(options));
+                world.AddStatic(shape, body.GetProperty("Pose").Deserialize<Pose>(options),
+                    body.GetProperty("Filter").Deserialize<Filter>(options), material);
+            }
+
+            world.UpdateBroadphase();
+            return world;
+        }
+        catch
+        {
+            world.Dispose();
+            throw;
+        }
     }
 }
 

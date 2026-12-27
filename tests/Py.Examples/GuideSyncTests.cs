@@ -57,7 +57,7 @@ public class GuideSyncTests
     [Theory]
     [InlineData("docs/MULTIPLAYER.md", 15)]
     [InlineData("docs/GETTING_STARTED.md", 20)]
-    [InlineData("README.md", 30)]
+    [InlineData("README.md", 31)]
     [InlineData("docs/TIMELINE.md", 11)]
     public void EveryGuideSnippetIsCopiedFromTheCompiledExamples(string file, int least)
     {
