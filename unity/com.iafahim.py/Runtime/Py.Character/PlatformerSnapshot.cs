@@ -106,7 +106,7 @@ namespace Py.Character
             if (!world.Materials.IsCreated || !Sized(world.Bodies, world.Bodies.Length) || n > world.Bodies.Length ||
                 !Sized(world.Shapes.Shapes, shapes) || n > int.MaxValue / CharacterSystem.StaticRegionCapacity ||
                 !Sized(system.States, n) || !Sized(system.Props, n) || !Sized(system.RestStates, n) || (system.Lods.Length != 0 && !Sized(system.Lods, n)) ||
-                !Sized(system.Bodies, n) || !Sized(system.Colliders, n) || !Sized(system.DeferredRanges, n) ||
+                !Sized(system.Capsules, n) || !Sized(system.Bodies, n) || !Sized(system.Colliders, n) || !Sized(system.DeferredRanges, n) ||
                 capacity < 0 || !Sized(system.StatefulCounts, n) || !Sized(system.Stateful, (long)n * capacity) ||
                 !Sized(system.PlatformBodies, system.Platforms.Length) || !Sized(system.Platforms, system.Platforms.Length) ||
                 !Sized(controller.States, n) || !Sized(controller.Inputs, n) ||

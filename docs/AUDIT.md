@@ -1426,7 +1426,7 @@ Rules the tool applies (Roslyn with bound symbols, so overloads and generic meth
 | `Platformer.SetAnchor<W>(ref W, ref PlatformerState, V3, V3, int)` | kernel | Py.Character.Bench: SetAnchor.Run; Py.Character.Bench: FollowAnchor.Run | measured | no |
 | `Platformer.FollowAnchor<W>(ref W, ref PlatformerState, float, out V3)` | kernel | Py.Character.Bench: FollowAnchor.Run | measured | no |
 | `Platformer.RopeReaction<W>(ref W, ref CharacterStep, int, V3, V3, float)` | kernel | Py.Character.Bench: RopeReaction.Run | measured | no |
-| `Platformer.ApplyShapes(Body*, int*, PlatformerState*, int, int, int, int)` | kernel | Py.Character.Bench: ApplyShapesKernel.Run | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing via PlatformerSystem.ApplyShapes | no |
+| `Platformer.ApplyShapes(Body*, int*, PlatformerState*, int, int, int, int)` | kernel | Py.Character.Bench: ApplyShapesKernel.Run | yes: Py.Character.Tests: PlatformerSnapshotTests.WorldPassAfterWriterStoresTheStandingCollider | no |
 | `Platformer.ApplyShapes<B>(ref B, CharacterCollider*, int*, PlatformerState*, int, int, int, int)` | kernel | Py.Character.Bench: ApplyShapesBackendKernel.Run | measured | no |
 | `Platformer.Digest(PlatformerState*, int, int)` | kernel | Py.Character.Bench: DigestKernel.Run | yes: Py.Tests: SoakTests.WarmFullFrameAllocatesNothing via PlatformerSystem.Digest | no |
 

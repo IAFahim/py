@@ -117,6 +117,9 @@ The gate in AGENTS.md (build, tests, netstandard tests) plus its performance rul
 
 ## 3. Characters (character thread)
 
+- [x] #165 Allocate stance history during roster changes, keep first writer ranges independent, preserve host filters on character rollback and retry widening on grounded slopes with a second clearance check. Check deep box contact at spawn.
+- [ ] #165 Measure a batch refit against scalar changes with ordered competing expansions and immediate queries in large worlds.
+
 - [x] #165 Preserve standing and active shapes through rollback and suspension, test clearance at the moving support and resolve pending requests in body order. Idle requests skip broadphase refresh.
 
 - [x] Py #165. Character capsule selection before movement, width and height clearance on entry and exit, stance restoration, first-tick ECS requests and rollback. See [Switching a character capsule](README.md#switching-a-character-capsule) and the capsule tests in PlatformerTests, PlatformerSnapshotTests and PlatformerHostTests.

@@ -2,8 +2,139 @@ using Xunit;
 
 namespace Py.Character.Tests;
 
+[CollectionDefinition("Writer memory", DisableParallelization = true)]
+public class WriterMemoryCollection { }
+
+[Collection("Writer memory")]
 public unsafe class PlatformerSnapshotTests
 {
+    [Fact]
+    public void FirstWriterRangesKeepEveryStandingShape()
+    {
+        using var s = new PlatformerScene();
+        s.P.Params.StandShape = s.R.Capsule;
+        s.P.Params.CrouchShape = s.CrouchShape;
+        const int workers = 4;
+        const int size = 1024;
+        for (int i = 0; i < workers * size; i++)
+        {
+            s.R.System.Add(ref s.R.World, s.R.Capsule, Pose.Identity, Filter.Default, CharacterProperties.Default);
+            s.P.Add(V3.Up);
+            s.P.States[i].Flags |= PlatformerFlags.Crouched;
+        }
+        long live = PyMemory.Live;
+        using var ready = new System.Threading.Barrier(workers);
+        var threads = new System.Threading.Thread[workers];
+        for (int i = 0; i < workers; i++)
+        {
+            int start = i * size;
+            threads[i] = new System.Threading.Thread(() =>
+            {
+                var writer = new WorldBodyWriter(s.R.W);
+                ready.SignalAndWait();
+                s.P.ApplyShapes(ref writer, ref s.R.System, start, start + size);
+            });
+            threads[i].Start();
+        }
+        foreach (var thread in threads) thread.Join();
+        for (int i = 0; i < workers * size; i++)
+        {
+            Assert.Equal(s.R.Capsule, s.R.System.StandShapeOf(i));
+            Assert.Equal(s.CrouchShape, s.R.System.Colliders[i].Shape);
+            Assert.Equal(s.CrouchShape, s.R.BodyOf(s.R.Body(i)).Shape);
+        }
+        Assert.Equal(live, PyMemory.Live);
+        Assert.False(s.R.System.HasCapsuleSelections);
+    }
+
+    [Theory]
+    [InlineData(25)]
+    [InlineData(35)]
+    [InlineData(45)]
+    public void WidenOnWalkableRampWithRoofClearance(int angle)
+    {
+        using var s = new PlatformerScene();
+        var rot = Rig.Euler(0, 0, angle);
+        s.R.Box(rot * (-0.5f * V3.Up), rot, new V3(40, 1, 40), Motion3.Static);
+        int i = s.Add(V3.Up * 0.2f);
+        int body = s.R.Body(i);
+        int thin = s.R.World.Shapes.AddCapsule(V3.Up * 0.25f, V3.Up * 0.95f, 0.25f);
+        Assert.True(s.R.System.TrySetCapsule(ref s.R.World, body, thin));
+        s.Run(30);
+        Assert.True(s.S(i).IsGrounded);
+        var feet = s.S(i).Pose;
+        int roof = s.Static(feet.pos + V3.Up * 2.101f, new V3(2, 0.2f, 2));
+        Assert.False(s.R.System.TrySetCapsule(ref s.R.World, body, -1));
+        Assert.Equal(feet, s.S(i).Pose);
+        s.R.World.Remove(roof);
+        s.R.Sync();
+        Assert.True(s.R.System.TrySetCapsule(ref s.R.World, body, -1));
+        Assert.InRange(s.S(i).Pose.pos.y - feet.pos.y, 0.001f, 0.11f);
+        Assert.Equal(s.S(i).Pose, s.R.BodyOf(body).Pose);
+    }
+
+    [Fact]
+    public void WidenAtSpawnOnDeepBox()
+    {
+        using var s = new PlatformerScene();
+        s.Static(-50f * V3.Up, new V3(100, 100, 100));
+        int i = s.Add(default);
+        int wide = s.R.World.Shapes.AddCapsule(V3.Up * 0.6f, V3.Up * 1.6f, 0.6f);
+        s.S(i).Pose.pos.y = -0.000005f;
+        Assert.False(s.R.System.TrySetCapsule(ref s.R.World, s.R.Body(i), wide));
+        s.S(i).Pose.pos.y = 0f;
+        Assert.True(s.R.System.TrySetCapsule(ref s.R.World, s.R.Body(i), wide));
+    }
+
+    [Fact]
+    public void WorldPassAfterWriterStoresTheStandingCollider()
+    {
+        using var s = new PlatformerScene();
+        int i = s.Add(default);
+        s.P.Params.StandShape = s.R.Capsule;
+        s.P.Params.CrouchShape = s.CrouchShape;
+        var writer = new WorldBodyWriter(s.R.W);
+        s.P.States[i].Flags |= PlatformerFlags.Crouched;
+        s.P.ApplyShapes(ref writer, ref s.R.System, i, i + 1);
+        s.P.States[i].Flags = default;
+        var expected = default(Body);
+        int slot = 0;
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Platformer.ApplyShapes(&expected, &slot, s.P.States.Ptr, s.R.Capsule, s.CrouchShape, 0, 1);
+        s.P.ApplyShapes(ref s.R.World, s.R.System, i, i + 1);
+        Assert.Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(s.R.Capsule, s.R.System.Colliders[i].Shape);
+        Assert.Equal(expected.Shape, s.R.BodyOf(s.R.Body(i)).Shape);
+    }
+
+    [Fact]
+    public void WriterSnapshotRestoresShapeWithoutOverwritingHostFilter()
+    {
+        using var s = new PlatformerScene();
+        int i = s.Add(default);
+        var snapshot = new CharacterSnapshot();
+        var writer = new WorldBodyWriter(s.R.W);
+        try
+        {
+            s.P.Params.StandShape = s.R.Capsule;
+            s.P.Params.CrouchShape = s.CrouchShape;
+            s.P.States[i].Flags |= PlatformerFlags.Crouched;
+            s.P.ApplyShapes(ref writer, ref s.R.System, 0, 1);
+            s.R.System.Save(ref snapshot);
+            s.P.States[i].Flags = default;
+            s.P.ApplyShapes(ref writer, ref s.R.System, 0, 1);
+            s.R.System.Colliders[i].Filter = new Filter(2, 4);
+            s.R.System.Restore(snapshot);
+            Assert.Equal(new Filter(2, 4), s.R.System.Colliders[i].Filter);
+            Assert.Equal(s.CrouchShape, s.R.System.Colliders[i].Shape);
+            Assert.Equal(s.R.Capsule, s.R.System.StandShapeOf(i));
+        }
+        finally
+        {
+            snapshot.Dispose();
+        }
+    }
+
     [Fact]
     public void RisingSupportChecksTheCarriedFeetAgainstTheRoofBeforeMovement()
     {
@@ -401,6 +532,9 @@ public unsafe class PlatformerSnapshotTests
             Assert.True(Save());
             s.In(actor).Move = V3.Forward;
             ref var system = ref s.R.System;
+            system.Capsules.Length--;
+            Assert.False(Save());
+            system.Capsules.Length++;
             system.Bodies[actor] = deck;
             Assert.False(Save());
             system.Bodies[actor] = body;
