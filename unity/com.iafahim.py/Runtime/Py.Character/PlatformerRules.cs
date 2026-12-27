@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 
 namespace Py.Character
 {
@@ -124,7 +125,18 @@ namespace Py.Character
 
         public readonly void ApplyShapes(ref World world, in CharacterSystem characters, int start, int end)
         {
-            Platformer.ApplyShapes(world.Bodies.Ptr, characters.Bodies.Ptr, States.Ptr, Params.StandShape, Params.CrouchShape, start, M.Min(end, States.Length));
+            int limit = M.Min(end, M.Min(States.Length, characters.Count));
+            if (!characters.HasCapsuleSelections && !characters.WriterUsed)
+            {
+                Platformer.ApplyShapes(world.Bodies.Ptr, characters.Bodies.Ptr, States.Ptr, Params.StandShape, Params.CrouchShape, start, limit);
+                return;
+            }
+            fixed (World* w = &world)
+            {
+                var writer = new WorldBodyWriter(w);
+                if (characters.HasCapsuleSelections) ApplySelected(ref writer, characters, start, limit);
+                else Platformer.ApplyShapes(ref writer, characters.Colliders.Ptr, characters.Bodies.Ptr, States.Ptr, Params.StandShape, Params.CrouchShape, start, limit);
+            }
         }
 
         public readonly void Tick(ref World world, ref CharacterSystem characters, ref CharacterContext ctx, in PlatformerEnv env, float dt)
@@ -143,9 +155,30 @@ namespace Py.Character
             characters.UpdateRange(ref rules, ref world, ref ctx, materials, start, end, dt);
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public readonly void ApplyShapes<B>(ref B bodies, ref CharacterSystem characters, int start, int end) where B : struct, IBodyWriter
         {
-            Platformer.ApplyShapes(ref bodies, characters.Colliders.Ptr, characters.Bodies.Ptr, States.Ptr, Params.StandShape, Params.CrouchShape, start, M.Min(end, M.Min(States.Length, characters.Count)));
+            if (Params.StandShape < 0 || Params.CrouchShape < 0) return;
+            int limit = M.Min(end, M.Min(States.Length, characters.Count));
+            if (start >= limit) return;
+            if (!characters.HasCapsuleSelections)
+            {
+                characters.MarkWriterUsed();
+                Platformer.ApplyShapes(ref bodies, characters.Colliders.Ptr, characters.Bodies.Ptr, States.Ptr, Params.StandShape, Params.CrouchShape, start, limit);
+                return;
+            }
+            ApplySelected(ref bodies, characters, start, limit);
+        }
+
+        readonly void ApplySelected<B>(ref B bodies, in CharacterSystem characters, int start, int end) where B : struct, IBodyWriter
+        {
+            if (Params.StandShape < 0 || Params.CrouchShape < 0) return;
+            for (int i = start; i < end; i++)
+            {
+                int shape = States.Ptr[i].Crouched ? Params.CrouchShape : Params.StandShape;
+                shape = characters.ResolveStance(i, shape);
+                bodies.SetShape(characters.Bodies.Ptr[i], shape);
+            }
         }
 
         public readonly void Tick<W, B>(ref W world, ref B bodies, ref CharacterSystem characters, ref CharacterContext ctx, in PlatformerEnv env, in Buf<Material> materials, float dt) where W : struct, ICharacterWorld where B : struct, IBodyWriter

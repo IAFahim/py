@@ -8,6 +8,7 @@ namespace Py.Character
         Buf<int> bodies;
         Buf<CharacterCollider> colliders;
         Buf<int> platforms;
+        Buf<int> standingShapes;
         Buf<PlatformerState> states;
         Buf<PlatformerInput> inputs;
         Buf<V3> anchors;
@@ -28,7 +29,22 @@ namespace Py.Character
         {
             if (!Valid(world, system, controller, fixedAnchors, attachedAnchors)) return false;
             if (!saved) characters = new CharacterSnapshot(packStatefulHits: true);
-            system.Save(ref characters);
+            system.SaveState(ref characters);
+            if (characters.WriterUsed && !characters.SelectionsEnabled)
+            {
+                int count = system.Count;
+                standingShapes.Reserve(count);
+                standingShapes.Length = count;
+                int* standing = standingShapes.Ptr;
+                var capsules = system.Capsules.Ptr;
+                var colliders = system.Colliders.Ptr;
+                for (int i = 0; i < count; i++)
+                {
+                    int original = capsules[i].Original;
+                    standing[i] = original == 0 ? colliders[i].Shape + 1 : original;
+                }
+            }
+            else standingShapes.Clear();
             bodies.CopyFrom(system.Bodies);
             colliders.CopyFrom(system.Colliders);
             platforms.CopyFrom(system.PlatformBodies);
@@ -55,8 +71,7 @@ namespace Py.Character
             if (!saved || statefulCapacity != system.StatefulCapacity || tick != world.Tick ||
                 !Sized(world.Bodies, bodyCount) || world.Shapes.Shapes.Length < shapeCount ||
                 !Sized(world.Shapes.Shapes, world.Shapes.Shapes.Length) || !world.Materials.IsCreated || BodyKey(world) != bodyKey) return false;
-            system.Restore(characters);
-            system.RestoreRoster(world, bodies, colliders, platforms);
+            system.RestoreRoster(world, characters, bodies, colliders, platforms, standingShapes);
             system.Rest = rest;
             system.PlanarGround = planarGround;
             controller.States.CopyFrom(states);
@@ -106,7 +121,7 @@ namespace Py.Character
             if (!world.Materials.IsCreated || !Sized(world.Bodies, world.Bodies.Length) || n > world.Bodies.Length ||
                 !Sized(world.Shapes.Shapes, shapes) || n > int.MaxValue / CharacterSystem.StaticRegionCapacity ||
                 !Sized(system.States, n) || !Sized(system.Props, n) || !Sized(system.RestStates, n) || (system.Lods.Length != 0 && !Sized(system.Lods, n)) ||
-                !Sized(system.Bodies, n) || !Sized(system.Colliders, n) || !Sized(system.DeferredRanges, n) ||
+                !Sized(system.Capsules, n) || !Sized(system.Bodies, n) || !Sized(system.Colliders, n) || !Sized(system.DeferredRanges, n) ||
                 capacity < 0 || !Sized(system.StatefulCounts, n) || !Sized(system.Stateful, (long)n * capacity) ||
                 !Sized(system.PlatformBodies, system.Platforms.Length) || !Sized(system.Platforms, system.Platforms.Length) ||
                 !Sized(controller.States, n) || !Sized(controller.Inputs, n) ||
@@ -147,6 +162,7 @@ namespace Py.Character
             bodies.Dispose();
             colliders.Dispose();
             platforms.Dispose();
+            standingShapes.Dispose();
             states.Dispose();
             inputs.Dispose();
             anchors.Dispose();
