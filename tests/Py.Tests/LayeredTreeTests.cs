@@ -345,10 +345,18 @@ public unsafe class LayeredTreeTests
     }
 
     [Theory]
-    [InlineData(512, 0)]
-    [InlineData(513, -1)]
-    [InlineData(513, 7)]
-    public void FloorBatchReadsLastRetainedFilterAfterRestore(int count, int group)
+    [InlineData(8, 0, 1)]
+    [InlineData(9, 0, 1)]
+    [InlineData(16, 0, 2)]
+    [InlineData(17, 0, 2)]
+    [InlineData(24, 0, 3)]
+    [InlineData(25, 0, 3)]
+    [InlineData(32, 7, 3)]
+    [InlineData(33, 0, 3)]
+    [InlineData(512, 0, 32)]
+    [InlineData(513, -1, 32)]
+    [InlineData(513, 7, 32)]
+    public void FloorBatchReadsLastRetainedFilterAfterRestore(int count, int group, int rays)
     {
         var w = World.Create(600);
         try
@@ -369,7 +377,6 @@ public unsafe class LayeredTreeTests
             w.Restore(snapshot);
             w.UpdateBroadphase();
             var reader = w;
-            const int rays = 32;
             var inputs = stackalloc RayCastInput[rays];
             var hits = stackalloc RayCastHit[rays];
             for (int i = 0; i < rays; i++)

@@ -1504,6 +1504,8 @@ Refresh stores up to 512 dynamic slot IDs and exact filters in the shared layer 
 
 For a uniform batch with one eligible static target, a nonpositive query group can exclude the dynamic tree by membership alone. When the root excludes the query, the batch reads the live membership bits of exposed slots. Above 512 exposures the conservative unions already include those slots. When all unions are open, the batch can instead read the entire dynamic ID list, rejecting the shortcut early on a match in the first 16 slots. Each ray budgets 128 membership reads. Positive groups can force a hit even with disjoint masks, so the shortcut uses up to 16 exact comparisons per ray or falls back. Static geometry still uses live filters. No query writes the cache.
 
+With one to three rays the single-static shortcut requires layering and more than eight exposed dynamic slots per ray, up to 32 total. Within the eight-check budget the tree walk can already prune. Four or more rays keep the full batch shortcut.
+
 Local .NET 10.0.404, Release Linux x64, CPU 7, tiering off. Median of seven alternating processes per version, 21 timed samples per process after ten warmups. Same 4096-box setup and deterministic inputs as `LayeredRayBench` (floor plus random boxes, every eighth box in layer 4), with the wheel filter added. Times in µs per 1024 rays, **32 per call / 1024 per call**. The plain row disables layering. Zero managed bytes in the timed ray passes and refresh. These are local samples.
 
 | Exposed dynamic slots | Mixed (1,5) a5a35a9 | Mixed revised | Wheel (1,1) a5a35a9 | Wheel revised |

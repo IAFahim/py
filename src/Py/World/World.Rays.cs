@@ -73,7 +73,7 @@ namespace Py
         public readonly void CastRays(RayCastInput* inputs, RayCastHit* hits, int start, int count)
         {
             if (count > 0 && StaticTree.Nodes.Length == 1 &&
-                (count >= 4 || (DynamicTree.Layered && WatchedDynamics <= 32)) &&
+                (count >= 4 || (DynamicTree.Layered && WatchedDynamics > 8 * count && WatchedDynamics <= 32)) &&
                 TryCastSingleStatic(inputs + start, hits + start, count)) return;
             CastTreeRays(inputs, hits, start, count);
         }
