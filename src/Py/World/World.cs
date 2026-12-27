@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.CompilerServices;
+using System.Threading;
 
 namespace Py
 {
@@ -57,6 +58,10 @@ namespace Py
         byte spansClean;
         Buf<int> freeList;
         Buf<Aabb> scratchAabb;
+        const int WatchLimit = 512;
+        const int LayersValid = 0;
+        const int WatchCount = 1;
+        const int WatchStart = 2;
         Buf<int> stamps;
         ulong staticStamp;
         ulong builtStaticStamp;
@@ -86,8 +91,6 @@ namespace Py
             w.DynamicIds = Buf<int>.Exact(capacity);
             w.StaticTree.Indexed = true;
             w.freeList = new Buf<int>(16);
-            w.stamps = new Buf<int>(2);
-            w.stamps.Resize(2);
             w.Gravity = new V3(0f, -9.81f, 0f);
             w.FixedDelta = 1f / 60f;
             w.CollisionTolerance = 0.1f;
@@ -104,7 +107,13 @@ namespace Py
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public readonly ref Body BodyRef(int id)
         {
-            if (DynamicTree.Layered) stamps.Ptr[0]++;
+            var state = stamps.Ptr;
+            ref byte exposed = ref ((byte*)(state + WatchStart))[id];
+            if (exposed == 0)
+            {
+                exposed = 1;
+                if (Volatile.Read(ref state[LayersValid]) != 0) Interlocked.Exchange(ref state[LayersValid], 0);
+            }
             return ref Bodies.Ptr[id];
         }
 
@@ -218,6 +227,7 @@ namespace Py
             if (b.IsDynamic) dynamicVersion++;
             else staticStamp ^= StaticKey(id, b);
             if ((b.Flags & BodyFlags.Bullet) != 0) bulletCount--;
+            ((byte*)(stamps.Ptr + WatchStart))[id] = 0;
             b = default;
             Motions.Ptr[id] = default;
             freeList.Add(id);
@@ -277,7 +287,7 @@ namespace Py
         public void ApplySpans(long tick)
         {
             if (spansClean != 0 && (tick >= spanTick ? tick < spanNext : tick >= spanPrev)) return;
-            if (DynamicTree.Layered) stamps.Ptr[0]++;
+            stamps.Ptr[LayersValid] = 0;
             WorldKernels.ApplySpans(Bodies.Ptr, Bodies.Length, Spans.Ptr, Spans.Length, tick, out spanPrev, out spanNext);
             spanTick = tick;
             spansClean = 1;
@@ -346,11 +356,62 @@ namespace Py
         internal void RefreshLayers()
         {
             if (!DynamicTree.Layered) return;
-            DynamicTree.RefreshLayers(Bodies.Ptr);
-            stamps.Ptr[1] = stamps.Ptr[0];
+            var state = stamps.Ptr;
+            var exposed = (byte*)(state + WatchStart);
+            int limit = Math.Min(DynamicIds.Length, WatchLimit);
+            var checks = DynamicTree.PrepareLayers(limit);
+            int count = 0;
+            for (int first = 0; first < Bodies.Length; first += 8)
+            {
+                if (*(ulong*)(exposed + first) == 0) continue;
+                for (int id = first; id < first + 8; id++)
+                {
+                    if (exposed[id] == 0) continue;
+                    ref var body = ref Bodies.Ptr[id];
+                    if (!body.IsAlive || !body.IsDynamic) continue;
+                    if (count < limit)
+                    {
+                        checks[count].Body = id;
+                        checks[count].Filter = body.Filter;
+                    }
+                    count++;
+                }
+            }
+            if (count > limit && limit < WatchLimit)
+            {
+                state[LayersValid] = 0;
+                return;
+            }
+            state[WatchCount] = count;
+            if (count > limit && count * 2 >= DynamicIds.Length) DynamicTree.OpenLayers();
+            else DynamicTree.RefreshLayers(Bodies.Ptr, count > limit ? exposed : null);
+            state[LayersValid] = 1;
         }
 
-        internal readonly bool LayeredRaysReady => DynamicTree.LayersReady && stamps.Ptr[0] == stamps.Ptr[1] && builtDynamicVersion == dynamicVersion;
+        internal readonly int WatchedDynamics => stamps.Ptr[WatchCount];
+
+        readonly bool CurrentLayers => DynamicTree.LayersReady && stamps.Ptr[LayersValid] != 0 && builtDynamicVersion == dynamicVersion;
+
+        internal readonly bool LayeredRaysReady => CurrentLayers && (WatchedDynamics != 1 || FiltersMatch(1));
+
+        internal readonly bool UseRayLayers => CanPruneRays(WatchLimit);
+
+        readonly bool CanPruneRays(int rays)
+        {
+            if (!CurrentLayers) return false;
+            int count = WatchedDynamics;
+            if (count == 0) return true;
+            if (count > WatchLimit) return count * 2 < DynamicIds.Length;
+            return ((uint)(count - 1) / 8 < (uint)rays) && FiltersMatch(count);
+        }
+
+        readonly bool FiltersMatch(int count)
+        {
+            var checks = DynamicTree.LayerChecks;
+            for (int i = 0; i < count; i++)
+                if (!checks[i].Filter.Equals(Bodies.Ptr[checks[i].Body].Filter)) return false;
+            return true;
+        }
 
         public int PlanRebuild(int target)
         {

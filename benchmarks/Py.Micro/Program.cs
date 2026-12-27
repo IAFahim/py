@@ -473,6 +473,12 @@ namespace Py.Micro
         [Params(false, true)]
         public bool Layered;
 
+        [Params(0, 1, 2, 64, 512, 4096)]
+        public int Watched;
+
+        [Params(32, 1024)]
+        public int Batch;
+
         [GlobalSetup]
         public void Setup()
         {
@@ -480,10 +486,11 @@ namespace Py.Micro
             for (int i = 1; i < w.BodyCount; i++)
             {
                 var f = new Filter(i % 8 == 0 ? 4u : 2u, 0xffffffffu);
-                w.BodyRef(i).Filter = f;
-                w.BodyRef(i).BaseFilter = f;
+                w.Bodies[i].Filter = f;
+                w.Bodies[i].BaseFilter = f;
             }
             w.DynamicTree.Layered = Layered;
+            for (int i = 1; i <= Watched; i++) w.BodyRef(i);
             for (int i = 0; i < 60; i++) w.Step();
             inputs = (RayCastInput*)NativeMemory.AlignedAlloc((nuint)(Rays * sizeof(RayCastInput)), 64);
             hits = (RayCastHit*)NativeMemory.AlignedAlloc((nuint)(Rays * sizeof(RayCastHit)), 64);
@@ -508,7 +515,10 @@ namespace Py.Micro
         }
 
         [Benchmark(OperationsPerInvoke = Rays)]
-        public void CastRays() => w.CastRays(inputs, hits, 0, Rays);
+        public void CastRays()
+        {
+            for (int start = 0; start < Rays; start += Batch) w.CastRays(inputs, hits, start, Batch);
+        }
 
         [Benchmark]
         public void RefreshLayers() => w.RefreshLayers();

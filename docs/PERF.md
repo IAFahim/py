@@ -1496,19 +1496,41 @@ Digests at 10k are identical to main for all nine flag sets, `--verify` is uncha
 
 # Layered rays fall back after hand edits (`core/layer-failsafe`)
 
-A filter written through `World.BodyRef` between steps used to leave the dynamic tree's filter unions stale until the next broadphase update, so a layered ray could skip a body that the plain walk would hit. The world now keeps two counters in a small native buffer that every copy of the struct shares. With `DynamicTree.Layered` on, `BodyRef` increments the first. `RefreshLayers` copies it to the second, and `CastRays` uses the unions only while the two match, so after any `BodyRef` call it takes the plain walk (the same bits, just slower) until the next update. With layers off, `BodyRef` costs one well-predicted branch. `VehicleWorld` and the test fleet now read bodies through `World.Bodies[id]`, so the vehicle step keeps the unions in use. Writes straight into `World.Bodies` are not tracked; the docs say to call `UpdateBroadphase` after them.
+## Retained filters
+
+The first writable `World.BodyRef` for a slot invalidates the active unions. Distinct slots have separate exposure bytes, including when layering is off, because a reference can outlive a later opt-in. The first exposure while the cache is valid clears its shared validity word atomically. Growing body storage resets tracking. A restore in the same allocation keeps exposure bytes for surviving slots and discards the truncated tail. Explicit filter edits invalidate shared unions even when layering is off on the writer, since a reader may still have it enabled. Removing a body clears its byte. Static slots never enter the dynamic checks.
+
+Refresh stores up to 512 dynamic slot IDs and exact filters in the shared layer allocation after the node unions (16 bytes per check, capacity reserved at tree preparation). A read copy sees the same snapshots through an owner refit. Tree walks allow eight exact comparisons per ray and at most 512 checks. A mismatch selects the plain walk. Above 512, affected leaves accept every mask and group. If at least half the dynamic slots are exposed above that limit the walk uses no layer masks.
+
+For a uniform batch with one eligible static target, a nonpositive query group can exclude the dynamic tree by membership alone. When the root excludes the query, the batch reads the live membership bits of exposed slots. Above 512 exposures the conservative unions already include those slots. When all unions are open, the batch can instead read the entire dynamic ID list, rejecting the shortcut early on a match in the first 16 slots. Each ray budgets 128 membership reads. Positive groups can force a hit even with disjoint masks, so the shortcut uses up to 16 exact comparisons per ray or falls back. Static geometry still uses live filters. No query writes the cache.
+
+With one to three rays the single-static shortcut requires layering and more than eight exposed dynamic slots per ray, up to 32 total. Within the eight-check budget the tree walk can already prune. Four or more rays keep the full batch shortcut.
+
+Local .NET 10.0.404, Release Linux x64, CPU 7, tiering off. Median of seven alternating processes per version, 21 timed samples per process after ten warmups. Same 4096-box setup and deterministic inputs as `LayeredRayBench` (floor plus random boxes, every eighth box in layer 4), with the wheel filter added. Times in µs per 1024 rays, **32 per call / 1024 per call**. The plain row disables layering. Zero managed bytes in the timed ray passes and refresh. These are local samples.
+
+| Exposed dynamic slots | Mixed (1,5) a5a35a9 | Mixed revised | Wheel (1,1) a5a35a9 | Wheel revised |
+| --- | ---: | ---: | ---: | ---: |
+| Plain | 167 / 166 | 168 / 169 | 160 / 159 | 167 / 162 |
+| 0 | 208 / 204 | 213 / 209 | 33 / 32 | 34 / 33 |
+| 1 | 215 / 204 | 215 / 209 | 33 / 32 | 34 / 33 |
+| 2 | 195 / 192 | 210 / 204 | 91 / 92 | 34 / 33 |
+| 64 | 188 / 181 | 230 / 209 | 121 / 120 | 37 / 33 |
+| 512 | 185 / 184 | 243 / 210 | 145 / 142 | 61 / 34 |
+| 4096 | 238 / 226 | 169 / 171 | 232 / 226 | 161 / 163 |
+
+With the floor and one dynamic slot exposed, wheel batches went from 89 / 90 to 34 / 33 µs. At 4096 dynamic exposures the wheel refresh went from 9.9 to 5.5 µs. Mixed queries accept one in eight boxes and plain traversal won here. The earlier unbounded check (bc913e9) took 249 / 40 µs for dense wheel queries and 662 / 226 µs for dense mixed queries. Large selective batches can benefit from checking every filter, at a cost proportional to the number of exposures for every call.
+
+Read with `world.Bodies[id]` and use `world.TrySetCollider(id, body.Shape, body.Material, filter)` for filter changes to keep the watched set small. Direct buffer writes need an explicit `UpdateBroadphase` before querying.
 
 `StepKernels.MovedBounds` and `StepPhase.MovedBounds` are gone; `DampMovedBounds` replaced them in `core/apply-external`.
 
-The fuzz test now also rewrites half the filters through `BodyRef` after a step and compares every hit bit for bit without a refresh, then again after the next step. It fails without the counters. A second test checks that one hand-edited body is hit at once and still after the next step.
+The fuzz test now also rewrites half the filters through `BodyRef` after a step and compares every hit bit for bit without a refresh, then again after the next step. It exercises immediate invalidation. A second test checks that one hand-edited body is hit at once and still after the next step.
 
 Three more ways to leave the unions stale were found in review and closed in `core/layer-holes`, each with a test that failed before:
 
 - Filters changed while `Layered` was off and then switched on again. `Layered` is now a property; switching it off drops the unions, so rays take the plain walk until the next broadphase update.
 - `World.ApplySpans` called by hand. Applying spans now counts as an edit.
 - A body removed and another one added in the same slot before the next update. `CastRays` uses the unions only while the tree was built for the current set of bodies.
-
-The cost is one integer compare per `CastRays` call and one branch per applied span set.
 
 # Contact impulse tallies out of the contact block (`core/contact-cold`)
 

@@ -33,6 +33,20 @@ public unsafe class SetupTests : IDisposable
         for (int i = 0; i < ticks; i++) w.Step();
     }
 
+    [Theory]
+    [InlineData(CollisionResponse.CollideRaiseEvents, BodyFlags.ReportContacts)]
+    [InlineData(CollisionResponse.RaiseTriggerEvents, BodyFlags.ReportTriggers)]
+    public void EventFlagsDoNotExposeBodyRefs(CollisionResponse response, BodyFlags flag)
+    {
+        var asset = UnityEngine.ScriptableObject.CreateInstance<PyBodyAsset>();
+        asset.Response = response;
+        int id = Add(asset, new UVector3(0f, 5f, 0f));
+        Assert.Equal(flag, w.Bodies[id].Flags & flag);
+        var stamps = (Buf<int>)typeof(World).GetField("stamps", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(w)!;
+        int count = (int)typeof(World).GetField("WatchCount", BindingFlags.NonPublic | BindingFlags.Static)!.GetRawConstantValue()!;
+        Assert.Equal(0, stamps[count]);
+    }
+
     [Fact]
     public void WorldAssetDefaultsAreTheWorldsOwn()
     {

@@ -72,15 +72,48 @@ namespace Py
 
         public readonly void CastRays(RayCastInput* inputs, RayCastHit* hits, int start, int count)
         {
-            if (count >= 4 && StaticTree.Nodes.Length == 1 && TryCastSingleStatic(inputs + start, hits + start, count)) return;
+            if (count > 0 && StaticTree.Nodes.Length == 1 &&
+                (count >= 4 || (DynamicTree.Layered && WatchedDynamics > 8 * count && WatchedDynamics <= 32)) &&
+                TryCastSingleStatic(inputs + start, hits + start, count)) return;
             CastTreeRays(inputs, hits, start, count);
+        }
+
+        const int LayerReadsPerRay = 128;
+
+        readonly bool ExcludesDynamics(in Filter filter, int rays)
+        {
+            if (!CurrentLayers) return false;
+            int count = WatchedDynamics;
+            if (count > WatchLimit && count * 2 >= DynamicIds.Length)
+            {
+                if ((DynamicIds.Length - 1) / LayerReadsPerRay >= rays || filter.GroupIndex > 0) return false;
+                uint layers = 0;
+                var bodies = Bodies.Ptr;
+                var ids = DynamicIds.Ptr;
+                int prefix = Math.Min(16, DynamicIds.Length);
+                for (int i = 0; i < prefix; i++)
+                    if ((bodies[ids[i]].Filter.BelongsTo & filter.CollidesWith) != 0) return false;
+                for (int i = prefix; i < DynamicIds.Length; i++)
+                    layers |= bodies[ids[i]].Filter.BelongsTo;
+                return (layers & filter.CollidesWith) == 0;
+            }
+            if (!DynamicTree.Excludes(filter)) return false;
+            if (count == 0 || count > WatchLimit) return true;
+            if ((count - 1) / LayerReadsPerRay >= rays) return false;
+            if (filter.GroupIndex > 0) return (count - 1) / 16 < rays && FiltersMatch(count);
+            var checks = DynamicTree.LayerChecks;
+            var live = Bodies.Ptr;
+            uint belongs = 0;
+            for (int i = 0; i < count; i++)
+                belongs |= live[checks[i].Body].Filter.BelongsTo;
+            return (belongs & filter.CollidesWith) == 0;
         }
 
         [SkipLocalsInit]
         readonly bool TryCastSingleStatic(RayCastInput* inputs, RayCastHit* hits, int count)
         {
             var filter = inputs[0].Filter;
-            if (DynamicTree.Wide.Length != 0 && (!LayeredRaysReady || !DynamicTree.Excludes(filter))) return false;
+            if (DynamicTree.Wide.Length != 0 && !ExcludesDynamics(filter, count)) return false;
             int id = -1;
             for (int i = 0; i < StaticTree.Items.Length; i++)
             {
@@ -139,7 +172,7 @@ namespace Py
 #else
             v.Fields = null;
 #endif
-            bool layered = LayeredRaysReady;
+            bool layered = CanPruneRays(count);
             int singleStatic = StaticTree.Items.Length == 1 && StaticTree.Wide.Length != 0 ? StaticTree.Items.Ptr[0] : -1;
             int end = start + count;
             for (int b0 = start; b0 < end; b0 += RayBlock)
