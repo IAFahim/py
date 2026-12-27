@@ -344,6 +344,49 @@ public unsafe class LayeredTreeTests
         finally { w.Dispose(); }
     }
 
+    [Theory]
+    [InlineData(512, 0)]
+    [InlineData(513, -1)]
+    [InlineData(513, 7)]
+    public void FloorBatchReadsLastRetainedFilterAfterRestore(int count, int group)
+    {
+        var w = World.Create(600);
+        try
+        {
+            w.DynamicTree.Layered = true;
+            var filter = new Filter(1, 1, group);
+            int shape = w.Shapes.AddSphere(V3.Zero, 0.5f);
+            w.AddStatic(shape, new Pose(Q.Identity, new V3(0, -2, 0)), new Filter(1, 1));
+            for (int i = 1; i <= count; i++)
+            {
+                w.AddDynamic(shape, new Pose(Q.Identity, new V3(2 * (count - i), 0, 0)), 1, new Filter(2, 2));
+                w.BodyRef(i);
+            }
+            w.UpdateBroadphase();
+            ref var last = ref w.BodyRef(count);
+            byte* snapshot = stackalloc byte[w.SnapshotSize];
+            w.Capture(snapshot);
+            w.Restore(snapshot);
+            w.UpdateBroadphase();
+            var reader = w;
+            const int rays = 32;
+            var inputs = stackalloc RayCastInput[rays];
+            var hits = stackalloc RayCastHit[rays];
+            for (int i = 0; i < rays; i++)
+                inputs[i] = new RayCastInput { Origin = new V3(0, 5, 0), Direction = V3.Down, MaxDistance = 10, Filter = filter, IgnoreBody = -1 };
+            reader.CastRays(inputs, hits, 0, rays);
+            Assert.Equal(0, hits[0].Body);
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            reader.CastRays(inputs, hits, 0, rays);
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+            Assert.Equal(0, bytes);
+            last.Filter = group > 0 ? new Filter(0, 0, group) : new Filter(1, 1);
+            reader.CastRays(inputs, hits, 0, rays);
+            for (int i = 0; i < rays; i++) Assert.Equal(count, hits[i].Body);
+        }
+        finally { w.Dispose(); }
+    }
+
     [Fact]
     public void TwoDynamicRefsKeepRootExclusionUntilAnEdit()
     {

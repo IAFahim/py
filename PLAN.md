@@ -2,7 +2,7 @@
 
 Every item from here to production readiness, in order. Anyone can take an item: read [AGENTS.md](AGENTS.md) and studio's `libs/README.md` and `libs/BRIEF.md` first, branch, open a pull request, and keep this file current.
 
-- [x] #164. Share retained filter snapshots across refits, keep exposures in surviving slots across restore and bound dynamic checks to 512. Cover copied queries, static shortcuts and dense fallback. [32- and 1024-ray measurements](docs/PERF.md#retained-filters).
+- [x] #164. Share retained filter snapshots across refits, keep exposures in surviving slots across restore and bound exact filter checks to 512. Use live membership bits to skip dynamics for eligible single-static queries. Cover copied queries, static shortcuts and dense fallback. [32- and 1024-ray measurements](docs/PERF.md#retained-filters).
 - [x] #163. Limited hinge servos follow the reachable arc to in-range targets across wide stops. A solved overshoot survives rollback. The integrated hinge angle distinguishes travel through zero from a stop overshoot. Sleeping keeps the turn. The world snapshots solved projections for live native servos. Detached ECS servos carry both projections in PyJoint across slot changes and rollback. Capture and restore agree after shortening the joint buffer and reusing a wrapped servo slot with AddJoint.
 
 ## Built against
