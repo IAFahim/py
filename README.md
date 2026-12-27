@@ -16,12 +16,12 @@ To see it work before you read further, run `dotnet run -c Release --project too
 
 ## What you can make
 
-Pick a game mechanic, then open the code under its demo. In [Studio](https://github.com/IAFahim/studio#the-demos), open **Studio > Demos** and search for the name on the card. Click **Build and open**. For the [Timeline scenes](https://github.com/IAFahim/studio#five-physics-scenes), turn on **Preview** and drag the playhead. For the other Studio scenes, press **Play**.
+Pick a game mechanic, then open the code under its demo. In [Studio](https://github.com/IAFahim/studio#the-demos), open **Studio > Demos** and search for the card name. For the [five physics scenes](https://github.com/IAFahim/studio#five-physics-scenes) (Timeline scenes: Switchback, Clockwork Cascade, Momentum Relay, Slalom Lab and Puff Post), click **Build and open** (or **Open** once built), turn on **Preview** in Timeline and drag the playhead — or export them to run on a .NET server ([Run a physics scene on a server](https://github.com/IAFahim/studio#run-a-physics-scene-on-a-server)). For the other [py demos](https://github.com/IAFahim/studio#py-physics), run **Set Up All Demos** (or `./s g`), then click **Play** on the card, or click **Open** and its settings button to tune numbers. For Unity Entities scenes like Playground, see [Export a physics scene](#export-a-physics-scene) and Studio's [Export JSON guide](https://github.com/IAFahim/studio/blob/main/docs/export-guide.md).
 
 <table>
 <tr>
-<td valign="top" width="50%"><a href="https://github.com/IAFahim/studio#five-physics-scenes"><img src="https://github.com/IAFahim/studio/releases/download/media/py-switchback-v1.png" width="380" alt="A round robot in the air between a swinging platform and the finish flag, in front of orange mountains"></a><br><b>Switchback</b><br>Jump onto a moving ferry, dash and duck.</td>
-<td valign="top" width="50%"><a href="https://github.com/IAFahim/studio#five-physics-scenes"><img src="https://github.com/IAFahim/studio/releases/download/media/py-clockwork-cascade-v1.png" width="380" alt="A clockwork pendulum knocking over the first of ten dominoes"></a><br><b>Clockwork Cascade</b><br>A pendulum swings into ten dominoes.</td>
+<td valign="top" width="50%"><a href="https://github.com/IAFahim/studio#five-physics-scenes"><img src="https://github.com/IAFahim/studio/releases/download/media/py-switchback-v1.gif" width="380" alt="A round robot in the air between a swinging platform and the finish flag, in front of orange mountains"></a><br><b>Switchback</b><br>Jump onto a moving ferry, dash and duck.</td>
+<td valign="top" width="50%"><a href="https://github.com/IAFahim/studio#five-physics-scenes"><img src="https://github.com/IAFahim/studio/releases/download/media/py-clockwork-cascade-v1.gif" width="380" alt="A clockwork pendulum knocking over the first of ten dominoes"></a><br><b>Clockwork Cascade</b><br>A pendulum swings into ten dominoes.</td>
 </tr>
 </table>
 
@@ -29,7 +29,7 @@ Pick a game mechanic, then open the code under its demo. In [Studio](https://git
 |---|---|---|---|
 | A hero who jumps, dashes, climbs, glides, swims and swings on ropes | [Platformer moves](#platformer-moves), [water](#forces-water-wind-and-gravity), [gravity zones](#forces-water-wind-and-gravity) | [Pip's Island](#pips-island) | [Platformer tour](tools/Py.Tour/Platformer.cs) |
 | A crowd of thousands | [Walking characters](#walking-characters), with far ones updated less often | [Stampede](#stampede) | [Crowd tour](tools/Py.Tour/Characters.cs) |
-| A racing game | [Cars and races](#cars-and-races), grip per surface | [Slalom Lab](#slalom-lab), [Py Surfaces](#py-surfaces) | [Fleet tour](tools/Py.Tour/Vehicles.cs), [race tests](tests/Py.Vehicles.Tests/RaceTests.cs) |
+| A racing game | [Cars and races](#cars-and-races), grip per surface | [Slalom Lab](#slalom-lab), [Py Surfaces](#py-surfaces), [Laggy Race](#laggy-race) | [Fleet tour](tools/Py.Tour/Vehicles.cs), [race tests](tests/Py.Vehicles.Tests/RaceTests.cs) |
 | Vehicles and machines built from loose parts, like a cart with motor wheels or a raft | [Welds and motor hinges](#joints), [water](#forces-water-wind-and-gravity), pushes | [Raft Rapids](#raft-rapids) | [Joint blocks](tests/Py.Examples/Start.cs), [motors and water](tests/Py.Examples/Gameplay.cs) |
 | Doors, lifts and conveyor belts | [Hinges, sliders and ropes](#joints), [bodies you move yourself](#bodies) | [Parcel Factory](#parcel-factory) | [Joint tour](tools/Py.Tour/Joints.cs), [conveyor test](tests/Py.Tests/BlockTests.cs) |
 | Picking things up, carrying, towing and throwing them | [Grab joint](#joints) | [Py Grab](#py-grab) | [Grab guide](docs/GETTING_STARTED.md#grab-carry-or-tow-a-body) |
@@ -43,7 +43,7 @@ Pick a game mechanic, then open the code under its demo. In [Studio](https://git
 | Time powers like rewinding, freezing one object or walking through a wall | [Rewind and time](#rewind-and-time) | [Time Lab](#time-lab) | [Rewind](tests/Py.Examples/Start.cs), [freeze and ghost](tests/Py.Examples/Timeline.cs) |
 | Pressure plates, see-saws, dominoes and marble runs | [Triggers and surfaces](#touching-and-surfaces), [hinges](#joints) | [Momentum Relay](#momentum-relay) | [Events tour](tools/Py.Tour/Events.cs) |
 | A 2D game | [A joint that locks bodies to a plane](#joints) | [Pinball](#pinball) | [Planar test](tests/Py.Tests/BlockTests.cs) |
-| Online games with rollback or a server in charge | [Multiplayer](#multiplayer-blocks) | [Prediction and rollback](#prediction-and-rollback) | [Netcode tour](tools/Py.Tour/Netcode.cs) |
+| Online games with rollback or a server in charge | [Multiplayer](#multiplayer-blocks) | [Laggy Race](#laggy-race) | [Netcode tour](tools/Py.Tour/Netcode.cs) |
 | Cutscenes and combat moves where a timeline drives the physics | [Timelines](#timelines) | [Puff Post](#puff-post) | [Timeline blocks](tests/Py.Examples/Timeline.cs) |
 
 [docs/MECHANICS.md](docs/MECHANICS.md) goes the other way: it starts from one player action and shows which blocks to use.
@@ -52,9 +52,9 @@ From the repository root, run `dotnet test tests/Py.Examples -c Release`. Use `S
 
 ### Pip's Island
 
-<a href="https://github.com/IAFahim/studio#pips-island"><img src="https://github.com/IAFahim/studio/releases/download/media/py-pips-island-v1.png" width="380" alt="Pip approaching the rope from the rocks"></a>
+<a href="https://github.com/IAFahim/studio#pips-island"><img src="https://github.com/IAFahim/studio/releases/download/media/py-pips-island-v1.gif" width="380" alt="Pip approaching the rope from the rocks"></a>
 
-Press **2** for a tour or **1** to race. Climb the vines, cross the bay and land on the side of a moon. Pip's feet point towards its centre. [Play Pip's Island in Studio](https://github.com/IAFahim/studio#pips-island).
+Press **2** for a tour or **1** to race (**R** goes back to the last flag). Hold **D** to climb vines, hold **Space** to glide across the bay, swim, press **E** to swing on the rope, wall-jump and walk around the moon. [Play Pip's Island in Studio](https://github.com/IAFahim/studio#pips-island).
 
 <details>
 <summary>Climb a tagged wall</summary>
@@ -118,9 +118,9 @@ internal static void AddMoon(ref World world, ref VolumeSet volumes, V3 center, 
 
 ### Stampede
 
-<a href="https://github.com/IAFahim/studio#stampede"><img src="https://github.com/IAFahim/studio/releases/download/media/py-stampede-v1.png" width="380" alt="Thousands of colourful Pips chasing an ice cream truck up the park steps"></a>
+<a href="https://github.com/IAFahim/studio#stampede"><img src="https://github.com/IAFahim/studio/releases/download/media/py-stampede-v1.gif" width="380" alt="Thousands of colourful Pips chasing an ice cream truck up the park steps"></a>
 
-Drag the ice cream truck through the park. Press **L** to change how often distant runners move. [Play Stampede in Studio](https://github.com/IAFahim/studio#stampede).
+Drag the ice cream truck through the park, press **J** to jump and use the slider for 100 to 10,000 runners. Press **L** to update distant runners less often and watch **ms / step**. [Play Stampede in Studio](https://github.com/IAFahim/studio#stampede).
 
 <details>
 <summary>Steer a thousand runners</summary>
@@ -154,9 +154,9 @@ internal static void SetUpdateRates(ref CharacterSystem crowd, V3 camera)
 
 ### Slalom Lab
 
-<a href="https://github.com/IAFahim/studio#five-physics-scenes"><img src="https://github.com/IAFahim/studio/releases/download/media/py-slalom-lab-v1.png" width="380" alt="A red kart weaving between cones on a track"></a>
+<a href="https://github.com/IAFahim/studio#five-physics-scenes"><img src="https://github.com/IAFahim/studio/releases/download/media/py-slalom-lab-v1.gif" width="380" alt="A red kart weaving between cones on a track"></a>
 
-Steer a kart through three gates and park it in the box. [Play Slalom Lab in Studio](https://github.com/IAFahim/studio#five-physics-scenes).
+Turn on **Preview** in Timeline and scrub the playhead, or lower **Brake pressure** on **Park inside the box** from `0.96` to `0.24` and scrub to frame `299` to watch the kart overshoot. [Play Slalom Lab in Studio](https://github.com/IAFahim/studio#five-physics-scenes).
 
 <details>
 <summary>Drive a car for a fixed number of ticks</summary>
@@ -223,9 +223,9 @@ public static unsafe class Cars
 
 ### Py Surfaces
 
-<a href="https://github.com/IAFahim/studio#py-physics"><img src="https://github.com/IAFahim/studio/releases/download/media/py-surfaces-v1.png" width="380" alt="Cars and crates braking on blue ice, brown mud and green grass"></a>
+<a href="https://github.com/IAFahim/studio#py-physics"><img src="https://github.com/IAFahim/studio/releases/download/media/py-surfaces-v1.gif" width="380" alt="Cars and crates braking on blue ice, brown mud and green grass"></a>
 
-Launch the crates with **Space**. Remove the rubber and ice rule in **Surface settings** and see how much farther the rubber slides. [Play Py Surfaces in Studio](https://github.com/IAFahim/studio#py-physics).
+Press **Space** to launch the crates and cars across ice, mud and grass. Open **Surface settings**, delete the **Ice and Rubber** pair rule and press **Space** to see rubber slide on ice. [Play Py Surfaces in Studio](https://github.com/IAFahim/studio#py-physics).
 
 <details>
 <summary>Give two triangles different grip</summary>
@@ -255,9 +255,9 @@ public static int AddTerrain(ref World world, out ushort rubberId)
 
 ### Raft Rapids
 
-<a href="https://github.com/IAFahim/studio#py-physics"><img src="https://github.com/IAFahim/studio/releases/download/media/py-raft-rapids-v1.png" width="380" alt="A red sail on a log raft approaching a rock in a sandstone canyon"></a>
+<a href="https://github.com/IAFahim/studio#py-physics"><img src="https://github.com/IAFahim/studio/releases/download/media/py-raft-rapids-v1.gif" width="380" alt="A red sail on a log raft approaching a rock in a sandstone canyon"></a>
 
-Raise the sail with **Space**. Wind pulls on the corners while the current carries the logs downstream. [Play Raft Rapids in Studio](https://github.com/IAFahim/studio#py-physics).
+Press **Space** to raise or lower the sail and **A**/**D** to steer. Click a crate to tow it, press **G** to re-glue loose logs after hitting the rock, and hold **W** on the beach to drive the motor-wheel cart. [Play Raft Rapids in Studio](https://github.com/IAFahim/studio#py-physics).
 
 <details>
 <summary>Build a cart with four motor wheels</summary>
@@ -361,9 +361,9 @@ internal static void Tick(ref World world, ref VolumeSet volumes, ref Cloth clot
 
 ### Parcel Factory
 
-<a href="https://github.com/IAFahim/studio#py-physics"><img src="https://github.com/IAFahim/studio/releases/download/media/py-parcel-factory-v1.png" width="380" alt="A striped flap diverts a red box from a belt beside a blue lift and truck"></a>
+<a href="https://github.com/IAFahim/studio#py-physics"><img src="https://github.com/IAFahim/studio/releases/download/media/py-parcel-factory-v1.gif" width="380" alt="A striped flap diverts a red box from a belt beside a blue lift and truck"></a>
 
-Watch the flap divert red parcels as they cross the beam. Turn up the speed to see how closely you can space them. [Play Parcel Factory in Studio](https://github.com/IAFahim/studio#py-physics).
+Click the hopper to drop another parcel and drag **Speed** to crowd the belt. Drag stray parcels with the crane, and press **E** to swap which colour the scanner diverts. [Play Parcel Factory in Studio](https://github.com/IAFahim/studio#py-physics).
 
 <details>
 <summary>Sort parcels with a sensor and a servo</summary>
@@ -409,9 +409,9 @@ internal static void Sort(ref World world, int eye, int servo)
 
 ### Py Grab
 
-<a href="https://github.com/IAFahim/studio#py-physics"><img src="https://github.com/IAFahim/studio/releases/download/media/py-grab-v2.png" width="380" alt="The orange crate hangs above the floor beside the heavy grey crate"></a>
+<a href="https://github.com/IAFahim/studio#py-physics"><img src="https://github.com/IAFahim/studio/releases/download/media/py-grab-v2.gif" width="380" alt="The orange crate hangs above the floor beside the heavy grey crate"></a>
 
-Drag the light crate with the left mouse button, then try the same grip on the heavy crate. [Play Py Grab in Studio](https://github.com/IAFahim/studio#py-physics).
+Hold the left mouse button to drag the light crate, then try the 150 kg crate (**E** resets). Raise **Max Force** and **Stiffness** in **Grab settings** to lift the heavy one. [Play Py Grab in Studio](https://github.com/IAFahim/studio#py-physics).
 
 <details>
 <summary>Grab, carry and release a crate</summary>
@@ -440,9 +440,9 @@ public static void EndGrab(ref World world, int grab) => world.RemoveGrab(grab);
 
 ### Stunt Dummies
 
-<a href="https://github.com/IAFahim/studio#py-physics"><img src="https://github.com/IAFahim/studio/releases/download/media/py-stunt-dummies-v1.png" width="380" alt="A yellow crash dummy flies over the spinning arm towards a red and gold net"></a>
+<a href="https://github.com/IAFahim/studio#py-physics"><img src="https://github.com/IAFahim/studio/releases/download/media/py-stunt-dummies-v1.gif" width="380" alt="A yellow crash dummy flies over the spinning arm towards a red and gold net"></a>
 
-Fire a dummy over the rotating arm and try to land it in the net. [Play Stunt Dummies in Studio](https://github.com/IAFahim/studio#py-physics).
+Click or drag up and right to aim and fire into the net (**1**–**5** for volleys, **Left**/**Right** for arm speed). Hold **Space** for slow motion, and click the standing **ROOKIE** dummy to watch it recover. [Play Stunt Dummies in Studio](https://github.com/IAFahim/studio#py-physics).
 
 <details>
 <summary>Swing a solid arm through a crate</summary>
@@ -520,9 +520,9 @@ internal static void Tick(ref World world, ref Cloth net)
 
 ### Smash Yard
 
-<a href="https://github.com/IAFahim/studio#py-physics"><img src="https://github.com/IAFahim/studio/releases/download/media/py-smash-yard-v2.png" width="380" alt="A boulder punches through a brick target beside a blue window and a stack of crates"></a>
+<a href="https://github.com/IAFahim/studio#py-physics"><img src="https://github.com/IAFahim/studio/releases/download/media/py-smash-yard-v2.gif" width="380" alt="A boulder punches through a brick target beside a blue window and a stack of crates"></a>
 
-Click the bullseye. Press **T** and follow the same brick through the replay. [Play Smash Yard in Studio](https://github.com/IAFahim/studio#py-physics).
+Press **1** for a boulder, **2** for a bouncing grenade or **3** for an arrow through the glass window, and **Space** to blast under the pointer. Press **R** to repair every wall and **T** to replay the last throw brick for brick. [Play Smash Yard in Studio](https://github.com/IAFahim/studio#py-physics).
 
 <details>
 <summary>Blow a hole in a wall</summary>
@@ -601,9 +601,9 @@ public static float Bullet(bool bullet)
 
 ### Time Lab
 
-<a href="https://github.com/IAFahim/studio#py-physics"><img src="https://github.com/IAFahim/studio/releases/download/media/py-time-lab-v1.png" width="380" alt="A blue boulder stores five hits on a brass ramp facing the red door"></a>
+<a href="https://github.com/IAFahim/studio#py-physics"><img src="https://github.com/IAFahim/studio/releases/download/media/py-time-lab-v1.gif" width="380" alt="A blue boulder stores five hits on a brass ramp facing the red door"></a>
 
-Point at the falling boulder and press **F**. Click it five times before it thaws and watch it burst through the door. [Play Time Lab in Studio](https://github.com/IAFahim/studio#py-physics).
+Point at the falling boulder, press **F** to freeze it and click five times to knock down the door. Roll with **WASD**, press **G** to pass through the striped wall, and hold **R** to rewind one object or **Shift + R** for the whole room. [Play Time Lab in Studio](https://github.com/IAFahim/studio#py-physics).
 
 <details>
 <summary>Freeze, release, pass through walls and rewind one body</summary>
@@ -639,9 +639,9 @@ internal static bool RewindOne(ref World world, in PoseHistory history, int body
 
 ### Momentum Relay
 
-<a href="https://github.com/IAFahim/studio#five-physics-scenes"><img src="https://github.com/IAFahim/studio/releases/download/media/py-momentum-relay-v1.png" width="380" alt="A red ball flying towards a stack of purple blocks"></a>
+<a href="https://github.com/IAFahim/studio#five-physics-scenes"><img src="https://github.com/IAFahim/studio/releases/download/media/py-momentum-relay-v1.gif" width="380" alt="A red ball flying towards a stack of purple blocks"></a>
 
-Watch the marble cross the beam and shoot towards the blocks. [Play Momentum Relay in Studio](https://github.com/IAFahim/studio#five-physics-scenes).
+Turn on **Preview** in Timeline and scrub to frame `86` and back, or move **Push toward the sensor** later to delay the launch and gate. [Play Momentum Relay in Studio](https://github.com/IAFahim/studio#five-physics-scenes).
 
 <details>
 <summary>Turn a pressure plate into a launcher</summary>
@@ -679,9 +679,9 @@ internal static bool Launch(ref World world, int plate, int marble)
 
 ### Pinball
 
-<a href="https://github.com/IAFahim/studio#py-physics"><img src="https://github.com/IAFahim/studio/releases/download/media/py-pinball-v1.png" width="380" alt="A silver ball between pink and gold bumpers above two flippers on a midnight blue pinball table"></a>
+<a href="https://github.com/IAFahim/studio#py-physics"><img src="https://github.com/IAFahim/studio/releases/download/media/py-pinball-v1.gif" width="380" alt="A silver ball between pink and gold bumpers above two flippers on a midnight blue pinball table"></a>
 
-Keep the ball in play with the flippers and light the bumpers. [Play Pinball in Studio](https://github.com/IAFahim/studio#py-physics).
+Hold and release **Space** to launch, flip with **Left** and **Right**, nudge with **Up** (three nudges tilt) and press **M** for three balls. [Play Pinball in Studio](https://github.com/IAFahim/studio#py-physics).
 
 <details>
 <summary>Lock a ball to the table and drive a flipper</summary>
@@ -742,9 +742,9 @@ internal static int Bumpers(ref World world, int ball, int firstBumper, int bump
 
 ### Puff Post
 
-<a href="https://github.com/IAFahim/studio#five-physics-scenes"><img src="https://github.com/IAFahim/studio/releases/download/media/py-post-v1.png" width="380" alt="Finn the courier shrinks to fit through a gate over the sea"></a>
+<a href="https://github.com/IAFahim/studio#five-physics-scenes"><img src="https://github.com/IAFahim/studio/releases/download/media/py-post-v1.gif" width="380" alt="Finn the courier shrinks to fit through a gate over the sea"></a>
 
-In Timeline, move the clip that shrinks the courier and see whether he still fits through the gate. [Play Puff Post in Studio](https://github.com/IAFahim/studio#five-physics-scenes).
+Turn on **Preview** in Timeline, drag **Fold at 76** to frame `92` and scrub to `200` to see Finn miss the slot; undo and scrub to `97` to watch him fit. [Play Puff Post in Studio](https://github.com/IAFahim/studio#five-physics-scenes).
 
 <details>
 <summary>Freeze a player for the length of a clip</summary>
@@ -778,9 +778,11 @@ public static void Tick(ref World world, ref Scopes scopes, int body, float jump
 
 </details>
 
-### Prediction and rollback
+### Laggy Race
 
-In the offline lab, open **Multiplayer > Prediction and rollback**. Change **One-way delay** and compare the two cars when the server pushes one sideways. The race example sends inputs to the server and snapshots back to the driver. [Build and play the lab](docs/SHOWCASE.md#build-and-play).
+<a href="https://github.com/IAFahim/studio#laggy-race"><img src="https://github.com/IAFahim/studio/releases/download/media/py-laggy-race-v1.gif" width="380" alt="A gold kart pulling ahead of its cyan server ghost on a bend lined with fruit trees"></a>
+
+Drive three laps against the pink rival with the arrow keys (or **WASD**); the cyan ghost shows where the server sees your kart. Press **L** or drag **Delay** up to 300 ms each way, drag **Loss** up to 30%, press **P** to switch prediction off and feel the delay, and press **R** to race again. [Play Laggy Race in Studio](https://github.com/IAFahim/studio#laggy-race).
 
 <details>
 <summary>Drive through a delayed connection</summary>
