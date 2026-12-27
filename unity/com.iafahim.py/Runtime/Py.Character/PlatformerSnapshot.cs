@@ -30,12 +30,12 @@ namespace Py.Character
             if (!Valid(world, system, controller, fixedAnchors, attachedAnchors)) return false;
             if (!saved) characters = new CharacterSnapshot(packStatefulHits: true);
             system.SaveState(ref characters);
-            standingShapes.Clear();
             if (characters.WriterUsed && !characters.SelectionsEnabled)
             {
                 standingShapes.Resize(system.Count);
                 for (int i = 0; i < system.Count; i++) standingShapes.Ptr[i] = system.StandShapeOf(i);
             }
+            else standingShapes.Clear();
             bodies.CopyFrom(system.Bodies);
             colliders.CopyFrom(system.Colliders);
             platforms.CopyFrom(system.PlatformBodies);

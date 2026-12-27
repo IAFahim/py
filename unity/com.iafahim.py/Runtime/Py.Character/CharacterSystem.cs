@@ -741,18 +741,30 @@ namespace Py.Character
             SaveState(ref snapshot);
             if (selectionsEnabled || snapshot.WriterUsed)
             {
-                snapshot.Shapes.Resize(Count);
-                for (int i = 0; i < Count; i++) snapshot.Shapes.Ptr[i] = Colliders.Ptr[i].Shape;
+                int count = Count;
+                snapshot.Shapes.Reserve(count);
+                snapshot.Shapes.Length = count;
+                var shapes = snapshot.Shapes.Ptr;
+                var colliders = Colliders.Ptr;
+                int i = 0;
+                for (; i <= count - 4; i += 4)
+                {
+                    shapes[i] = colliders[i].Shape;
+                    shapes[i + 1] = colliders[i + 1].Shape;
+                    shapes[i + 2] = colliders[i + 2].Shape;
+                    shapes[i + 3] = colliders[i + 3].Shape;
+                }
+                for (; i < count; i++) shapes[i] = colliders[i].Shape;
             }
+            else snapshot.Shapes.Clear();
         }
 
         internal void SaveState(ref CharacterSnapshot snapshot)
         {
             snapshot.SelectionsEnabled = selectionsEnabled;
-            snapshot.Capsules.Clear();
-            snapshot.Shapes.Clear();
             snapshot.WriterUsed = WriterUsed;
             if (selectionsEnabled) snapshot.Capsules.CopyFrom(Capsules);
+            else snapshot.Capsules.Clear();
             snapshot.States.CopyFrom(States);
             snapshot.RestStates.CopyFrom(RestStates);
             snapshot.Lods.CopyFrom(Lods);
@@ -800,8 +812,19 @@ namespace Py.Character
         {
             if (snapshot.Shapes.Length != 0)
             {
-                Colliders.Resize(snapshot.Shapes.Length);
-                for (int i = 0; i < snapshot.Shapes.Length; i++) Colliders.Ptr[i].Shape = snapshot.Shapes.Ptr[i];
+                int count = snapshot.Shapes.Length;
+                Colliders.Resize(count);
+                var colliders = Colliders.Ptr;
+                var shapes = snapshot.Shapes.Ptr;
+                int i = 0;
+                for (; i <= count - 4; i += 4)
+                {
+                    colliders[i].Shape = shapes[i];
+                    colliders[i + 1].Shape = shapes[i + 1];
+                    colliders[i + 2].Shape = shapes[i + 2];
+                    colliders[i + 3].Shape = shapes[i + 3];
+                }
+                for (; i < count; i++) colliders[i].Shape = shapes[i];
             }
             else if (selectionsEnabled || WriterUsed)
             {
