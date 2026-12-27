@@ -12,7 +12,10 @@ namespace Py
             int index = Joints.Add(joint);
             ref var added = ref Joints.Ptr[index];
             if (servoSeams.Length != 0 || (added.Type == JointType.Hinge && added.EnableDrive != 0 && BoundedServo(added)))
+            {
+                if (servoSeams.Length > index) servoSeams.Length = index;
                 servoSeams.Resize(Joints.Length);
+            }
             if (added.Type == JointType.Grab && added.Enabled != 0 && added.Broken == 0)
             {
                 Wake(added.BodyA);

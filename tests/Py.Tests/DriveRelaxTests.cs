@@ -233,6 +233,55 @@ public class DriveRelaxTests
         finally { w.Dispose(); }
     }
 
+    [Fact]
+    public unsafe void ReplacingAWrappedServoAfterShorteningReplaysExactly()
+    {
+        var w = World.Create(16);
+        try
+        {
+            w.Gravity = V3.Zero;
+            w.SolverIterations = 1;
+            var axis = new V3(1f, 0f, 0f);
+            int shape = w.Shapes.AddBox(V3.Zero, new V3(0.25f), Q.Identity);
+            int bar = w.AddDynamic(shape, new Pose(M.AxisAngle(axis, 3.12f), V3.Zero), 2f, Filter.Default);
+            var servo = Joint.Servo(Joint.World, Pose.Identity, bar, Pose.Identity, 0f, 50f, 5f, 0f);
+            servo.EnableLimit = 1;
+            servo.LowerAngle = -3f;
+            servo.UpperAngle = 3f;
+            var anchor = new Pose(Q.Identity, new V3(0f, 5f, 0f));
+            int quiet = w.AddDynamic(shape, anchor, 2f, Filter.Default);
+            var kept = servo;
+            kept.BodyB = quiet;
+            kept.FrameA = anchor;
+            w.AddJoint(kept);
+            int slot = w.AddJoint(servo);
+            w.Motions[bar].Angular = axis * 500f;
+            w.Step();
+            Assert.Equal(2, w.Joints[slot].Arc);
+            w.Joints.Length = slot;
+            byte* snapshot = stackalloc byte[w.SnapshotSize];
+            w.Capture(snapshot);
+            var hinge = Joint.Hinge(Joint.World, Pose.Identity, bar, Pose.Identity);
+            w.AddJoint(hinge);
+            Span<ulong> live = stackalloc ulong[5];
+            live[0] = w.Digest();
+            for (int i = 1; i < live.Length; i++)
+            {
+                w.Step();
+                live[i] = w.Digest();
+            }
+            w.Restore(snapshot);
+            w.AddJoint(hinge);
+            Assert.Equal(live[0], w.Digest());
+            for (int i = 1; i < live.Length; i++)
+            {
+                w.Step();
+                Assert.Equal(live[i], w.Digest());
+            }
+        }
+        finally { w.Dispose(); }
+    }
+
     [Theory]
     [InlineData(1f)]
     [InlineData(-1f)]
