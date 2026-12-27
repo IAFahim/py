@@ -1380,6 +1380,55 @@ namespace Py.Unity
 
         [TestCase(1)]
         [TestCase(4)]
+        public void ServoReplaysAcrossDetachedTicks(int workers)
+        {
+            var py = PyWorld.Create(16, workers);
+            try
+            {
+                using var ecs = new global::Unity.Entities.World("py servo rollback");
+                var entities = ecs.EntityManager;
+                entities.AddComponentData(entities.CreateEntity(), py);
+                var world = py.Value;
+                world->Gravity = default;
+                world->SolverIterations = 1;
+                var axis = new V3(1f, 0f, 0f);
+                int shape = world->Shapes.AddBox(default, new V3(0.25f), Q.Identity);
+                int pivot = world->AddStatic(shape, Pose.Identity, Filter.Zero);
+                int bar = world->AddDynamic(shape, new Pose(M.AxisAngle(axis, 3.12f), default), 2f, Filter.Zero);
+                world->MotionRef(bar).Angular = axis * 500f;
+                var a = entities.CreateEntity();
+                var b = entities.CreateEntity();
+                entities.AddComponentData(a, new PyBody { Id = pivot });
+                entities.AddComponentData(b, new PyBody { Id = bar });
+                var servo = Joint.Servo(pivot, Pose.Identity, bar, Pose.Identity, 0f, 50f, 5f, 0f);
+                servo.EnableLimit = 1;
+                servo.LowerAngle = -3f;
+                servo.UpperAngle = 3f;
+                var owner = entities.CreateEntity();
+                entities.AddComponentData(owner, new PyJoint { BodyA = a, BodyB = b, Constraint = servo });
+                var systems = new[] { ecs.CreateSystem<PyStepSystem>() };
+                double time = 0;
+                Tick(ecs, systems, 1, ref time);
+                Assert.Less(world->BodyRef(bar).Pose.rot.w, 0f);
+                Assert.AreEqual(0, world->Joints.Length);
+                var link = entities.GetComponentData<PyJoint>(owner);
+                var savedTime = time;
+                byte* snapshot = stackalloc byte[world->SnapshotSize];
+                world->Capture(snapshot);
+                ulong captured = world->Digest();
+                Tick(ecs, systems, 5, ref time);
+                ulong expected = world->Digest();
+                world->Restore(snapshot);
+                entities.SetComponentData(owner, link);
+                Assert.AreEqual(captured, world->Digest());
+                Tick(ecs, systems, 5, ref savedTime);
+                Assert.AreEqual(expected, world->Digest());
+            }
+            finally { py.Dispose(); }
+        }
+
+        [TestCase(1)]
+        [TestCase(4)]
         public void MotorsRespectActorAndJointLifetimesWithoutOwningNativeSlots(int workers)
         {
             var py = PyWorld.Create(16, workers);

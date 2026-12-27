@@ -15,6 +15,7 @@ namespace Py.Unity
         public Entity BodyB;
         public Joint Constraint;
         public int Order;
+        ServoSeam seam;
         Entity previousA;
         Entity previousB;
         int lifetime;
@@ -25,6 +26,8 @@ namespace Py.Unity
 
         internal void ResetImpulses()
         {
+            Constraint.Arc = 0;
+            seam = default;
             Constraint.LinearImpulse = default;
             Constraint.AngularImpulse = default;
             Constraint.AxialImpulse = 0f;
@@ -47,7 +50,7 @@ namespace Py.Unity
                 Constraint.BodyA != a || Constraint.BodyB != b) ResetImpulses();
             Constraint.BodyA = a;
             Constraint.BodyB = b;
-            return world.AddJoint(Constraint);
+            return world.AttachJoint(Constraint, seam);
         }
 
         internal unsafe void Detach(ref World world, int session, int slot)
@@ -57,8 +60,7 @@ namespace Py.Unity
                 ResetImpulses();
                 return;
             }
-            Constraint = world.Joints.Ptr[slot];
-            world.Joints.Length = slot;
+            world.DetachJoint(slot, out Constraint, out seam);
             previousA = BodyA;
             previousB = BodyB;
             lifetime = session;

@@ -11,12 +11,36 @@ namespace Py
         {
             int index = Joints.Add(joint);
             ref var added = ref Joints.Ptr[index];
+            if (servoSeams.Length != 0 || (added.Type == JointType.Hinge && added.EnableDrive != 0 && BoundedServo(added)))
+            {
+                if (servoSeams.Length > index) servoSeams.Length = index;
+                servoSeams.Resize(Joints.Length);
+            }
             if (added.Type == JointType.Grab && added.Enabled != 0 && added.Broken == 0)
             {
                 Wake(added.BodyA);
                 Wake(added.BodyB);
             }
             return index;
+        }
+
+        internal int AttachJoint(in Joint joint, in ServoSeam seam)
+        {
+            int slot = AddJoint(joint);
+            if (joint.Arc == WrappedArc)
+            {
+                if (servoSeams.Length <= slot) servoSeams.Resize(slot + 1);
+                servoSeams.Ptr[slot] = seam;
+            }
+            return slot;
+        }
+
+        internal void DetachJoint(int slot, out Joint joint, out ServoSeam seam)
+        {
+            joint = Joints.Ptr[slot];
+            seam = joint.Arc == WrappedArc && slot < servoSeams.Length ? servoSeams.Ptr[slot] : default;
+            if (servoSeams.Length > slot) servoSeams.Length = slot;
+            Joints.Length = slot;
         }
 
         public readonly int ManifoldCount => dyn.Manifolds.Length;
@@ -221,7 +245,7 @@ namespace Py
                 Lap(10);
                 IntegratePositions(h);
                 Lap(11);
-                SolveJoints(h, jointSoft, false);
+                SolveJoints(h, jointSoft, false, s == subs - 1);
                 SolveContacts(sp, false);
                 Lap(10);
             }
@@ -378,6 +402,7 @@ namespace Py
         void DisposeDynamics()
         {
             Joints.Dispose();
+            servoSeams.Dispose();
             Events.Dispose();
             Transitions.Dispose();
             WarmContacts.Dispose();

@@ -7,6 +7,8 @@ using Unity.Jobs;
 using Unity.Jobs.LowLevel.Unsafe;
 
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Py.Unity.Tests")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Py.Unity.Entities")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Py.Unity")]
 
 namespace Py
 {

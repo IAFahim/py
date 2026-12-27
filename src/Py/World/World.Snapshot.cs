@@ -35,7 +35,8 @@ namespace Py
             public float TouchDistance;
             public float SleepVelocity;
             public float SleepTime;
-            public int Persistent;
+            public ushort Persistent;
+            public ushort ServoSeams;
             public int MaterialPairCount;
         }
 
@@ -51,7 +52,7 @@ namespace Py
 
         public unsafe struct SnapshotLayout
         {
-            public const int Segments = 21;
+            public const int Segments = 22;
             internal SnapshotHeader Header;
             internal PersistentState Persist;
             public fixed long Ptr[Segments];
@@ -93,8 +94,22 @@ namespace Py
             h.TouchDistance = Solver.TouchDistance;
             h.SleepVelocity = Solver.SleepVelocity;
             h.SleepTime = Solver.SleepTime;
-            h.Persistent = Persistent ? 1 : 0;
             return h;
+        }
+
+        readonly int SnapshotSeamCount()
+        {
+            if (servoSeams.Length == 0) return 0;
+            for (int i = 0; i < Joints.Length; i++)
+            {
+                ref readonly var j = ref Joints.Ptr[i];
+                if (j.Arc == WrappedArc || (j.Type == JointType.Hinge && j.EnableDrive != 0 && BoundedServo(j)))
+                {
+                    if (servoSeams.Length < Joints.Length) throw new InvalidOperationException("Add constraints with World.AddJoint before capturing servo state.");
+                    return Joints.Length;
+                }
+            }
+            return 0;
         }
 
         public readonly int SnapshotSize
@@ -117,7 +132,8 @@ namespace Py
                     + Pad((long)freeList.Length * sizeof(int))
                     + Pad((long)ContactCache.Length * sizeof(CachedManifold))
                     + Pad((long)GapCache.Length * sizeof(CachedGap))
-                    + Pad((long)materialPairs.Length * sizeof(MaterialPair)));
+                    + Pad((long)materialPairs.Length * sizeof(MaterialPair))
+                    + Pad((long)SnapshotSeamCount() * sizeof(ServoSeam)));
             }
         }
 
@@ -133,12 +149,13 @@ namespace Py
             k++;
         }
 
-        public readonly void Layout(SnapshotLayout* l) => Layout(l, Persistent);
+        public readonly void Layout(SnapshotLayout* l) => Layout(l, Persistent, SnapshotSeamCount());
 
-        readonly void Layout(SnapshotLayout* l, bool persistent)
+        readonly void Layout(SnapshotLayout* l, bool persistent, int seamCount)
         {
             l->Header = Header();
-            l->Header.Persistent = persistent ? 1 : 0;
+            l->Header.Persistent = (ushort)(persistent ? 1 : 0);
+            l->Header.ServoSeams = (ushort)(seamCount > 0 ? 1 : 0);
             l->Persist.Distance = Solver.PersistentDistance;
             l->Persist.Angle = Solver.PersistentAngle;
             l->Persist.Frames = Solver.PersistentFrames;
@@ -169,6 +186,7 @@ namespace Py
             Segment(l, ref k, ContactCache.Ptr, (long)ContactCache.Length * sizeof(CachedManifold));
             Segment(l, ref k, GapCache.Ptr, (long)GapCache.Length * sizeof(CachedGap));
             Segment(l, ref k, materialPairs.Ptr, (long)materialPairs.Length * sizeof(MaterialPair));
+            Segment(l, ref k, servoSeams.Ptr, (long)seamCount * sizeof(ServoSeam));
         }
 
         public static void CaptureRange(SnapshotLayout* l, byte* dst, long lo, long hi)
@@ -346,6 +364,7 @@ namespace Py
             Size(ref Spans, h->SpanCount);
             Size(ref Pushes, h->PushCount);
             Size(ref Joints, h->JointCount);
+            Size(ref servoSeams, h->ServoSeams != 0 ? h->JointCount : 0);
             Size(ref WarmContacts, h->WarmCount);
             Size(ref Touching, h->TouchCount);
             Size(ref Materials, h->MaterialCount);
@@ -356,7 +375,7 @@ namespace Py
             Size(ref GapCache, persist.Gaps);
             staticStamp = h->StaticStamp;
             SnapshotLayout l;
-            Layout(&l, persistent);
+            Layout(&l, persistent, servoSeams.Length);
             Events.Clear();
             Transitions.Clear();
             spansClean = 0;
