@@ -2,7 +2,7 @@
 
 Every item from here to production readiness, in order. Anyone can take an item: read [AGENTS.md](AGENTS.md) and studio's `libs/README.md` and `libs/BRIEF.md` first, branch, open a pull request, and keep this file current.
 
-- [x] #163. Limited hinge servos follow the reachable arc to in-range targets across wide stops. A solved overshoot survives rollback. The integrated hinge angle distinguishes travel through zero from a stop overshoot. Sleeping keeps the turn. A separate snapshot buffer holds both solved projections for exact pose checks after wake or rollback.
+- [x] #163. Limited hinge servos follow the reachable arc to in-range targets across wide stops. A solved overshoot survives rollback. The integrated hinge angle distinguishes travel through zero from a stop overshoot. Sleeping keeps the turn. The world snapshots solved projections for live native servos. Detached ECS servos carry both projections in PyJoint across slot changes and rollback. Capture and restore agree after shortening the joint buffer.
 
 ## Built against
 

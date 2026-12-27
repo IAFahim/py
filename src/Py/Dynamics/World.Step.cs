@@ -21,6 +21,25 @@ namespace Py
             return index;
         }
 
+        internal int AttachJoint(in Joint joint, in ServoSeam seam)
+        {
+            int slot = AddJoint(joint);
+            if (joint.Arc == WrappedArc)
+            {
+                if (servoSeams.Length <= slot) servoSeams.Resize(slot + 1);
+                servoSeams.Ptr[slot] = seam;
+            }
+            return slot;
+        }
+
+        internal void DetachJoint(int slot, out Joint joint, out ServoSeam seam)
+        {
+            joint = Joints.Ptr[slot];
+            seam = joint.Arc == WrappedArc && slot < servoSeams.Length ? servoSeams.Ptr[slot] : default;
+            if (servoSeams.Length > slot) servoSeams.Length = slot;
+            Joints.Length = slot;
+        }
+
         public readonly int ManifoldCount => dyn.Manifolds.Length;
 
         public readonly Manifold GetManifold(int i) => dyn.Manifolds.Ptr[i];

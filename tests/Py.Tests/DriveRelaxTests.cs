@@ -203,6 +203,37 @@ public class DriveRelaxTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public unsafe void ShortenedJointBufferRestoresItsExactDigest(bool keepHinge)
+    {
+        var w = World.Create(8);
+        try
+        {
+            int box = w.Shapes.AddBox(default, new V3(0.25f), Q.Identity);
+            int bar = w.AddDynamic(box, Pose.Identity, 2f, Filter.Zero);
+            var hinge = Joint.Hinge(Joint.World, Pose.Identity, bar, Pose.Identity);
+            if (keepHinge) w.AddJoint(hinge);
+            var servo = Joint.Servo(Joint.World, Pose.Identity, bar, Pose.Identity, 0f, 50f, 5f, 0f);
+            servo.EnableLimit = 1;
+            servo.LowerAngle = -3f;
+            servo.UpperAngle = 3f;
+            int slot = w.AddJoint(servo);
+            for (int i = 0; i < 8; i++) w.AddJoint(default);
+            w.Step();
+            w.Joints.Length = slot;
+            int size = w.SnapshotSize;
+            byte* snapshot = stackalloc byte[size];
+            w.Capture(snapshot);
+            ulong digest = w.Digest();
+            w.Restore(snapshot, 2);
+            Assert.Equal(size, w.SnapshotSize);
+            Assert.Equal(digest, w.Digest(2));
+        }
+        finally { w.Dispose(); }
+    }
+
+    [Theory]
     [InlineData(1f)]
     [InlineData(-1f)]
     public unsafe void ServoKeepsOnlyTheSolvedOvershootAcrossRollback(float sign)

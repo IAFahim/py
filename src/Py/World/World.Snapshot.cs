@@ -97,6 +97,21 @@ namespace Py
             return h;
         }
 
+        readonly int SnapshotSeamCount()
+        {
+            if (servoSeams.Length == 0) return 0;
+            for (int i = 0; i < Joints.Length; i++)
+            {
+                ref readonly var j = ref Joints.Ptr[i];
+                if (j.Arc == WrappedArc || (j.Type == JointType.Hinge && j.EnableDrive != 0 && BoundedServo(j)))
+                {
+                    if (servoSeams.Length < Joints.Length) throw new InvalidOperationException("Add constraints with World.AddJoint before capturing servo state.");
+                    return Joints.Length;
+                }
+            }
+            return 0;
+        }
+
         public readonly int SnapshotSize
         {
             get
@@ -118,7 +133,7 @@ namespace Py
                     + Pad((long)ContactCache.Length * sizeof(CachedManifold))
                     + Pad((long)GapCache.Length * sizeof(CachedGap))
                     + Pad((long)materialPairs.Length * sizeof(MaterialPair))
-                    + Pad((long)servoSeams.Length * sizeof(ServoSeam)));
+                    + Pad((long)SnapshotSeamCount() * sizeof(ServoSeam)));
             }
         }
 
@@ -134,13 +149,13 @@ namespace Py
             k++;
         }
 
-        public readonly void Layout(SnapshotLayout* l) => Layout(l, Persistent);
+        public readonly void Layout(SnapshotLayout* l) => Layout(l, Persistent, SnapshotSeamCount());
 
-        readonly void Layout(SnapshotLayout* l, bool persistent)
+        readonly void Layout(SnapshotLayout* l, bool persistent, int seamCount)
         {
             l->Header = Header();
             l->Header.Persistent = (ushort)(persistent ? 1 : 0);
-            l->Header.ServoSeams = (ushort)(servoSeams.Length > 0 ? 1 : 0);
+            l->Header.ServoSeams = (ushort)(seamCount > 0 ? 1 : 0);
             l->Persist.Distance = Solver.PersistentDistance;
             l->Persist.Angle = Solver.PersistentAngle;
             l->Persist.Frames = Solver.PersistentFrames;
@@ -171,7 +186,7 @@ namespace Py
             Segment(l, ref k, ContactCache.Ptr, (long)ContactCache.Length * sizeof(CachedManifold));
             Segment(l, ref k, GapCache.Ptr, (long)GapCache.Length * sizeof(CachedGap));
             Segment(l, ref k, materialPairs.Ptr, (long)materialPairs.Length * sizeof(MaterialPair));
-            Segment(l, ref k, servoSeams.Ptr, (long)servoSeams.Length * sizeof(ServoSeam));
+            Segment(l, ref k, servoSeams.Ptr, (long)seamCount * sizeof(ServoSeam));
         }
 
         public static void CaptureRange(SnapshotLayout* l, byte* dst, long lo, long hi)
@@ -360,7 +375,7 @@ namespace Py
             Size(ref GapCache, persist.Gaps);
             staticStamp = h->StaticStamp;
             SnapshotLayout l;
-            Layout(&l, persistent);
+            Layout(&l, persistent, servoSeams.Length);
             Events.Clear();
             Transitions.Clear();
             spansClean = 0;
