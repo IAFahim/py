@@ -56,8 +56,7 @@ namespace Py.Character
             s.StaticRegions = new Buf<StaticRegion>(capacity);
             s.StaticRegionIds = new Buf<int>(M.Max(1, capacity * StaticRegionCapacity));
             s.Capsules = new Buf<CapsuleSelection>(capacity);
-            s.writerUsed = Buf<int>.Exact(1);
-            s.writerUsed.Add(0);
+            s.InitializeWriterFlag();
             s.StaticEpoch = 1;
             s.Rest = CharacterRest.Default;
             return s;
@@ -106,6 +105,7 @@ namespace Py.Character
 
         int AddEntry(int body, in Pose pose, in CharacterCollider collider, in CharacterProperties props)
         {
+            if (!writerUsed.IsCreated) InitializeWriterFlag();
             int i = States.Add(CharacterState.At(pose));
             Props.Add(props);
             Bodies.Add(body);
@@ -608,6 +608,12 @@ namespace Py.Character
             System.MathF.Abs(shape.A.y - shape.Radius) <= M.Max(0.000001f, M.Min(0.001f, shape.B.y * (0.5f * FloatSpacingAtOne))) &&
             shape.B.y + shape.Radius <= float.MaxValue;
 
+        void InitializeWriterFlag()
+        {
+            writerUsed = Buf<int>.Exact(1);
+            writerUsed.Add(0);
+        }
+
         internal readonly bool WriterUsed => writerUsed.IsCreated && Volatile.Read(ref writerUsed.Ptr[0]) != 0;
 
         internal readonly void MarkWriterUsed()
@@ -813,6 +819,7 @@ namespace Py.Character
                 if (selectionsEnabled)
                     for (int i = 0; i < Capsules.Length; i++) Capsules.Ptr[i].Stance = 0;
             }
+            if (!writerUsed.IsCreated && snapshot.States.Length != 0) InitializeWriterFlag();
             if (writerUsed.IsCreated) writerUsed.Ptr[0] = snapshot.WriterUsed ? 1 : 0;
             selectionsEnabled = snapshot.SelectionsEnabled;
             States.CopyFrom(snapshot.States);

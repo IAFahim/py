@@ -8,6 +8,53 @@ public class WriterMemoryCollection { }
 [Collection("Writer memory")]
 public unsafe class PlatformerSnapshotTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DefaultRosterSharesWriterHistoryAcrossCopiesAndRollback(bool useWriter)
+    {
+        using var s = new PlatformerScene();
+        var roster = default(CharacterSystem);
+        var saved = new PlatformerSnapshot();
+        var attached = new Buf<RopeAnchor>();
+        try
+        {
+            s.P.Params.StandShape = s.R.Capsule;
+            s.P.Params.CrouchShape = s.CrouchShape;
+            var writer = new WorldBodyWriter(s.R.W);
+            s.P.ApplyShapes(ref writer, ref roster, 0, 0);
+            Assert.True(saved.TrySave(s.R.World, ref roster, s.P, s.Anchors, attached));
+            Assert.True(saved.TryRestore(s.R.World, ref roster, ref s.P, ref s.Anchors, ref attached));
+            Assert.Equal(0, roster.Count);
+            int actor = s.Add(default);
+            int body = s.R.Body(actor);
+            roster.Attach(s.R.World, body, CharacterProperties.Default);
+            s.P.States[actor].Flags |= PlatformerFlags.Crouched;
+            var copy = roster;
+            if (useWriter) s.P.ApplyShapes(ref writer, ref copy, 0, 1);
+            Assert.Equal(useWriter, roster.WriterUsed);
+            Assert.True(saved.TrySave(s.R.World, ref roster, s.P, s.Anchors, attached));
+            roster.Remove(0);
+            Assert.False(roster.WriterUsed);
+            roster.Dispose();
+            roster = default;
+            Assert.True(saved.TryRestore(s.R.World, ref roster, ref s.P, ref s.Anchors, ref attached));
+            Assert.Equal(useWriter, roster.WriterUsed);
+            Assert.Equal(s.R.Capsule, roster.StandShapeOf(0));
+            Assert.Equal(useWriter ? s.CrouchShape : s.R.Capsule, roster.Colliders[0].Shape);
+            s.P.ApplyShapes(ref writer, ref roster, 0, 1);
+            Assert.True(roster.WriterUsed);
+            roster.Remove(0);
+            Assert.False(roster.WriterUsed);
+        }
+        finally
+        {
+            roster.Dispose();
+            saved.Dispose();
+            attached.Dispose();
+        }
+    }
+
     [Fact]
     public void FirstWriterRangesKeepEveryStandingShape()
     {
