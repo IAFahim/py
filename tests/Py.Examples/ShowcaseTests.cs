@@ -573,12 +573,25 @@ public unsafe class ShowcaseTests
     }
 
     [Fact]
-    public void RubberSlidesFartherOnTheIcyTriangle()
+    public void RemovingTheIceAndRubberRuleLetsRubberSlideFartherOnlyOnIce()
+    {
+        var withRule = SlideRubber(removeRule: false);
+        var withoutRule = SlideRubber(removeRule: true);
+        Assert.True(withoutRule.Ice > withRule.Ice + 1f, $"With rule {withRule.Ice}, without rule {withoutRule.Ice}");
+        Assert.Equal(withRule.Mud, withoutRule.Mud);
+        Assert.True(withoutRule.Ice > withoutRule.Mud + 1f);
+    }
+
+    static (float Ice, float Mud) SlideRubber(bool removeRule)
     {
         var world = World.Create();
         try
         {
-            SurfaceMaterials.AddTerrain(ref world, out ushort rubber);
+            PySurfaces.AddTerrain(ref world, out ushort ice, out ushort rubber);
+            Assert.Equal(0.05f, world.Materials[ice].Friction);
+            Assert.Equal(0.9f, world.Materials[rubber].Friction);
+            if (removeRule) Assert.True(world.RemoveMaterialPair(ice, rubber));
+
             int box = world.Shapes.AddBox(V3.Zero, new V3(0.25f), Q.Identity);
             int AddSlider(float x)
             {
@@ -587,10 +600,10 @@ public unsafe class ShowcaseTests
                 return id;
             }
 
-            int ice = AddSlider(-5f);
-            int road = AddSlider(5f);
+            int onIce = AddSlider(-5f);
+            int onMud = AddSlider(5f);
             for (int i = 0; i < 60; i++) world.Step();
-            Assert.True(world.Bodies[ice].Pose.pos.z > world.Bodies[road].Pose.pos.z + 1f);
+            return (world.Bodies[onIce].Pose.pos.z, world.Bodies[onMud].Pose.pos.z);
         }
         finally
         {

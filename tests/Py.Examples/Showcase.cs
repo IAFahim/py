@@ -420,3 +420,26 @@ internal static class Momentum
         return false;
     }
 }
+
+internal static class PySurfaces
+{
+    public static int AddTerrain(ref World world, out ushort iceId, out ushort rubberId)
+    {
+        var ice = Material.Default;
+        ice.Friction = 0.05f;
+        iceId = world.AddMaterial(ice);
+        var mud = Material.Default;
+        mud.Friction = 1.5f;
+        ushort mudId = world.AddMaterial(mud);
+        var rubber = Material.Default;
+        rubber.Friction = 0.9f;
+        rubberId = world.AddMaterial(rubber);
+
+        V3[] vertices = { new V3(-8, 0, -8), new V3(-8, 0, 8), new V3(8, 0, -8), new V3(8, 0, 8) };
+        int[] indices = { 0, 1, 2, 2, 1, 3 };
+        ushort[] surfaces = { iceId, mudId };
+        int mesh = world.Shapes.AddMesh(vertices, indices, surfaces);
+        world.SetMaterialPair(iceId, rubberId, friction: 0.9f, restitution: 0f);
+        return world.AddStatic(mesh, Pose.Identity, Filter.Default);
+    }
+}

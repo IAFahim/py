@@ -154,7 +154,7 @@ internal static void SetUpdateRates(ref CharacterSystem crowd, V3 camera)
 
 <a href="https://github.com/IAFahim/studio#five-physics-scenes"><img src="https://github.com/IAFahim/studio/releases/download/media/py-slalom-lab-v1.gif" width="380" alt="A red kart weaving between cones on a track"></a>
 
-Turn on **Preview** in Timeline and scrub the playhead, or lower **Brake pressure** on **Park inside the box** from `0.96` to `0.24` and scrub to frame `299` to watch the kart overshoot. [Play Slalom Lab in Studio](https://github.com/IAFahim/studio#five-physics-scenes).
+Turn on **Preview** in Timeline and scrub the playhead, or lower **Pressure** on **Park inside the box** from `0.96` to `0.24` and scrub to frame `299` to watch the kart overshoot. [Play Slalom Lab in Studio](https://github.com/IAFahim/studio#five-physics-scenes).
 
 <details>
 <summary>Drive a car for a fixed number of ticks</summary>
@@ -223,26 +223,31 @@ public static unsafe class Cars
 
 <a href="https://github.com/IAFahim/studio#py-physics"><img src="https://github.com/IAFahim/studio/releases/download/media/py-surfaces-v1.gif" width="380" alt="Cars and crates braking on blue ice, brown mud and green grass"></a>
 
-Press **Space** to launch the crates and cars across ice, mud and grass. Open **Surface settings**, delete the **Ice and Rubber** pair rule and press **Space** to see rubber slide on ice. [Play Py Surfaces in Studio](https://github.com/IAFahim/studio#py-physics).
+Press **Space** to launch the crates and cars across ice, mud and grass. Stop Play, open **Surface settings** and delete the Ice and Rubber entry under **Pairs**. Play again to see the rubber crate slide farther on ice. [Play Py Surfaces in Studio](https://github.com/IAFahim/studio#py-physics).
 
 <details>
 <summary>Give two triangles different grip</summary>
 
-The first triangle is ice. Put the rubber material on a sliding block. Its friction on ice comes from the pair rule.
+The first triangle is ice and the second is mud. Give the block the rubber material. On ice the pair rule sets its friction to `0.9`. Remove the rule with `world.RemoveMaterialPair(iceId, rubberId)` and launch again. The friction drops to the geometric mean of ice and rubber, about `0.21`, so the block slides farther.
 
 ```csharp
-public static int AddTerrain(ref World world, out ushort rubberId)
+public static int AddTerrain(ref World world, out ushort iceId, out ushort rubberId)
 {
     var ice = Material.Default;
     ice.Friction = 0.05f;
-    ushort iceId = world.AddMaterial(ice);
-    rubberId = world.AddMaterial(Material.Default);
+    iceId = world.AddMaterial(ice);
+    var mud = Material.Default;
+    mud.Friction = 1.5f;
+    ushort mudId = world.AddMaterial(mud);
+    var rubber = Material.Default;
+    rubber.Friction = 0.9f;
+    rubberId = world.AddMaterial(rubber);
 
     V3[] vertices = { new V3(-8, 0, -8), new V3(-8, 0, 8), new V3(8, 0, -8), new V3(8, 0, 8) };
     int[] indices = { 0, 1, 2, 2, 1, 3 };
-    ushort[] surfaces = { iceId, 0 };
+    ushort[] surfaces = { iceId, mudId };
     int mesh = world.Shapes.AddMesh(vertices, indices, surfaces);
-    world.SetMaterialPair(rubberId, iceId, friction: 0.08f, restitution: 0.1f);
+    world.SetMaterialPair(iceId, rubberId, friction: 0.9f, restitution: 0f);
     return world.AddStatic(mesh, Pose.Identity, Filter.Default);
 }
 ```
