@@ -2,7 +2,8 @@
 
 Every item from here to production readiness, in order. Anyone can take an item: read [AGENTS.md](AGENTS.md) and studio's `libs/README.md` and `libs/BRIEF.md` first, branch, open a pull request, and keep this file current.
 
-- [x] #164. Share retained filter snapshots across refits, reset exposures on restore and bound dynamic checks to 512. Cover copied queries, static shortcuts and dense fallback. [32- and 1024-ray measurements](docs/PERF.md#retained-filters).
+- [x] #164. Share retained filter snapshots across refits, keep exposures in surviving slots across restore and bound dynamic checks to 512. Cover copied queries, static shortcuts and dense fallback. [32- and 1024-ray measurements](docs/PERF.md#retained-filters).
+- [x] #163. Limited hinge servos follow the reachable arc to in-range targets across wide stops. A solved overshoot survives rollback. The integrated hinge angle distinguishes travel through zero from a stop overshoot. Sleeping keeps the turn. The world snapshots solved projections for live native servos. Detached ECS servos carry both projections in PyJoint across slot changes and rollback. Capture and restore agree after shortening the joint buffer and reusing a wrapped servo slot with AddJoint.
 
 ## Built against
 
@@ -224,6 +225,9 @@ Also: determinism across .NET JIT, NativeAOT and the netstandard2.1 build (same 
 
 ## 8. Unity adapter (later)
 
+- [x] #166. Deliver trigger and solid contact enter and leave transitions to independent entity buffers after the fixed step. Preserve the previous entity version for retired bodies and reset delivery on world replacement.
+- [x] #166. Clear buffers during owner collection and filter each transition by current buffer subscriptions. Recheck retired owners through ECS when their body slots change.
+
 A thin package that maps py's types to Unity.Mathematics by layout, reads and writes ECS components, can run py's world on Burst, and can swap py's query backend for Unity Physics' `CollisionWorld` behind the same collector interfaces. No logic lives there.
 
 Landed on `core/unity` (details and the step-by-step Unity check in `docs/UNITY.md`):
@@ -356,3 +360,4 @@ Next, from the gaps the first twelve left:
 - [ ] Batch `ForgetContacts` for many collision-slot changes in one tick (today one scan of the warm contacts per changed body).
 - [x] [py tour](docs/TOUR.md): `dotnet run -c Release --project tools/Py.Tour` shows and checks determinism on 1 to 8 workers, rewind and delta sync, speed at scale with zero allocations, every shape kind on heightfield and mesh geometry, queries, events, joints, ragdolls, gameplay volumes, character crowds, platformer moves (jumps, dash, wall run, ledge, jump pad, rope), multiplayer (prediction over a lossy link, quantised state sync, lag compensation) and car fleets. The gate runs the quick tour in `TourTests`.
 - [x] `World.CaptureDelta` overload that takes the scratch and delta buffer lengths and returns -1 instead of writing past them when the snapshot has grown since the buffers were sized (found by the py tour: 256 crates grew a snapshot from 52 KB to 228 KB in 120 ticks).
+- [x] **README examples for all 18 game ideas** (py #162, Studio #52–#61). All 18 rows link to the 16 shipped moving Studio GIF previews (including Laggy Race with laps/places, verified Studio anchors and launch actions, and exported scene JSON loading), verified by `GuideSyncTests` and `ShowcaseTests` (`dotnet test tests/Py.Examples -c Release`). Py Surfaces checks the Ice and Rubber rule against the same launch after removal, with mud as a control. Slalom Lab uses the clip’s Pressure field.

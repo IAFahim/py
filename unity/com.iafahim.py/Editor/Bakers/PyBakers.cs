@@ -33,7 +33,12 @@ namespace Py.Unity
             var t = GetComponent<Transform>();
             var definition = body.ToDefinition(t.position, t.rotation, t.lossyScale);
             var flags = definition.Mode == PyBodyMode.Static ? TransformUsageFlags.None : TransformUsageFlags.Dynamic | TransformUsageFlags.WorldSpace;
-            AddComponent(GetEntity(flags), definition);
+            var entity = GetEntity(flags);
+            AddComponent(entity, definition);
+            if (definition.ReportTriggers != 0 || definition.Material.Response == CollisionResponse.RaiseTriggerEvents)
+                AddBuffer<PyTriggerEvent>(entity);
+            if (definition.Material.Response == CollisionResponse.CollideRaiseEvents)
+                AddBuffer<PyContactEvent>(entity);
         }
     }
 

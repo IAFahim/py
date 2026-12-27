@@ -50,6 +50,14 @@ namespace Py
                 ref var j = ref Joints.Ptr[i];
                 ref var jp = ref dyn.JointPreps.Ptr[i];
                 jp = default;
+                byte previousArc = j.Arc;
+                ServoSeam seam = default;
+                if (previousArc == WrappedArc && i < servoSeams.Length)
+                {
+                    seam = servoSeams.Ptr[i];
+                    servoSeams.Ptr[i] = default;
+                }
+                j.Arc = FreeArc;
                 j.StepImpulse = 0f;
                 if (j.Enabled == 0 || j.Broken != 0) continue;
                 bool hasA = j.BodyA >= 0 && j.BodyA < Bodies.Length && bodies[j.BodyA].IsAlive;
@@ -59,7 +67,15 @@ namespace Py
                 int ib = hasB ? SolverIndex(j.BodyB) : 0;
                 ref var A = ref sb[ia];
                 ref var B = ref sb[ib];
-                if (A.InvMass == 0f && B.InvMass == 0f && M.LengthSq(A.InvI.c0) + M.LengthSq(B.InvI.c0) == 0f) continue;
+                if (A.InvMass == 0f && B.InvMass == 0f && M.LengthSq(A.InvI.c0) + M.LengthSq(B.InvI.c0) == 0f)
+                {
+                    if (previousArc == WrappedArc && i < servoSeams.Length && ((hasA && IsSleeping(j.BodyA)) || (hasB && IsSleeping(j.BodyB))))
+                    {
+                        j.Arc = WrappedArc;
+                        servoSeams.Ptr[i] = seam;
+                    }
+                    continue;
+                }
                 var poseA = hasA ? bodies[j.BodyA].Pose : Pose.Identity;
                 var poseB = hasB ? bodies[j.BodyB].Pose : Pose.Identity;
                 var pa = poseA.Apply(j.FrameA.pos);
@@ -87,8 +103,21 @@ namespace Py
                         var aB = qb * AxisX;
                         jp.Align0 = M.Cross(jp.Axis, aB);
                         var yB = qb * AxisY;
-                        jp.Angle0 = M.Atan2(M.Dot(M.Cross(jp.Perp1, yB), jp.Axis), M.Dot(jp.Perp1, yB));
-                        if (j.EnableDrive != 0) DriveRates(j.Drive, h, ref jp);
+                        float sine = M.Dot(M.Cross(jp.Perp1, yB), jp.Axis);
+                        float cosine = M.Dot(jp.Perp1, yB);
+                        jp.Angle0 = M.Atan2(sine, cosine);
+                        if (j.EnableDrive != 0)
+                        {
+                            if (BoundedServo(j))
+                            {
+                                if (servoSeams.Length != n) servoSeams.Resize(n);
+                                if (previousArc == WrappedArc && seam.Sine == sine && seam.Cosine == cosine)
+                                    jp.Angle0 += jp.Angle0 < 0f ? M.TwoPi : -M.TwoPi;
+                                if (ib == 0) jp.QB = qb;
+                                j.Arc = DirectArc;
+                            }
+                            DriveRates(j.Drive, h, ref jp);
+                        }
                         break;
                     }
                     case JointType.Dof:
@@ -445,17 +474,19 @@ namespace Py
         {
             Joints = Joints.Ptr,
             Preps = dyn.JointPreps.Ptr,
+            Seams = servoSeams.Ptr,
             Bodies = dyn.SolverBodies.Ptr,
             States = dyn.States.Ptr,
             H = h,
             Soft = soft
         };
 
-        void RunJoints(float h, Soft soft, int phase)
+        void RunJoints(float h, Soft soft, int phase, bool finalRelax = false)
         {
             if (Joints.Length == 0) return;
             var s = dyn.Shared;
             var job = JointJobFor(h, soft);
+            job.FinalRelax = finalRelax;
             if (dyn.JointStages == 0)
             {
                 if (phase == StepPhase.JointWarmStart) WarmStartJointRange(job, 0, Joints.Length);
@@ -482,7 +513,7 @@ namespace Py
 
         void WarmStartJoints(float h, Soft soft) => RunJoints(h, soft, StepPhase.JointWarmStart);
 
-        void SolveJoints(float h, Soft soft, bool useBias) => RunJoints(h, soft, useBias ? StepPhase.JointSolve : StepPhase.JointRelax);
+        void SolveJoints(float h, Soft soft, bool useBias, bool finalRelax = false) => RunJoints(h, soft, useBias ? StepPhase.JointSolve : StepPhase.JointRelax, finalRelax);
 
         internal static void JointGroupRange(in JointJob job, int firstGroup, int endGroup, int phase)
         {
@@ -594,6 +625,11 @@ namespace Py
             ref var SB = ref *pb;
             float h = job.H;
             SolveJoint(ref j, ref jp, ref SA, A, ref SB, B, h, 1f / h, job.Soft, useBias);
+            if (job.FinalRelax && j.Arc != FreeArc)
+            {
+                float predicted = jp.Angle0 + M.Dot(SB.Th - SA.Th, jp.Axis);
+                if (MathF.Abs(predicted) > M.HalfPi) SaveSolvedSeam(ref j, jp, A, B, predicted, ref job.Seams[i]);
+            }
             if (!useBias)
                 j.StepImpulse += j.Type == JointType.Distance
                     ? MathF.Abs(j.AxialImpulse + j.LowerImpulse - j.UpperImpulse)
@@ -711,6 +747,30 @@ namespace Py
             return -mass * gdot;
         }
 
+        const byte FreeArc = 0;
+        const byte DirectArc = 1;
+        const byte WrappedArc = 2;
+
+        static void SaveSolvedSeam(ref Joint j, in JointPrep jp, in SolverBody a, in SolverBody b, float predicted, ref ServoSeam seam)
+        {
+            var axis = jp.Axis;
+            var yA = jp.Perp1;
+            if (jp.A != 0)
+            {
+                var qa = a.Rot * j.FrameA.rot;
+                axis = qa * AxisX;
+                yA = qa * AxisY;
+            }
+            var qb = jp.B == 0 ? jp.QB : b.Rot * j.FrameB.rot;
+            var yB = qb * AxisY;
+            float sine = M.Dot(M.Cross(yA, yB), axis);
+            if ((sine < 0f) == (predicted < 0f)) return;
+            float cosine = M.Dot(yA, yB);
+            seam.Sine = sine;
+            seam.Cosine = cosine;
+            j.Arc = WrappedArc;
+        }
+
         static void SolveHinge(ref Joint j, ref JointPrep jp, ref BodyState SA, in SolverBody A, ref BodyState SB, in SolverBody B, Soft soft, bool useBias, float h, float invH)
         {
             var axis = jp.Axis;
@@ -764,6 +824,11 @@ namespace Py
             if (j.EnableDrive != 0) HingeDrive(ref j, ref jp, ref SA, A, ref SB, B, axis, soft, useBias, h);
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static bool BoundedServo(in Joint j) =>
+            j.EnableLimit != 0 && j.UpperAngle - j.LowerAngle > M.Pi && (j.LowerAngle > -M.Pi || j.UpperAngle < M.Pi) &&
+            j.Drive.TargetPosition >= j.LowerAngle && j.Drive.TargetPosition <= j.UpperAngle;
+
         static void HingeDrive(ref Joint j, ref JointPrep jp, ref BodyState SA, in SolverBody A, ref BodyState SB, in SolverBody B, V3 axis, Soft soft, bool useBias, float h)
         {
             float invMass = M.Dot(axis, A.InvI * axis) + M.Dot(axis, B.InvI * axis);
@@ -771,7 +836,7 @@ namespace Py
             if (k <= 0f) return;
             float angle = jp.Angle0 + M.Dot(SB.Th - SA.Th, axis);
             float target = j.Drive.TargetPosition;
-            float e = WrapAngle(angle - target);
+            float e = j.Arc != FreeArc ? angle - target : WrapAngle(angle - target);
             float cdot = M.Dot(SB.W - SA.W, axis);
             float l = -(cdot + e * jp.DriveBeta + j.AxialImpulse * jp.DriveGamma) / k;
             float acc = j.AxialImpulse + l;

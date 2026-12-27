@@ -87,6 +87,12 @@ namespace Py
         public float Impulse;
     }
 
+    struct ServoSeam
+    {
+        public float Sine;
+        public float Cosine;
+    }
+
     struct JointPrep
     {
         public int A;
@@ -116,6 +122,7 @@ namespace Py
     {
         public Joint* Joints;
         public JointPrep* Preps;
+        public ServoSeam* Seams;
         public SolverBody* Bodies;
         public BodyState* States;
         public int* Order;
@@ -123,6 +130,7 @@ namespace Py
         public float H;
         public Soft Soft;
         public bool Lanes;
+        public bool FinalRelax;
     }
 
     struct Soft

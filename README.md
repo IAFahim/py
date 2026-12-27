@@ -16,43 +16,834 @@ To see it work before you read further, run `dotnet run -c Release --project too
 
 ## What you can make
 
+Pick a game mechanic, then open the code under its demo. In [Studio](https://github.com/IAFahim/studio#the-demos), open **Studio > Demos** and search for the card name. For the [five physics scenes](https://github.com/IAFahim/studio#five-physics-scenes) (Timeline scenes: Switchback, Clockwork Cascade, Momentum Relay, Slalom Lab and Puff Post), click **Build and open** (or **Open** once built), turn on **Preview** in Timeline and drag the playhead — or export them to run on a .NET server ([Run a physics scene on a server](https://github.com/IAFahim/studio#run-a-physics-scene-on-a-server)). For the other [py demos](https://github.com/IAFahim/studio#py-physics), run **Set Up All Demos** (or `./s g`), then click **Play** on the card, or click **Open** and its settings button to tune numbers. For Unity Entities scenes like Playground, see [Export a physics scene](#export-a-physics-scene) and Studio's [Export JSON guide](https://github.com/IAFahim/studio/blob/main/docs/export-guide.md).
+
 <table>
 <tr>
-<td valign="top" width="50%"><img src="https://github.com/IAFahim/studio/releases/download/media/py-switchback-v1.png" width="380" alt="A round robot in the air between a swinging platform and the finish flag, in front of orange mountains"><br><b>A platformer</b><br>Jump onto a moving ferry, dash and duck.</td>
-<td valign="top" width="50%"><img src="https://github.com/IAFahim/studio/releases/download/media/py-slalom-lab-v1.png" width="380" alt="A red kart weaving between cones on a track"><br><b>A driving game</b><br>Steer a kart through three gates and park it.</td>
-</tr>
-<tr>
-<td valign="top" width="50%"><img src="https://github.com/IAFahim/studio/releases/download/media/py-clockwork-cascade-v1.png" width="380" alt="A clockwork pendulum knocking over the first of ten dominoes"><br><b>A chain reaction</b><br>A pendulum swings into ten dominoes.</td>
-<td valign="top" width="50%"><img src="https://github.com/IAFahim/studio/releases/download/media/py-momentum-relay-v1.png" width="380" alt="A red ball flying towards a stack of purple blocks"><br><b>A puzzle machine</b><br>A ball rolls over a sensor, which launches it and opens a gate.</td>
+<td valign="top" width="50%"><a href="https://github.com/IAFahim/studio#five-physics-scenes"><img src="https://github.com/IAFahim/studio/releases/download/media/py-switchback-v1.gif" width="380" alt="A round robot in the air between a swinging platform and the finish flag, in front of orange mountains"></a><br><b>Switchback</b><br>Jump onto a moving ferry, dash and duck.</td>
+<td valign="top" width="50%"><a href="https://github.com/IAFahim/studio#five-physics-scenes"><img src="https://github.com/IAFahim/studio/releases/download/media/py-clockwork-cascade-v1.gif" width="380" alt="A clockwork pendulum knocking over the first of ten dominoes"></a><br><b>Clockwork Cascade</b><br>A pendulum swings into ten dominoes.</td>
 </tr>
 </table>
 
-You can play these four in [Studio](https://github.com/IAFahim/studio#five-physics-scenes), where py works together with [tl](https://github.com/IAFahim/tl).
-
-py gives you blocks, and you put them together. The art, the sound, the controls and the rules come from your game or from [the other Studio libraries](#what-py-leaves-to-other-libraries-and-to-you). The last column opens code that already runs.
-
-| You want | Put these blocks together | Code that runs |
-|---|---|---|
-| A hero who jumps, dashes, climbs, glides, swims and swings on ropes | [Platformer moves](#platformer-moves), [water](#forces-water-wind-and-gravity), [gravity zones](#forces-water-wind-and-gravity) | [Platformer tour](tools/Py.Tour/Platformer.cs) |
-| A crowd of thousands | [Walking characters](#walking-characters), with far ones updated less often | [Crowd tour](tools/Py.Tour/Characters.cs) |
-| A racing game | [Cars and races](#cars-and-races), grip per surface | [Fleet tour](tools/Py.Tour/Vehicles.cs), [race tests](tests/Py.Vehicles.Tests/RaceTests.cs) |
-| Vehicles and machines built from loose parts, like a cart with motor wheels or a raft | [Welds and motor hinges](#joints), [water](#forces-water-wind-and-gravity), pushes | [Joint blocks](tests/Py.Examples/Start.cs), [motors and water](tests/Py.Examples/Gameplay.cs) |
-| Doors, lifts and conveyor belts | [Hinges, sliders and ropes](#joints), [bodies you move yourself](#bodies) | [Joint tour](tools/Py.Tour/Joints.cs), [conveyor test](tests/Py.Tests/BlockTests.cs) |
-| Picking things up, carrying, towing and throwing them | [Grab joint](#joints) | [Grab guide](docs/GETTING_STARTED.md#grab-carry-or-tow-a-body) |
-| A sword, flail or whip in an animated hand | [Follow a bone](#bodies), [chains](#joints), [stiff ropes](#ropes-and-cloth) | [Bone recipes](docs/GETTING_STARTED.md#8-attaching-items-to-bones) |
-| Explosions and walls that break | [Explosions](#forces-water-wind-and-gravity), [breaking things](#breaking-things) | [Gameplay tour](tools/Py.Tour/Gameplay.cs) |
-| Boats, rivers, and things that float or sink | [Water with a current](#forces-water-wind-and-gravity) | [Water tests](tests/Py.Tests/VolumeTests.cs) |
-| Small planets to walk around, or gravity that flips | [Gravity zones](#forces-water-wind-and-gravity), [platformer moves](#platformer-moves) | [Planet test](tests/Py.Character.Tests/PlatformerTests.cs) |
-| Flags, nets and hanging ropes | [Ropes and cloth](#ropes-and-cloth), wind | [Rope recipes](docs/GETTING_STARTED.md#9-ropes-and-chains) |
-| Characters who stumble, react to hits and fall | [Ragdolls](#ragdolls) | [Powered ragdoll](tests/Py.Examples/PoweredRagdoll.cs) |
-| Arrows, grenades that bounce, and bullets | [Projectiles](#projectiles), [bullet bodies](#bodies) | [Shooting](tests/Py.Examples/Gameplay.cs) |
-| Time powers: rewind everything, freeze one object, walk through a wall for a second | [Rewind and time](#rewind-and-time) | [Rewind](tests/Py.Examples/Start.cs), [freeze and ghost](tests/Py.Examples/Timeline.cs) |
-| Pressure plates, see-saws, dominoes and marble runs | [Triggers and surfaces](#touching-and-surfaces), [hinges](#joints) | [Events tour](tools/Py.Tour/Events.cs) |
-| A 2D game | [A joint that locks bodies to a plane](#joints) | [Planar test](tests/Py.Tests/BlockTests.cs) |
-| Online games with rollback or a server in charge | [Multiplayer](#multiplayer-blocks) | [Netcode tour](tools/Py.Tour/Netcode.cs) |
-| Cutscenes and combat moves where a timeline drives the physics | [Timelines](#timelines) | [Timeline blocks](tests/Py.Examples/Timeline.cs) |
+| You want | Put these blocks together | Demo and C# | More code |
+|---|---|---|---|
+| A hero who jumps, dashes, climbs, glides, swims and swings on ropes | [Platformer moves](#platformer-moves), [water](#forces-water-wind-and-gravity), [gravity zones](#forces-water-wind-and-gravity) | [Pip's Island](#pips-island) | [Platformer tour](tools/Py.Tour/Platformer.cs) |
+| A crowd of thousands | [Walking characters](#walking-characters), with far ones updated less often | [Stampede](#stampede) | [Crowd tour](tools/Py.Tour/Characters.cs) |
+| A racing game | [Cars and races](#cars-and-races), grip per surface | [Slalom Lab](#slalom-lab), [Py Surfaces](#py-surfaces), [Laggy Race](#laggy-race) | [Fleet tour](tools/Py.Tour/Vehicles.cs), [race tests](tests/Py.Vehicles.Tests/RaceTests.cs) |
+| Vehicles and machines built from loose parts, like a cart with motor wheels or a raft | [Welds and motor hinges](#joints), [water](#forces-water-wind-and-gravity), pushes | [Raft Rapids](#raft-rapids) | [Joint blocks](tests/Py.Examples/Start.cs), [motors and water](tests/Py.Examples/Gameplay.cs) |
+| Doors, lifts and conveyor belts | [Hinges, sliders and ropes](#joints), [bodies you move yourself](#bodies) | [Parcel Factory](#parcel-factory) | [Joint tour](tools/Py.Tour/Joints.cs), [conveyor test](tests/Py.Tests/BlockTests.cs) |
+| Picking things up, carrying, towing and throwing them | [Grab joint](#joints) | [Py Grab](#py-grab) | [Grab guide](docs/GETTING_STARTED.md#grab-carry-or-tow-a-body) |
+| A sword, flail or whip in an animated hand | [Follow a bone](#bodies), [chains](#joints), [stiff ropes](#ropes-and-cloth) | [Stunt Dummies](#stunt-dummies) | [Bone recipes](docs/GETTING_STARTED.md#8-attaching-items-to-bones) |
+| Explosions and walls that break | [Explosions](#forces-water-wind-and-gravity), [breaking things](#breaking-things) | [Smash Yard](#smash-yard) | [Gameplay tour](tools/Py.Tour/Gameplay.cs) |
+| Boats, rivers, and things that float or sink | [Water with a current](#forces-water-wind-and-gravity) | [Raft Rapids](#raft-rapids) | [Water tests](tests/Py.Tests/VolumeTests.cs) |
+| Small planets to walk around, or gravity that flips | [Gravity zones](#forces-water-wind-and-gravity), [platformer moves](#platformer-moves) | [Pip's Island](#pips-island) | [Planet test](tests/Py.Character.Tests/PlatformerTests.cs) |
+| Flags, nets and hanging ropes | [Ropes and cloth](#ropes-and-cloth), wind | [Raft Rapids](#raft-rapids), [Stunt Dummies](#stunt-dummies) | [Rope recipes](docs/GETTING_STARTED.md#9-ropes-and-chains) |
+| Characters who stumble, react to hits and fall | [Ragdolls](#ragdolls) | [Stunt Dummies](#stunt-dummies) | [Powered ragdoll](tests/Py.Examples/PoweredRagdoll.cs) |
+| Arrows, grenades that bounce, and bullets | [Projectiles](#projectiles), [bullet bodies](#bodies) | [Smash Yard](#smash-yard) | [Shooting](tests/Py.Examples/Gameplay.cs) |
+| Time powers like rewinding, freezing one object or walking through a wall | [Rewind and time](#rewind-and-time) | [Time Lab](#time-lab) | [Rewind](tests/Py.Examples/Start.cs), [freeze and ghost](tests/Py.Examples/Timeline.cs) |
+| Pressure plates, see-saws, dominoes and marble runs | [Triggers and surfaces](#touching-and-surfaces), [hinges](#joints) | [Momentum Relay](#momentum-relay) | [Events tour](tools/Py.Tour/Events.cs) |
+| A 2D game | [A joint that locks bodies to a plane](#joints) | [Pinball](#pinball) | [Planar test](tests/Py.Tests/BlockTests.cs) |
+| Online games with rollback or a server in charge | [Multiplayer](#multiplayer-blocks) | [Laggy Race](#laggy-race) | [Netcode tour](tools/Py.Tour/Netcode.cs) |
+| Cutscenes and combat moves where a timeline drives the physics | [Timelines](#timelines) | [Puff Post](#puff-post) | [Timeline blocks](tests/Py.Examples/Timeline.cs) |
 
 [docs/MECHANICS.md](docs/MECHANICS.md) goes the other way: it starts from one player action and shows which blocks to use.
+
+From the repository root, run `dotnet test tests/Py.Examples -c Release`. Use `System`, `Py`, `Py.Character` and `Py.Vehicles`. Keep the helpers for each example in the same class. Open the [example methods](tests/Py.Examples/Showcase.cs) and [their tests](tests/Py.Examples/ShowcaseTests.cs) for the setup, tick order and cleanup.
+
+### Pip's Island
+
+<a href="https://github.com/IAFahim/studio#pips-island"><img src="https://github.com/IAFahim/studio/releases/download/media/py-pips-island-v1.gif" width="380" alt="Pip approaching the rope from the rocks"></a>
+
+Press **2** for a tour or **1** to race (**R** goes back to the last flag). Hold **D** to climb vines, hold **Space** to glide across the bay, swim, press **E** to swing on the rope, wall-jump and walk around the moon. [Play Pip's Island in Studio](https://github.com/IAFahim/studio#pips-island).
+
+<details>
+<summary>Climb a tagged wall</summary>
+
+Give the wall and the controller the same tag. Set `moves.Inputs[pip].Move` to `V3.Forward` and walk into the wall.
+
+```csharp
+internal const byte Climbable = 1;
+
+internal static void AddVines(ref World world, V3 center, V3 halfSize)
+{
+    var vines = Material.Default;
+    vines.CustomTags = Climbable;
+    int wall = world.Shapes.AddBox(V3.Zero, halfSize, Q.Identity);
+    world.AddStatic(wall, new Pose(Q.Identity, center), Filter.Default, world.AddMaterial(vines));
+}
+
+internal static int AddPip(ref World world, ref CharacterSystem characters, ref PlatformerSystem moves, V3 at)
+{
+    int capsule = world.Shapes.AddCapsule(new V3(0f, 0.5f, 0f), new V3(0f, 1.5f, 0f), 0.5f);
+    moves.Params.ClimbTag = Climbable;
+    moves.Add(V3.Up);
+    return characters.Add(ref world, capsule, new Pose(Q.Identity, at), Filter.Default, CharacterProperties.Default);
+}
+
+internal static void Tick(ref World world, ref CharacterSystem characters, ref CharacterContext ctx,
+    ref PlatformerSystem moves, in VolumeSet volumes, in Buf<JumpPad> pads, in Buf<V3> ropes)
+{
+    moves.Tick(ref world, ref characters, ref ctx, PlatformerEnv.From(volumes, pads, ropes), world.FixedDelta);
+    world.Step();
+}
+```
+
+[See the test](tests/Py.Examples/ShowcaseTests.cs#L179)
+
+</details>
+
+<details>
+<summary>Walk around a moon</summary>
+
+Use the controller from the climbing example. A point gravity zone pulls towards the centre of the sphere. The controller uses that pull to decide which way is up.
+
+```csharp
+internal static void AddMoon(ref World world, ref VolumeSet volumes, V3 center, float radius)
+{
+    int rock = world.Shapes.AddSphere(V3.Zero, radius);
+    world.AddStatic(rock, new Pose(Q.Identity, center), Filter.Default);
+    volumes.Gravity.Add(new GravityZone
+    {
+        Kind = GravityKind.Point, Center = center, Radius = radius * 2.5f,
+        Strength = 30f, Falloff = Falloff.Constant, Filter = Filter.Default,
+    });
+}
+```
+
+[See the test](tests/Py.Examples/ShowcaseTests.cs#L211)
+
+</details>
+
+### Stampede
+
+<a href="https://github.com/IAFahim/studio#stampede"><img src="https://github.com/IAFahim/studio/releases/download/media/py-stampede-v1.gif" width="380" alt="Thousands of colourful Pips chasing an ice cream truck up the park steps"></a>
+
+Drag the ice cream truck through the park, press **J** to jump and use the slider for 100 to 10,000 runners. Press **L** to update distant runners less often and watch **ms / step**. [Play Stampede in Studio](https://github.com/IAFahim/studio#stampede).
+
+<details>
+<summary>Steer a thousand runners</summary>
+
+Give `BasicRules.Create` and `Steer` the same buffer, with one entry per runner. Set the update rates when the camera moves. Call `Steer` before `crowd.Tick`.
+
+```csharp
+internal static void Steer(in CharacterSystem crowd, ref Buf<BasicInput> inputs, V3 goal)
+{
+    for (int i = 0; i < crowd.Count; i++)
+    {
+        V3 way = goal - crowd.States[i].Pose.pos;
+        way.y = 0f;
+        inputs[i] = new BasicInput { Move = M.NormalizeSafe(way, V3.Zero) };
+    }
+}
+
+internal static void SetUpdateRates(ref CharacterSystem crowd, V3 camera)
+{
+    for (int i = 0; i < crowd.Count; i++)
+    {
+        float distance = M.Distance(crowd.States[i].Pose.pos, camera);
+        crowd.SetUpdateEvery(i, distance < 30f ? 1 : distance < 60f ? 2 : 4);
+    }
+}
+```
+
+[See the test](tests/Py.Examples/ShowcaseTests.cs#L247)
+
+</details>
+
+### Slalom Lab
+
+<a href="https://github.com/IAFahim/studio#five-physics-scenes"><img src="https://github.com/IAFahim/studio/releases/download/media/py-slalom-lab-v1.gif" width="380" alt="A red kart weaving between cones on a track"></a>
+
+Turn on **Preview** in Timeline and scrub the playhead, or lower **Pressure** on **Park inside the box** from `0.96` to `0.24` and scrub to frame `299` to watch the kart overshoot. [Play Slalom Lab in Studio](https://github.com/IAFahim/studio#five-physics-scenes).
+
+<details>
+<summary>Drive a car for a fixed number of ticks</summary>
+
+Build one car with the standard wheel and chassis settings. Call `Cars.Drive(180)` to hold the throttle for three seconds and measure the distance from the start. The wheel filters let the tyres see the road under the chassis.
+
+```csharp
+public static unsafe class Cars
+{
+    public const float Dt = 1f / 60f;
+    public const uint GroundLayer = 1u;
+    public const uint CarLayer = 2u;
+
+    public static VehicleSim Build(int cars)
+    {
+        var world = World.Create(cars + 16);
+        int ground = world.Shapes.AddBox(new V3(0f, -0.5f, 0f), new V3(2000f, 0.5f, 2000f), Q.Identity);
+        world.AddStatic(ground, Pose.Identity, new Filter(GroundLayer, ~0u));
+        int chassis = world.Shapes.AddBox(V3.Zero, VehiclePresets.CarSize * 0.5f, Q.Identity);
+        var sim = VehicleSim.Create(world, cars, Dt);
+        Span<float> table = stackalloc float[VehiclePresets.CarTableLength];
+        VehiclePresets.WriteCarTable(table, 0);
+        int tableStart = sim.AddTable(table);
+        Span<WheelSpec> wheels = stackalloc WheelSpec[VehiclePresets.CarWheelCount];
+        for (int car = 0; car < cars; car++)
+        {
+            VehiclePresets.WriteCarWheels(wheels, 0, true, false);
+            for (int w = 0; w < wheels.Length; w++) wheels[w].Filter = new Filter(GroundLayer, GroundLayer);
+            var pose = new Pose(Q.Identity, new V3(car * 10f, 0.75f, 0f));
+            int body = sim.World.AddDynamic(chassis, pose, VehiclePresets.CarMass, new Filter(CarLayer, ~0u));
+            sim.World.MotionRef(body).CenterOfMass = new Pose(Q.Identity, VehiclePresets.CarCenterOfMass);
+            sim.AddCar(body, VehiclePresets.Car(0, tableStart), wheels);
+        }
+
+        sim.World.UpdateBroadphase();
+        return sim;
+    }
+
+    public static float Drive(int ticks)
+    {
+        var sim = Build(1);
+        try
+        {
+            V3 start = sim.CarPose(0).pos;
+            for (int t = 0; t < ticks; t++)
+            {
+                sim.Inputs[0] = new VehicleInput { Throttle = 1f, Steering = 0.1f };
+                sim.Step();
+            }
+
+            return M.Length(sim.CarPose(0).pos - start);
+        }
+        finally
+        {
+            sim.Dispose();
+        }
+    }
+}
+```
+
+[See the test](tests/Py.Examples/ExampleTests.cs#L41)
+
+</details>
+
+### Py Surfaces
+
+<a href="https://github.com/IAFahim/studio#py-physics"><img src="https://github.com/IAFahim/studio/releases/download/media/py-surfaces-v1.gif" width="380" alt="Cars and crates braking on blue ice, brown mud and green grass"></a>
+
+Press **Space** to launch the crates and cars across ice, mud and grass. Stop Play, open **Surface settings** and delete the Ice and Rubber entry under **Pairs**. Play again to see the rubber crate slide farther on ice. [Play Py Surfaces in Studio](https://github.com/IAFahim/studio#py-physics).
+
+<details>
+<summary>Give two triangles different grip</summary>
+
+The first triangle is ice and the second is mud. Give the block the rubber material. On ice the pair rule sets its friction to `0.9`. Remove the rule with `world.RemoveMaterialPair(iceId, rubberId)` and launch again. The friction drops to the geometric mean of ice and rubber, about `0.21`, so the block slides farther.
+
+```csharp
+public static int AddTerrain(ref World world, out ushort iceId, out ushort rubberId)
+{
+    var ice = Material.Default;
+    ice.Friction = 0.05f;
+    iceId = world.AddMaterial(ice);
+    var mud = Material.Default;
+    mud.Friction = 1.5f;
+    ushort mudId = world.AddMaterial(mud);
+    var rubber = Material.Default;
+    rubber.Friction = 0.9f;
+    rubberId = world.AddMaterial(rubber);
+
+    V3[] vertices = { new V3(-8, 0, -8), new V3(-8, 0, 8), new V3(8, 0, -8), new V3(8, 0, 8) };
+    int[] indices = { 0, 1, 2, 2, 1, 3 };
+    ushort[] surfaces = { iceId, mudId };
+    int mesh = world.Shapes.AddMesh(vertices, indices, surfaces);
+    world.SetMaterialPair(iceId, rubberId, friction: 0.9f, restitution: 0f);
+    return world.AddStatic(mesh, Pose.Identity, Filter.Default);
+}
+```
+
+[See the test](tests/Py.Examples/ShowcaseTests.cs#L576)
+
+</details>
+
+### Raft Rapids
+
+<a href="https://github.com/IAFahim/studio#py-physics"><img src="https://github.com/IAFahim/studio/releases/download/media/py-raft-rapids-v1.gif" width="380" alt="A red sail on a log raft approaching a rock in a sandstone canyon"></a>
+
+Press **Space** to raise or lower the sail and **A**/**D** to steer. Click a crate to tow it, press **G** to re-glue loose logs after hitting the rock, and hold **W** on the beach to drive the motor-wheel cart. [Play Raft Rapids in Studio](https://github.com/IAFahim/studio#py-physics).
+
+<details>
+<summary>Build a cart with four motor wheels</summary>
+
+On the beach, hold **W** to drive the cart. Put the deck and wheels in the same negative group so they ignore each other when checking for collisions.
+
+```csharp
+internal static int AddCart(ref World world, V3 at, float wheelSpeed)
+{
+    var together = new Filter(~0u, ~0u, -1);
+    int plank = world.Shapes.AddBox(V3.Zero, new V3(0.8f, 0.1f, 1.5f), Q.Identity);
+    int round = world.Shapes.AddCylinder(V3.Zero, M.AxisAngle(V3.Forward, M.HalfPi), 0.4f, 0.1f);
+    int deck = world.AddDynamic(plank, new Pose(Q.Identity, at), 60f, together);
+    for (int i = 0; i < 4; i++)
+    {
+        var axle = new V3(i % 2 == 0 ? -1.05f : 1.05f, -0.1f, i < 2 ? -1.1f : 1.1f);
+        int wheel = world.AddDynamic(round, new Pose(Q.Identity, at + axle), 10f, together);
+        var motor = Joint.Hinge(deck, new Pose(Q.Identity, axle), wheel, Pose.Identity);
+        motor.EnableMotor = 1;
+        motor.MotorSpeed = wheelSpeed;
+        motor.MaxMotorTorque = 80f;
+        world.AddJoint(motor);
+    }
+
+    return deck;
+}
+```
+
+[See the test](tests/Py.Examples/ShowcaseTests.cs#L108)
+
+</details>
+
+<details>
+<summary>Float five logs on a current</summary>
+
+Pass five slots for the log IDs. The filter keeps the logs from hitting each other, and a hard impact can break the joints. Call `volumes.Apply(ref world)` before each `world.Step()`.
+
+```csharp
+internal static void AddRiver(ref VolumeSet volumes, V3 current, V3 wind)
+{
+    var valley = new Aabb(new V3(-20f, -10f, -10f), new V3(20f, 20f, 200f));
+    volumes.Water.Add(new WaterVolume
+    {
+        Region = valley, Up = V3.Up, Surface = 0f, Density = 1000f,
+        LinearDrag = 1f, AngularDrag = 2f, Current = current, Filter = Filter.Default,
+    });
+    volumes.Wind.Add(new WindVolume { Region = valley, Velocity = wind, Filter = Filter.Default });
+}
+
+internal static int AddRaft(ref World world, V3 at, Span<int> logs)
+{
+    int log = world.Shapes.AddCylinder(V3.Zero, M.AxisAngle(V3.Right, M.HalfPi), 0.25f, 2f);
+    var together = new Filter(~0u, ~0u, -1);
+    for (int i = 0; i < logs.Length; i++)
+    {
+        var spot = at + new V3(0.5f * i, 0f, 0f);
+        logs[i] = world.AddDynamic(log, new Pose(Q.Identity, spot), 300f, together);
+        if (i == 0) continue;
+        var edge = V3.Right * 0.25f;
+        var glue = Joint.Fixed(logs[i - 1], new Pose(Q.Identity, edge), logs[i], new Pose(Q.Identity, -edge));
+        glue.BreakImpulse = 4000f;
+        world.AddJoint(glue);
+    }
+
+    return logs[logs.Length / 2];
+}
+```
+
+[See the test](tests/Py.Examples/ShowcaseTests.cs#L57)
+
+</details>
+
+<details>
+<summary>Pull the raft with a cloth sail</summary>
+
+Pass the middle log returned by `AddRaft` as the anchor for all four corners. Apply the pushes from the cloth before the bodies move.
+
+```csharp
+internal static ClothRange AddSail(ref World world, ref Cloth cloth, int raft)
+{
+    cloth.Drag = 20f;
+    var deck = world.Bodies[raft].Pose;
+    ClothRange sail = cloth.Sheet(deck.Apply(new V3(-1f, 1f, 0f)), V3.Right, V3.Up, 2f, 2f, 12, 12, 5f, 0f, 1e-4f);
+    ReadOnlySpan<int> corners = stackalloc int[] { sail.At(0, 0), sail.At(11, 0), sail.At(0, 11), sail.At(11, 11) };
+    foreach (int corner in corners) cloth.Attach(corner, raft, deck.InverseApply(cloth.Position(corner)));
+    return sail;
+}
+
+internal static void Tick(ref World world, ref VolumeSet volumes, ref Cloth cloth)
+{
+    volumes.Apply(ref world);
+    Cloth.Step(ref cloth, world, volumes, world.FixedDelta, 8, V3.Zero, 1);
+    cloth.ApplyPushes(ref world);
+    world.Step();
+}
+```
+
+[See the test](tests/Py.Examples/ShowcaseTests.cs#L83)
+
+</details>
+
+### Parcel Factory
+
+<a href="https://github.com/IAFahim/studio#py-physics"><img src="https://github.com/IAFahim/studio/releases/download/media/py-parcel-factory-v1.gif" width="380" alt="A striped flap diverts a red box from a belt beside a blue lift and truck"></a>
+
+Click the hopper to drop another parcel and drag **Speed** to crowd the belt. Drag stray parcels with the crane, and press **E** to swap which colour the scanner diverts. [Play Parcel Factory in Studio](https://github.com/IAFahim/studio#py-physics).
+
+<details>
+<summary>Sort parcels with a sensor and a servo</summary>
+
+Set `User` to 1 on red boxes and enable trigger reports on every box. Set the belt speed before each step and sort the parcels after it.
+
+```csharp
+internal const ulong Red = 1;
+static Q Upright => M.AxisAngle(V3.Forward, -M.HalfPi);
+
+internal static void RunBelt(ref World world, int belt, V3 speed, Pose rest)
+{
+    world.BodyRef(belt).Pose = rest;
+    world.MotionRef(belt).Linear = speed;
+}
+
+internal static int AddFlap(ref World world, V3 post)
+{
+    int board = world.Shapes.AddBox(new V3(1f, 0f, 0f), new V3(1f, 0.25f, 0.05f), Q.Identity);
+    int flap = world.AddDynamic(board, new Pose(Q.Identity, post), 20f, Filter.Default);
+    return world.AddJoint(Joint.Servo(Joint.World, new Pose(Upright, post), flap, new Pose(Upright, V3.Zero), 0f, 4000f, 400f, 400f));
+}
+
+internal static void Sort(ref World world, int eye, int servo)
+{
+    for (int i = 0; i < world.Events.Length; i++)
+    {
+        ContactEvent seen = world.Events[i];
+        if (seen.IsTrigger == 0 || seen.Kind != ContactKind.Enter) continue;
+        if (seen.BodyA != eye && seen.BodyB != eye) continue;
+        int parcel = seen.BodyA == eye ? seen.BodyB : seen.BodyA;
+        bool red = world.Bodies[parcel].User == Red;
+        ref Joint joint = ref world.Joints[servo];
+        joint.Drive.TargetPosition = red ? 0.8f : 0f;
+        world.Wake(joint.BodyB);
+    }
+}
+```
+
+[See the test](tests/Py.Examples/ShowcaseTests.cs#L372)
+
+</details>
+
+### Py Grab
+
+<a href="https://github.com/IAFahim/studio#py-physics"><img src="https://github.com/IAFahim/studio/releases/download/media/py-grab-v2.gif" width="380" alt="The orange crate hangs above the floor beside the heavy grey crate"></a>
+
+Hold the left mouse button to drag the light crate, then try the 150 kg crate (**E** resets). Raise **Max Force** and **Stiffness** in **Grab settings** to lift the heavy one. [Play Py Grab in Studio](https://github.com/IAFahim/studio#py-physics).
+
+<details>
+<summary>Grab, carry and release a crate</summary>
+
+Pick a point on the crate in local coordinates. Move the target once per tick. Release the joint while the crate is moving to throw it.
+
+```csharp
+public static int BeginGrab(ref World world, int crate, V3 localGrip, V3 cursor)
+{
+    var hold = new JointDrive { Target = Q.Identity, Stiffness = 90f, Damping = 9f, MaxTorque = 30f };
+    return world.AddJoint(Joint.Grab(crate, localGrip, Joint.World, cursor, 400f, 35f, 80f, hold));
+}
+
+public static void MoveGrab(ref World world, int grab, V3 cursor)
+{
+    world.SetGrabTarget(grab, cursor);
+    world.Step();
+}
+
+public static void EndGrab(ref World world, int grab) => world.RemoveGrab(grab);
+```
+
+[See the test](tests/Py.Examples/ShowcaseTests.cs#L289)
+
+</details>
+
+### Stunt Dummies
+
+<a href="https://github.com/IAFahim/studio#py-physics"><img src="https://github.com/IAFahim/studio/releases/download/media/py-stunt-dummies-v1.gif" width="380" alt="A yellow crash dummy flies over the spinning arm towards a red and gold net"></a>
+
+Click or drag up and right to aim and fire into the net (**1**–**5** for volleys, **Left**/**Right** for arm speed). Hold **Space** for slow motion, and click the standing **ROOKIE** dummy to watch it recover. [Play Stunt Dummies in Studio](https://github.com/IAFahim/studio#py-physics).
+
+<details>
+<summary>Swing a solid arm through a crate</summary>
+
+Give a kinematic body a shape that extends from its pivot. Feed it the next pose before stepping so the moving arm can push other bodies.
+
+```csharp
+internal static void SpinArm(ref World world, int arm, V3 hub, float turnsPerSecond)
+{
+    float angle = 2f * M.Pi * turnsPerSecond * (world.Tick + 1) * world.FixedDelta;
+    world.Follow(arm, new Pose(M.AxisAngle(V3.Up, angle), hub), world.FixedDelta);
+}
+```
+
+[See the test](tests/Py.Examples/ShowcaseTests.cs#L156)
+
+</details>
+
+<details>
+<summary>Fire a ragdoll from a cannon</summary>
+
+Pass two spans of `Ragdoll.HumanoidBones` integers. Every body starts with the same launch velocity along the barrel.
+
+```csharp
+internal static void Shoot(ref World world, Pose cannon, float speed, Span<int> bodies, Span<int> joints)
+{
+    Span<RagdollBone> bones = stackalloc RagdollBone[Ragdoll.HumanoidBones];
+    Span<int> shapes = stackalloc int[Ragdoll.HumanoidBones];
+    Span<Pose> pose = stackalloc Pose[Ragdoll.HumanoidBones];
+    Ragdoll.Humanoid(1.8f, 70f, bones);
+    Ragdoll.AddShapes(ref world.Shapes, bones, shapes);
+    Ragdoll.BindPose(bones, cannon, pose);
+    Ragdoll.Create(ref world, bones, shapes, pose, new Filter(~0u, ~0u, -1), bodies, joints);
+    foreach (int body in bodies) world.MotionRef(body).Linear = cannon.Rotate(V3.Up) * speed;
+}
+```
+
+[See the test](tests/Py.Examples/ShowcaseTests.cs#L126)
+
+</details>
+
+<details>
+<summary>Catch the dummy in a net</summary>
+
+Pin the edges and take sixteen cloth substeps per physics tick. The net pushes back on the limbs it catches.
+
+```csharp
+internal static ClothRange AddNet(ref Cloth cloth, V3 corner, float width)
+{
+    cloth.Flags = ClothFlags.Couple | ClothFlags.Swept;
+    ClothRange net = cloth.Sheet(corner, V3.Right, V3.Forward, width, width, 40, 40, 80f, 0f, 1e-4f, 0.1f);
+    for (int i = 0; i < 40; i++)
+    {
+        cloth.Pin(net.At(i, 0), cloth.Position(net.At(i, 0)));
+        cloth.Pin(net.At(i, 39), cloth.Position(net.At(i, 39)));
+        if (i == 0 || i == 39) continue;
+        cloth.Pin(net.At(0, i), cloth.Position(net.At(0, i)));
+        cloth.Pin(net.At(39, i), cloth.Position(net.At(39, i)));
+    }
+
+    return net;
+}
+
+internal static void Tick(ref World world, ref Cloth net)
+{
+    Cloth.Step(ref net, world, world.FixedDelta, 16);
+    net.ApplyPushes(ref world);
+    world.Step();
+}
+```
+
+[See the test](tests/Py.Examples/ShowcaseTests.cs#L126)
+
+</details>
+
+### Smash Yard
+
+<a href="https://github.com/IAFahim/studio#py-physics"><img src="https://github.com/IAFahim/studio/releases/download/media/py-smash-yard-v2.gif" width="380" alt="A boulder punches through a brick target beside a blue window and a stack of crates"></a>
+
+Press **1** for a boulder, **2** for a bouncing grenade or **3** for an arrow through the glass window, and **Space** to blast under the pointer. Press **R** to repair every wall and **T** to replay the last throw brick for brick. [Play Smash Yard in Studio](https://github.com/IAFahim/studio#py-physics).
+
+<details>
+<summary>Blow a hole in a wall</summary>
+
+Place the blast near the centre of the wall. Break the bonds first so the blast can push the loose bricks. Call `walls.Update(ref world)` after each physics step to process later impacts.
+
+```csharp
+internal static int AddWall(ref World world, ref Destructibles walls, V3 at)
+{
+    var half = new V3(2f, 1.5f, 0.25f);
+    var bricks = Fracture.Bricks(ref world.Shapes, half, 8, 6, 1, 2400f);
+    var strength = DestructibleDesc.Default(300f);
+    strength.Bonded = 1;
+    strength.Anchored = 1;
+    try
+    {
+        var center = at + V3.Up * half.y;
+        return walls.Add(ref world, bricks, new Pose(Q.Identity, center), strength);
+    }
+    finally
+    {
+        bricks.Dispose();
+    }
+}
+
+internal static void Bang(ref World world, ref VolumeSet volumes, ref Destructibles walls, V3 at)
+{
+    var blast = new Explosion
+    {
+        Center = at, Radius = 4f, Impulse = 600f, Up = V3.Up, UpwardBias = 0.4f,
+        Falloff = Falloff.Linear, Filter = Filter.Default,
+    };
+    walls.Explode(world, blast);
+    walls.Update(ref world);
+    volumes.Explode(ref world, blast);
+}
+
+internal static int Tick(ref World world, ref Destructibles walls)
+{
+    world.Step();
+    walls.Update(ref world);
+    return walls.Breaks.Length;
+}
+```
+
+[See the test](tests/Py.Examples/ShowcaseTests.cs#L10) · [Boulder tick test](tests/Py.Examples/ShowcaseTests.cs#L34)
+
+</details>
+
+<details>
+<summary>Stop a fast round at a thin plate</summary>
+
+At 60 ticks per second this round travels five metres per tick. Compare `Bullet(true)` and `Bullet(false)` to see whether the round crosses the plate.
+
+```csharp
+public static float Bullet(bool bullet)
+{
+    var world = World.Create();
+    try
+    {
+        world.Gravity = V3.Zero;
+        int plate = world.Shapes.AddBox(V3.Zero, new V3(0.005f, 3f, 3f), Q.Identity);
+        world.AddStatic(plate, new Pose(Q.Identity, new V3(2.6f, 0f, 0f)), Filter.Default);
+        int thin = world.Shapes.AddBox(V3.Zero, new V3(0.15f, 0.01f, 0.06f), Q.Identity);
+        var aim = new Pose(M.Normalize(M.EulerXyz(new V3(0.3f, 0.2f, 0.4f))), new V3(0f, 0.2f, 0.1f));
+        int round = world.AddDynamic(thin, aim, 0.2f, Filter.Default);
+        world.MotionRef(round).Linear = new V3(300f, 0f, 0f);
+        world.MotionRef(round).Angular = new V3(37f, 61f, 43f);
+        world.SetBullet(round, bullet);
+        for (int t = 0; t < 30; t++) world.Step();
+        return world.Bodies[round].Pose.pos.x;
+    }
+    finally
+    {
+        world.Dispose();
+    }
+}
+```
+
+[See the test](tests/Py.Examples/ExampleTests.cs#L139)
+
+</details>
+
+### Time Lab
+
+<a href="https://github.com/IAFahim/studio#py-physics"><img src="https://github.com/IAFahim/studio/releases/download/media/py-time-lab-v1.gif" width="380" alt="A blue boulder stores five hits on a brass ramp facing the red door"></a>
+
+Point at the falling boulder, press **F** to freeze it and click five times to knock down the door. Roll with **WASD**, press **G** to pass through the striped wall, and hold **R** to rewind one object or **Shift + R** for the whole room. [Play Time Lab in Studio](https://github.com/IAFahim/studio#py-physics).
+
+<details>
+<summary>Freeze, release, pass through walls and rewind one body</summary>
+
+Call `history.Track(body)` once and `history.Record(world)` before each step. Feed the recorded ticks back in descending order while the other bodies keep moving.
+
+```csharp
+internal static void Freeze(ref World world, int body, int ticks) =>
+    world.AddSpan(new ModeSpan { Body = body, StartTick = world.Tick, EndTick = world.Tick + ticks, SetMode = Modes.Frozen });
+
+internal static void LetGo(ref World world, int body, V3 savedHits) =>
+    world.AddPush(new Push { Body = body, Impulse = savedHits });
+
+internal static void Ghost(ref World world, int body, uint walls, int ticks)
+{
+    var filter = world.Bodies[body].Filter;
+    filter.CollidesWith &= ~walls;
+    world.AddSpan(new ModeSpan { Body = body, StartTick = world.Tick, EndTick = world.Tick + ticks, Filter = filter, ReplaceFilter = 1 });
+}
+
+internal static bool RewindOne(ref World world, in PoseHistory history, int body, long tick)
+{
+    if (!history.TryGetPose(tick, body, out Pose then)) return false;
+    world.AddSpan(new ModeSpan { Body = body, StartTick = world.Tick, EndTick = world.Tick + 1, SetMode = Modes.NoGravity });
+    world.Follow(body, then, world.FixedDelta);
+    return true;
+}
+```
+
+[See the test](tests/Py.Examples/ShowcaseTests.cs#L312)
+
+</details>
+
+### Momentum Relay
+
+<a href="https://github.com/IAFahim/studio#five-physics-scenes"><img src="https://github.com/IAFahim/studio/releases/download/media/py-momentum-relay-v1.gif" width="380" alt="A red ball flying towards a stack of purple blocks"></a>
+
+Turn on **Preview** in Timeline and scrub to frame `86` and back, or move **Push toward the sensor** later to delay the launch and gate. [Play Momentum Relay in Studio](https://github.com/IAFahim/studio#five-physics-scenes).
+
+<details>
+<summary>Turn a pressure plate into a launcher</summary>
+
+Enable trigger reports on the marble. Check for entry after each step so staying on the plate never adds a second kick.
+
+```csharp
+internal static int AddPlate(ref World world, V3 at)
+{
+    var sensor = Material.Default;
+    sensor.Response = CollisionResponse.RaiseTriggerEvents;
+    int pad = world.Shapes.AddBox(V3.Zero, new V3(1f, 0.05f, 1f), Q.Identity);
+    return world.AddStatic(pad, new Pose(Q.Identity, at), Filter.Default, world.AddMaterial(sensor));
+}
+
+internal static bool Launch(ref World world, int plate, int marble)
+{
+    for (int i = 0; i < world.Events.Length; i++)
+    {
+        var hit = world.Events[i];
+        if (hit.IsTrigger == 0 || hit.Kind != ContactKind.Enter) continue;
+        if (hit.BodyA != plate && hit.BodyB != plate) continue;
+        if (hit.BodyA != marble && hit.BodyB != marble) continue;
+        world.SetVelocityAlong(marble, V3.Up, 8f);
+        return true;
+    }
+
+    return false;
+}
+```
+
+[See the test](tests/Py.Examples/ShowcaseTests.cs#L551)
+
+</details>
+
+### Pinball
+
+<a href="https://github.com/IAFahim/studio#py-physics"><img src="https://github.com/IAFahim/studio/releases/download/media/py-pinball-v1.gif" width="380" alt="A silver ball between pink and gold bumpers above two flippers on a midnight blue pinball table"></a>
+
+Hold and release **Space** to launch, flip with **Left** and **Right**, nudge with **Up** (three nudges tilt) and press **M** for three balls. [Play Pinball in Studio](https://github.com/IAFahim/studio#py-physics).
+
+<details>
+<summary>Lock a ball to the table and drive a flipper</summary>
+
+Keep the bumpers in consecutive body slots. The ball can move along X and Y. Reverse the hinge motor when the button comes up. Read the contact events after each step to award points.
+
+```csharp
+static Q AcrossTable => M.AxisAngle(V3.Up, -M.HalfPi);
+
+internal static int AddBall(ref World world, V3 at)
+{
+    int shape = world.Shapes.AddSphere(V3.Zero, 0.12f);
+    int ball = world.AddDynamic(shape, new Pose(Q.Identity, at), 1f, Filter.Default);
+    world.AddJoint(Joint.Dof(Joint.World, new Pose(Q.Identity, at), ball, Pose.Identity, JointLocks.LinearZ));
+    world.BodyRef(ball).Flags |= BodyFlags.ReportContacts;
+    world.SetBullet(ball, true);
+    return ball;
+}
+
+internal static int AddFlipper(ref World world, V3 pivot)
+{
+    int bat = world.Shapes.AddBox(new V3(0.5f, 0f, 0f), new V3(0.5f, 0.06f, 0.15f), Q.Identity);
+    int body = world.AddDynamic(bat, new Pose(Q.Identity, pivot), 5f, Filter.Default);
+    var hinge = Joint.Hinge(Joint.World, new Pose(AcrossTable, pivot), body, new Pose(AcrossTable, V3.Zero), -0.5f, 0.5f);
+    hinge.EnableMotor = 1;
+    hinge.MaxMotorTorque = 400f;
+    return world.AddJoint(hinge);
+}
+
+internal static void Flip(ref World world, int flipper, bool pressed)
+{
+    ref Joint hinge = ref world.Joints[flipper];
+    hinge.MotorSpeed = pressed ? 25f : -10f;
+    world.Wake(hinge.BodyB);
+}
+
+internal static int Bumpers(ref World world, int ball, int firstBumper, int bumperCount)
+{
+    int points = 0;
+    for (int i = 0; i < world.Events.Length; i++)
+    {
+        ContactEvent hit = world.Events[i];
+        if (hit.BodyA != ball && hit.BodyB != ball) continue;
+        int other = hit.BodyA == ball ? hit.BodyB : hit.BodyA;
+        if (hit.Kind != ContactKind.Enter || other < firstBumper || other >= firstBumper + bumperCount) continue;
+        V3 away = M.NormalizeSafe(world.Bodies[ball].Pose.pos - world.Bodies[other].Pose.pos);
+        world.AddPush(new Push { Body = ball, VelocityChange = away * 6f });
+        points += 100;
+    }
+
+    return points;
+}
+```
+
+[See the test](tests/Py.Examples/ShowcaseTests.cs#L405)
+
+</details>
+
+### Puff Post
+
+<a href="https://github.com/IAFahim/studio#five-physics-scenes"><img src="https://github.com/IAFahim/studio/releases/download/media/py-post-v1.gif" width="380" alt="Finn the courier shrinks to fit through a gate over the sea"></a>
+
+Turn on **Preview** in Timeline, drag **Fold at 76** to frame `92` and scrub to `200` to see Finn miss the slot; undo and scrub to `97` to watch him fit. [Play Puff Post in Studio](https://github.com/IAFahim/studio#five-physics-scenes).
+
+<details>
+<summary>Freeze a player for the length of a clip</summary>
+
+Start a scope when the clip begins and call `scopes.End(clip)` when it ends. Resolve the active clips before applying the jump for this tick.
+
+```csharp
+public static void Frozen(ref Scopes scopes, ulong clip, int body)
+{
+    scopes.Begin(clip, body, ScopeSlots.Mode, ScopeOp.Or, Modes.Frozen, order: 10);
+}
+```
+
+```csharp
+public static void Jump(ref World world, int body, float speed)
+{
+    world.SetVelocityAlong(body, new V3(0f, 1f, 0f), speed);
+}
+```
+
+```csharp
+public static void Tick(ref World world, ref Scopes scopes, int body, float jump)
+{
+    world.ResolveScopes(ref scopes);
+    if (jump > 0f) Jump(ref world, body, jump);
+    world.Step();
+}
+```
+
+[See the test](tests/Py.Examples/TimelineTests.cs#L17)
+
+</details>
+
+### Laggy Race
+
+<a href="https://github.com/IAFahim/studio#laggy-race"><img src="https://github.com/IAFahim/studio/releases/download/media/py-laggy-race-v1.gif" width="380" alt="A gold kart pulling ahead of its cyan server ghost on a bend lined with fruit trees"></a>
+
+Drive three laps against the pink rival with the arrow keys (or **WASD**); the cyan ghost shows where the server sees your kart. Press **L** or drag **Delay** up to 300 ms each way, drag **Loss** up to 30%, press **P** to switch prediction off and feel the delay, and press **R** to race again. [Play Laggy Race in Studio](https://github.com/IAFahim/studio#laggy-race).
+
+<details>
+<summary>Drive through a delayed connection</summary>
+
+Declare the containing class `unsafe` for the packet pointer. Create both ends with `Cars.Build(2)` from Slalom Lab and `VehicleNetSettings.Production` (player car 0, server-driven rival car 1). `client.Rendered` draws your predicted kart, `server.Sim.CarPose(0)` is the server ghost and `client.RemotePose(1, out _)` interpolates the rival. The packet buffer holds either packet.
+
+```csharp
+internal static void Tick(long time, ref VehicleNetServer server, ref VehicleNetClient client,
+    ref NetLink toServer, ref NetLink toClient, VehicleInput wheel, byte* packet, int size)
+{
+    int bytes;
+    while ((bytes = toServer.Receive(time, packet, size)) >= 0) server.Receive(0, packet, bytes);
+    server.Step();
+    if (server.SendTick(server.Tick) && (bytes = server.WriteSnapshot(0, packet, size)) > 0) toClient.Send(time, packet, bytes);
+
+    while ((bytes = toClient.Receive(time, packet, size)) >= 0) client.Receive(packet, bytes);
+    client.Step(wheel);
+    if ((bytes = client.WriteInput(packet, size)) > 0) toServer.Send(time, packet, bytes);
+}
+```
+
+[See the test](tests/Py.Examples/ShowcaseTests.cs#L453)
+
+</details>
+
+<details>
+<summary>Track gates, laps and race order</summary>
+
+Store the previous car positions between steps and call `TrackRace` after `sim.Step()`. It advances each car through the ordered gates, updates laps and ranks the cars in `order`.
+
+```csharp
+internal static void TrackRace(ReadOnlySpan<Gate> gates, Span<RaceProgress> progress,
+    Span<V3> previous, in VehicleSim sim, int laps, Span<int> order)
+{
+    Span<V3> current = stackalloc V3[progress.Length];
+    for (int car = 0; car < progress.Length; car++)
+    {
+        current[car] = sim.CarPose(car).pos;
+        Race.Advance(gates, ref progress[car], previous[car], current[car], sim.World.Tick, laps);
+        previous[car] = current[car];
+    }
+
+    Race.Rank(gates, progress, current, laps, order);
+}
+```
+
+[See the test](tests/Py.Examples/ShowcaseTests.cs#L499)
+
+</details>
+
+[Back to the game ideas](#what-you-can-make)
 
 ## The building blocks
 
@@ -722,6 +1513,53 @@ With Entities installed, open the authoring scene (or the SubScene itself) and m
 Resolve joint `BodyA` and `BodyB` against the body IDs. Use the converted local frames, limits, break impulse and drive values in metres, radians and seconds. Rope joints use distance limits. An anchor's `Point` is body-local when `Body` is set and world-space when empty. `Characters` contains capsule, control and optional platformer settings. `Zones` carries world regions, filters and effects. `Vehicles` contains chassis and engine settings, ordered wheels and a local table of torque samples, forward gears and reverse. The spec's offsets are zero-based within that vehicle.
 
 The host supplies tick length, controls, rendering, runtime state and code-created content. Export one active scene at a time. Enable all py components, repair missing references and keep linked bodies in that scene. See the [portable binding test](tests/Py.Tests/AuthoringExportTests.cs) for a .NET host that reads a scaled box and checks ray hits and layer filtering with the core.
+
+<details>
+<summary>Load an exported scene in .NET</summary>
+
+Uses `System.Text.Json`. This minimal loader reads world settings and static box bodies from a Version 1 export such as [ledge.json](unity/com.iafahim.py/Tests/Editor/ledge.json).
+
+```csharp
+internal static class ExportedScene
+{
+    internal static World Load(string path)
+    {
+        using var doc = JsonDocument.Parse(File.ReadAllBytes(path));
+        var scene = doc.RootElement;
+        var options = new JsonSerializerOptions { IncludeFields = true };
+        var settings = scene.GetProperty("World");
+        var world = World.Create(settings.GetProperty("Capacity").GetInt32());
+        try
+        {
+            world.Gravity = settings.GetProperty("Gravity").Deserialize<V3>(options);
+            world.SolverIterations = settings.GetProperty("SolverIterations").GetInt32();
+            world.Substeps = settings.GetProperty("Substeps").GetInt32();
+            foreach (var entry in scene.GetProperty("Bodies").EnumerateArray())
+            {
+                var body = entry.GetProperty("Definition");
+                int shape = world.Shapes.AddBox(
+                    body.GetProperty("Center").Deserialize<V3>(options),
+                    body.GetProperty("Size").Deserialize<V3>(options), Q.Identity);
+                ushort material = world.AddMaterial(body.GetProperty("Material").Deserialize<Material>(options));
+                world.AddStatic(shape, body.GetProperty("Pose").Deserialize<Pose>(options),
+                    body.GetProperty("Filter").Deserialize<Filter>(options), material);
+            }
+
+            world.UpdateBroadphase();
+            return world;
+        }
+        catch
+        {
+            world.Dispose();
+            throw;
+        }
+    }
+}
+```
+
+[See the test](tests/Py.Examples/ShowcaseTests.cs#L533)
+
+</details>
 
 ## Characters
 

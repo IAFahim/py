@@ -36,6 +36,7 @@ namespace Py
         public int SolverIterations;
         public int Substeps;
         public Buf<Joint> Joints;
+        Buf<ServoSeam> servoSeams;
         public Buf<ContactEvent> Events;
         public Buf<int> Transitions;
         public Buf<WarmContact> WarmContacts;
