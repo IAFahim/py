@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 
 namespace Py.Character
 {
@@ -154,6 +155,7 @@ namespace Py.Character
             characters.UpdateRange(ref rules, ref world, ref ctx, materials, start, end, dt);
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public readonly void ApplyShapes<B>(ref B bodies, ref CharacterSystem characters, int start, int end) where B : struct, IBodyWriter
         {
             if (Params.StandShape < 0 || Params.CrouchShape < 0) return;
