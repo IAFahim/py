@@ -8,7 +8,9 @@ namespace Py
 
         public void SetBullet(int id, bool on)
         {
+            if ((uint)id >= (uint)Bodies.Length) return;
             ref var b = ref Bodies.Ptr[id];
+            if (!b.IsAlive) return;
             bool was = (b.Flags & BodyFlags.Bullet) != 0;
             if (was == on) return;
             if (on)

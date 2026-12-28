@@ -344,6 +344,56 @@ public unsafe class BulletTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RetiredBulletFlagCannotSurviveRecycle(bool revive)
+    {
+        var w = ThinWall(true, out int body);
+        try
+        {
+            var template = w.Bodies[body];
+            var motion = w.Motions[body];
+            template.Flags &= ~BodyFlags.Bullet;
+            w.Remove(body);
+            w.SetBullet(body, true);
+            if (revive) Assert.True(w.Revive(body, template, motion));
+            else Assert.Equal(body, w.AddDynamic(template.Shape, template.Pose, 0.2f, Filter.Default));
+            Assert.False(w.IsBullet(body));
+            Assert.Equal(0, w.BulletCount);
+            Assert.Equal(0, w.RecountBullets());
+        }
+        finally
+        {
+            w.Dispose();
+        }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    public void RetiredBulletToggleAfterRecountCannotDisableLiveBullet(int workers)
+    {
+        var w = ThinWall(false, out int body);
+        try
+        {
+            int retired = w.AddDynamic(w.Bodies[body].Shape, new Pose(Q.Identity, V3.Up * 10f), 1f, Filter.Default);
+            w.Remove(retired);
+            w.SetBullet(retired, true);
+            Assert.Equal(0, w.RecountBullets());
+            w.SetBullet(retired, false);
+            w.SetBullet(body, true);
+            for (int i = 0; i < 3; i++) w.Step(workers);
+            Assert.True(w.Bodies[body].Pose.pos.x < 2.6f, $"x {w.Bodies[body].Pose.pos.x}");
+            Assert.Equal(1, w.BulletCount);
+            Assert.Equal(1, w.RecountBullets());
+        }
+        finally
+        {
+            w.Dispose();
+        }
+    }
+
     [Fact]
     public void WarmBulletStepsAllocateNothing()
     {
