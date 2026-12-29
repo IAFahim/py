@@ -334,7 +334,12 @@ namespace Py
             float f1 = MathF.Floor(hi / cell);
             c0 = 0;
             c1 = -1;
-            if (!(f1 >= 0f) || !(f0 <= cells - 1)) return false;
+            if (!(f1 >= 0f)) return false;
+            if (!(f0 <= cells - 1))
+            {
+                if (!(cell > 0f && lo <= cells * cell)) return false;
+                f0 = cells - 1;
+            }
             c0 = f0 < 0f ? 0 : (int)f0;
             c1 = f1 > cells - 1 ? cells - 1 : (int)f1;
             return c0 <= c1;
