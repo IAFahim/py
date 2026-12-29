@@ -298,7 +298,7 @@ namespace Py.Unity
                 }
                 if (unfilteredChunkIndex + 1 != ChunkCount) return;
                 if (Pending->Length > 1) NativeSortExtension.Sort(Pending->Ptr, Pending->Length);
-                bool refreshed = Driven != null && Driven->Changed;
+                bool refreshed = (Driven != null && Driven->Changed) || !World->StaticTreeCurrent;
                 if (refreshed) World->UpdateBroadphase();
                 for (int i = 0; i < Pending->Length; i++)
                 {
@@ -339,6 +339,8 @@ namespace Py.Unity
                 {
                     if (unfilteredChunkIndex == 0)
                     {
+                        if (!HasRequests && (Driven == null || !Driven->Changed) && !World->StaticTreeCurrent)
+                            World->UpdateBroadphase();
                         if (Host->Platformer != null) Host->Platformer->Prepare(ref *World, ref Host->Characters);
                         if (Driven != null || Host->Characters.Platforms.Length != 0) Host->SyncPlatforms(ref *World, Driven, !HasRequests);
                         Host->BeginInputs();
