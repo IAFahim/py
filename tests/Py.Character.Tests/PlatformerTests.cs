@@ -82,11 +82,12 @@ public unsafe sealed class PlatformerScene : IDisposable
 
 public unsafe class PlatformerTests
 {
-    static float CoyoteJumpSpeed(int ticksAfterEdge)
+    static float CoyoteJumpSpeed(int ticksAfterEdge, float? bufferTime = null)
     {
         using var s = new PlatformerScene();
         s.Static(new V3(0f, -0.5f, 0f), new V3(10f, 1f, 10f));
         s.Static(new V3(0f, -20.5f, 0f), new V3(200f, 1f, 200f));
+        if (bufferTime.HasValue) s.P.Params.JumpBufferTime = bufferTime.Value;
         s.P.Params.AirJumps = 0;
         int c = s.Add(new V3(0f, 0f, 1f));
         s.In(c).Move = V3.Forward;
@@ -110,10 +111,11 @@ public unsafe class PlatformerTests
         Assert.True(CoyoteJumpSpeed(12) < 0f);
     }
 
-    static bool BufferedJumpFires(float pressHeight)
+    static bool BufferedJumpFires(float pressHeight, float? bufferTime = null)
     {
         using var s = new PlatformerScene();
         s.Floor();
+        if (bufferTime.HasValue) s.P.Params.JumpBufferTime = bufferTime.Value;
         s.P.Params.AirJumps = 0;
         int c = s.Add(new V3(0f, 4f, 0f));
         s.Run(2);
@@ -133,6 +135,61 @@ public unsafe class PlatformerTests
     {
         Assert.True(BufferedJumpFires(0.5f));
         Assert.False(BufferedJumpFires(3.5f));
+    }
+
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(0.15f)]
+    public void GroundedJumpDoesNotDependOnRetainingThePress(float bufferTime)
+    {
+        using var s = new PlatformerScene();
+        s.Floor();
+        s.P.Params.JumpBufferTime = bufferTime;
+        s.P.Params.AirJumps = 0;
+        int c = s.Add(default);
+        s.Run(5);
+        Assert.True(s.S(c).IsGrounded);
+        s.Press(c, PlatformerButtons.Jump);
+        Assert.True(s.S(c).RelativeVelocity.y > 8f);
+        Assert.Equal(PlatformerMode.Air, s.St(c).Mode);
+        Assert.Equal(0f, s.St(c).JumpBuffer);
+    }
+
+    [Theory]
+    [InlineData(3, true)]
+    [InlineData(12, false)]
+    public void ZeroBufferKeepsTheConfiguredCoyoteWindow(int ticksAfterEdge, bool canJump)
+    {
+        float speed = CoyoteJumpSpeed(ticksAfterEdge, 0f);
+        Assert.True(canJump ? speed > 8f : speed < 0f, $"vertical speed {speed}");
+    }
+
+    [Fact]
+    public void ZeroBufferDoesNotRememberAnEarlyAirbornePress()
+    {
+        Assert.False(BufferedJumpFires(0.5f, 0f));
+    }
+
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(0.15f)]
+    public void GroundedRollCanJumpOnTheCurrentPress(float bufferTime)
+    {
+        using var s = new PlatformerScene();
+        s.Floor();
+        s.P.Params.JumpBufferTime = bufferTime;
+        s.P.Params.AirJumps = 0;
+        s.P.Params.StandShape = s.R.Capsule;
+        s.P.Params.CrouchShape = s.CrouchShape;
+        int c = s.Add(default);
+        s.Run(5);
+        s.Press(c, PlatformerButtons.Roll);
+        Assert.Equal(PlatformerMode.Roll, s.St(c).Mode);
+        Assert.True(s.S(c).IsGrounded);
+        s.Press(c, PlatformerButtons.Jump);
+        Assert.Equal(PlatformerMode.Air, s.St(c).Mode);
+        Assert.True(s.S(c).RelativeVelocity.y > 8f);
+        Assert.Equal(0f, s.St(c).JumpBuffer);
     }
 
     static int AirJumps(byte allowed)
