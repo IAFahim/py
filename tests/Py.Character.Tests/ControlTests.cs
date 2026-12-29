@@ -309,6 +309,31 @@ public unsafe class ControlTests
         Assert.True(b.Pose.pos.x > 5f);
     }
 
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(-1f)]
+    public void WalksOnSideWallAfterUpAlignsWithWorldForward(float side)
+    {
+        using var s = new Scene();
+        var up = V3.Forward * side;
+        s.R.Box(-up * 0.5f, Q.Identity, new V3(200f, 200f, 1f), Motion3.Static);
+        var rotation = Q.Identity;
+        CharacterControl.SlerpCharacterUpTowardsDirection(ref rotation, 1f, up, 1e9f);
+        int c = s.Add(up, rotation);
+        s.Rules.Base.GravityVector = -up * 30f;
+        s.Run(40);
+        ref var b = ref s.R.S(c);
+        Assert.True(b.IsGrounded);
+        Near.Eq(b.GroundingUp, up, 1e-5f);
+        Near.Eq(b.GroundHit.Normal, up, 1e-3f);
+        Near.Eq(M.Dot(b.Pose.pos, up), CharacterConstants.CollisionOffset, 0.002f);
+        s.Inputs.Ptr[c].Move = V3.Right;
+        s.Run(60);
+        Assert.True(b.IsGrounded);
+        Near.Eq(M.Dot(b.Pose.pos, up), CharacterConstants.CollisionOffset, 0.002f);
+        Assert.True(b.Pose.pos.x > 5f);
+    }
+
     [Fact]
     public void FallsOntoGroundAndBecomesGrounded()
     {

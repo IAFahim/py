@@ -3,6 +3,7 @@
 Every item from here to production readiness, in order. Anyone can take an item: read [AGENTS.md](AGENTS.md) and studio's `libs/README.md` and `libs/BRIEF.md` first, branch, open a pull request, and keep this file current.
 
 - [x] #163. Limited hinge servos follow the reachable arc to in-range targets across wide stops. A solved overshoot survives rollback. The integrated hinge angle distinguishes travel through zero from a stop overshoot. Sleeping keeps the turn. The world snapshots solved projections for live native servos. Detached ECS servos carry both projections in PyJoint across slot changes and rollback. Capture and restore agree after shortening the joint buffer and reusing a wrapped servo slot with AddJoint.
+- [x] [#197](https://github.com/IAFahim/py/issues/197). Sleeping contact and trigger pairs each emit one Leave and then fall silent when the last reporter opts out for that event type. The focused suite went from 6/8 to 8/8 on .NET 10, against netstandard2.1, and under Unity Burst. All four warm scenes kept their digests across 1,152 samples with zero measured caller-thread allocations or collections. Duplicate builds also varied in timing. The Release JIT kept the same event merge instructions outside the sleeping helper on Linux x64.
 
 ## Built against
 
@@ -118,6 +119,8 @@ The gate in AGENTS.md (build, tests, netstandard tests) plus its performance rul
 
 
 ## 3. Characters (character thread)
+
+- [x] [Py #198](https://github.com/IAFahim/py/issues/198) Reject retired body-distance targets using the current slot's alive flag. Direct and generic queries share the check. The independent lifetime matrix covers static, kinematic and dynamic targets and verifies live replacements and their neighbor. The matrix went from 6/12 to 12/12 on .NET 10, against netstandard2.1 and in Burst PlayMode. Live queries kept identical digests and no measured allocations. The additional alive check was visible in the Release JIT. Balanced timing repeats did not show a consistent slowdown.
 
 - [x] #165 Allocate stance history during roster changes, keep first writer ranges independent, preserve host filters on character rollback and retry widening on grounded slopes with a second clearance check. Check deep box contact at spawn.
 - [x] #165 Restore body maps and standing shape IDs in the same pass. Check uneven writer rows with packed contacts and host filters.
@@ -360,7 +363,7 @@ Next, from the gaps the first twelve left:
 29. [ ] Reduce late native growth as contact density changes in the eight-car trace. Repeat paired p99 measurements under stable load and test gameplay over a real transport. Target-specific speedups do not establish a 100× engine-wide improvement.
 30. [x] Release stale contacts and platform attachments before reusing a body slot. Save and restore character and platform rosters alongside the world. [Usage and measurements](docs/MECHANICS.md#change-decks-ropes-or-the-player-roster).
 31. [x] [Unity designer tools](docs/UNITY.md#fit-a-collider-and-change-its-response) for fitting shapes, changing colliders, moving platforms and optional platformer abilities.
-32. [x] End stale contacts and detach retired joints before recycling body IDs. Recheck trigger transitions, queued inputs, forces and the [updated x64 replay references](docs/PERF.md#replay-compatibility).
+32. [x] End stale contacts and detach retired joints before recycling body IDs. Recheck trigger transitions, queued inputs, forces and the [updated x64 replay references](docs/PERF.md#replay-compatibility). Retired body bullet toggles must leave the live bullet count unchanged, including across recount and slot reuse; regression covers CCD at a thin wall.
 
 - [x] Order tied Unity joints by body IDs and hierarchy. Refresh ranks in one scan per root when baking and cover reordered or reparented joints in Unity.
 - [x] Timeline building blocks ([docs/TIMELINE.md](docs/TIMELINE.md)): `Scopes` (keyed, ordered, held overrides of filter, mode, material, gravity, damping, speed cap, mass and character settings, with base capture, restore in any end order, lapse when not held, cancel, `CopyTo` and `Digest` for rollback), `World.ResolveScopes`, `CharacterSystem.ResolveScopes`, `World.SetVelocityAlong`, `AddForce`, `AddAcceleration` and `Kicks`. The tl clips and kinds that drive them belong in bond's `Py.Bond`.
