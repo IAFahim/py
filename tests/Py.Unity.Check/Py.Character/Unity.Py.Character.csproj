@@ -5,7 +5,7 @@
     <RootNamespace>Py.Character</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="$(UnityPackage)Runtime/Py.Character/**/*.cs" />
+    <Compile Include="$(UnityPackage)Py.Character/**/*.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Py/Unity.Py.csproj" />

@@ -6,12 +6,14 @@
     <DefineConstants>$(DefineConstants);PY_ENTITIES;PY_UNITY_PHYSICS;UNITY_INCLUDE_TESTS</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="$(UnityPackage)Runtime/Py.Unity/**/*.cs" />
-    <Compile Include="$(UnityPackage)Runtime/Py.Unity.Entities/**/*.cs" />
-    <Compile Include="$(UnityPackage)Runtime/Py.Unity.Physics/**/*.cs" />
-    <Compile Include="$(UnityPackage)Runtime/Py.Unity.Authoring/**/*.cs" />
-    <Compile Include="$(UnityPackage)Editor/**/*.cs" />
-    <Compile Include="$(UnityPackage)Tests/Runtime/**/*.cs" />
+    <Compile Include="$(UnityPackage)Py.Unity/**/*.cs" />
+    <Compile Include="$(UnityPackage)Py.Unity.Entities/**/*.cs" />
+    <Compile Include="$(UnityPackage)Py.Unity.Physics/**/*.cs" />
+    <Compile Include="$(UnityPackage)Py.Unity.Authoring/**/*.cs" />
+    <Compile Include="$(UnityPackage)Py.Unity.Editor/**/*.cs" />
+    <Compile Include="$(UnityPackage)Py.Unity.Bakers/**/*.cs" />
+    <Compile Include="$(UnityPackage)Py.Studio.Editor/**/*.cs" />
+    <Compile Include="$(UnityPackage)Py.Unity.Tests/**/*.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Py/Unity.Py.csproj" />
