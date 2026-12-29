@@ -103,14 +103,18 @@ namespace Py
             if (!b.IsAlive) return;
             WakeAround(body);
             b.Filter = ColliderFilter(body, b.BaseFilter, Spans.Ptr, Spans.Length, Tick);
-            b.Mode = SpanMode(body, b.Mode, b.BaseMode, Spans.Ptr, Spans.Length, Tick);
+            uint oldMode = b.Mode;
+            uint authored = SpanMode(body, b.BaseMode, Spans.Ptr, Spans.Length, Tick);
+            b.Mode = WorldKernels.HasSyntheticZone(oldMode, b.BaseMode) && (authored & (Modes.NoGravity | Modes.ZoneGravity)) == 0
+                ? authored | Modes.ZoneGravity | Modes.NoGravity
+                : authored;
             stamps.Ptr[LayersValid] = 0;
             ForgetContacts(body, ref WarmContacts, ref ContactCache, ref GapCache);
         }
 
-        static uint SpanMode(int body, uint mode, uint baseMode, ModeSpan* spans, int count, long tick)
+        static uint SpanMode(int body, uint baseMode, ModeSpan* spans, int count, long tick)
         {
-            mode = (mode & ~baseMode & Modes.ZoneGravity) != 0 ? baseMode | Modes.ZoneGravity | Modes.NoGravity : baseMode;
+            uint mode = baseMode;
             for (int i = 0; i < count; i++)
             {
                 ref var s = ref spans[i];

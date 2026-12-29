@@ -450,7 +450,8 @@ namespace Py
                     Deferred[DeferredCount++] = new RayDeferred { Slot = Slot, Body = body };
                     return true;
                 }
-                if (Fields != null && FieldCount < RayPending && s.Type == ShapeType.Heightfield && s.Radius == 0f)
+                if (Fields != null && FieldCount < RayPending && s.Type == ShapeType.Heightfield && s.Radius == 0f &&
+                    s.Count <= ShapeTraverse.MaxExactFloatCells + 1 && s.Count2 <= ShapeTraverse.MaxExactFloatCells + 1)
                 {
                     Fields[FieldCount++] = new RayDeferred { Slot = Slot, Body = body };
                     return true;

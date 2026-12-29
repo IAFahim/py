@@ -307,7 +307,7 @@ namespace Py.Character
                 CharacterControl.ApplyDragToVelocity(ref b.RelativeVelocity, dt, p.AirDrag);
             }
 
-            if (st.JumpBuffer > 0f && (b.IsGrounded || st.Coyote <= p.CoyoteTime)) Jump(ref b, ref st, up, p.JumpSpeed);
+            if ((st.JumpBuffer > 0f || (p.JumpBufferTime == 0f && (pressed & PlatformerButtons.Jump) != 0)) && (b.IsGrounded || st.Coyote <= p.CoyoteTime)) Jump(ref b, ref st, up, p.JumpSpeed);
             else if ((pressed & PlatformerButtons.Jump) != 0 && !b.IsGrounded && st.AirJumps > 0 && (p.Abilities & PlatformerAbilities.AirJump) != 0)
             {
                 st.AirJumps--;
@@ -762,7 +762,7 @@ namespace Py.Character
                 Locomotion(ref rules, ref world, ref s, ref st, held, pressed, planar, p, env);
                 return;
             }
-            if (st.JumpBuffer > 0f)
+            if (st.JumpBuffer > 0f || (p.JumpBufferTime == 0f && (pressed & PlatformerButtons.Jump) != 0))
             {
                 Jump(ref b, ref st, up, p.JumpSpeed);
                 return;

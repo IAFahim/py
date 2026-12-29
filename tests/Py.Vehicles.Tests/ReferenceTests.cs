@@ -502,6 +502,42 @@ namespace Py.Vehicles.Tests
             Assert.Equal(max * lockFraction * (1f + a * lockFraction), fleet.Wheels[1].SteerAngle, 5);
         }
 
+        [Theory]
+        [InlineData(1, 1f)]
+        [InlineData(2, -1f)]
+        public void RemovingWheelSteeringLimitClearsPreviousAngle(int substeps, float steering)
+        {
+            Fleet fleet = new Fleet(1);
+            PlaneGround ground = PlaneGround.Flat;
+            fleet.Specs[0].Substeps = substeps;
+            fleet.Specs[0].SteerSpeed = 0f;
+            fleet.Specs[0].SteerSensitivityHighSpeed = 1f;
+            fleet.Inputs[0].Steering = steering;
+            fleet.Step(ref ground, Dt);
+            float prior = fleet.Wheels[0].SteerAngle;
+            Assert.True(prior * steering > 0f);
+            Assert.True(fleet.Wheels[1].SteerAngle * steering > 0f);
+
+            float limit = fleet.WheelSpecs[0].MaxSteerAngle;
+            fleet.WheelSpecs[0].MaxSteerAngle = 0f;
+            fleet.Specs[0].Disabled = 1;
+            fleet.Step(ref ground, Dt);
+            Assert.Equal(prior, fleet.Wheels[0].SteerAngle);
+
+            fleet.Specs[0].Disabled = 0;
+            fleet.Step(ref ground, Dt);
+            Assert.Equal(0f, fleet.Wheels[0].SteerAngle);
+            Assert.True(fleet.Wheels[1].SteerAngle * steering > 0f);
+
+            fleet.Inputs[0].Steering = -steering;
+            fleet.Step(ref ground, Dt);
+            Assert.Equal(0f, fleet.Wheels[0].SteerAngle);
+            Assert.True(fleet.Wheels[1].SteerAngle * steering < 0f);
+            fleet.WheelSpecs[0].MaxSteerAngle = limit;
+            fleet.Step(ref ground, Dt);
+            Assert.True(fleet.Wheels[0].SteerAngle * steering < 0f);
+        }
+
         [Fact]
         public void TheGearboxShiftsUpAtTheWheelSpeedForTheShiftPoint()
         {

@@ -69,9 +69,17 @@ namespace Py
             var zero = Vector128<float>.Zero;
             var f0 = Vector128.Floor(lo / cell);
             var f1 = Vector128.Floor(hi / cell);
+            var withinLast = Vector128.LessThanOrEqual(f0, last);
+            if (Vector128.ExtractMostSignificantBits(withinLast) != 0b1111u)
+            {
+                var onEdge = Vector128.GreaterThan(f0, last) & Vector128.GreaterThan(cell, zero) &
+                    Vector128.LessThanOrEqual(lo, (last + Vector128.Create(1f)) * cell);
+                f0 = Vector128.ConditionalSelect(onEdge, last, f0);
+                withinLast |= onEdge;
+            }
             c0 = Vector128.ConditionalSelect(Vector128.LessThan(f0, zero), zero, f0);
             c1 = Vector128.ConditionalSelect(Vector128.GreaterThan(f1, last), last, f1);
-            valid = Vector128.GreaterThanOrEqual(f1, zero) & Vector128.LessThanOrEqual(f0, last) & Vector128.LessThanOrEqual(c0, c1);
+            valid = Vector128.GreaterThanOrEqual(f1, zero) & withinLast & Vector128.LessThanOrEqual(c0, c1);
             return Vector128.Equals(c0, c1);
         }
 

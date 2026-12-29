@@ -39,8 +39,26 @@ namespace Py.Character
         public static void Turn(ref OrbitCamera camera, in OrbitSettings settings, float yaw, float pitch, float zoom)
         {
             float a = camera.Yaw + yaw * settings.RotationSpeed;
-            if (a > M.Pi) a -= M.TwoPi;
-            else if (a < -M.Pi) a += M.TwoPi;
+            if (a > M.Pi)
+            {
+                float once = a - M.TwoPi;
+                if (once <= M.Pi) a = once;
+                else
+                {
+                    a %= M.TwoPi;
+                    if (a > M.Pi) a -= M.TwoPi;
+                }
+            }
+            else if (a < -M.Pi)
+            {
+                float once = a + M.TwoPi;
+                if (once >= -M.Pi) a = once;
+                else
+                {
+                    a %= M.TwoPi;
+                    if (a < -M.Pi) a += M.TwoPi;
+                }
+            }
             camera.Yaw = a;
             camera.Pitch = M.Clamp(camera.Pitch + pitch * settings.RotationSpeed, settings.MinPitch, settings.MaxPitch);
             camera.Distance = M.Clamp(camera.Distance + zoom * settings.ZoomSpeed, settings.MinDistance, settings.MaxDistance);

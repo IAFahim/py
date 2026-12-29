@@ -260,9 +260,15 @@ namespace Py
         {
             WakeAround(id);
             ref var b = ref Bodies.Ptr[id];
-            if (b.IsAlive && !b.IsDynamic) staticStamp ^= StaticKey(id, b);
-            b.Pose = pose;
-            if (b.IsAlive && !b.IsDynamic) staticStamp ^= StaticKey(id, b);
+            if (b.IsAlive && !b.IsDynamic)
+            {
+                staticStamp ^= StaticKey(id, b);
+                if (DynamicTree.Nodes.Length > 0 && !b.Pose.Equals(pose))
+                    WakeOverlapping(Aabb.Transform(pose, Shapes[b.Shape].LocalBounds));
+                b.Pose = pose;
+                staticStamp ^= StaticKey(id, b);
+            }
+            else b.Pose = pose;
         }
 
         public void SetMass(int id, float mass)

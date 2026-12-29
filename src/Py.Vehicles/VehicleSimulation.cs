@@ -467,8 +467,7 @@ namespace Py.Vehicles
             {
                 SetEngine(ref state, state.EngineRunning == 0, ref telemetry);
             }
-
-            if (state.EngineRunning == 0 && spec.EngineStartsOnThrottle && telemetry.ThrottlePosition > 0f)
+            else if (state.EngineRunning == 0 && spec.EngineStartsOnThrottle && telemetry.ThrottlePosition > 0f)
             {
                 SetEngine(ref state, true, ref telemetry);
             }
@@ -535,6 +534,10 @@ namespace Py.Vehicles
                     }
 
                     wheel.SteerAngle = steer;
+                }
+                else
+                {
+                    wheel.SteerAngle = 0f;
                 }
 
                 frame.DisableStatic = disableStatic;

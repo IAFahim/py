@@ -189,6 +189,67 @@ namespace Py.Vehicles.Tests
             Assert.InRange(fleet.Bodies[0].Position.y, 0.55f, 0.8f);
         }
 
+        [Theory]
+        [InlineData(1, true)]
+        [InlineData(-1, true)]
+        [InlineData(1, false)]
+        [InlineData(-1, false)]
+        public void ExplicitEngineStopWinsTheCurrentAcceleratorTick(int gear, bool autoStart)
+        {
+            Fleet fleet = new Fleet(1);
+            PlaneGround ground = PlaneGround.Flat;
+            fleet.Specs[0].AutomaticTransmission = false;
+            fleet.Specs[0].EngineStartsOnThrottle = autoStart;
+            fleet.Specs[0].SwapThrottleAndBrakeInReverse = true;
+            VehicleTelemetry shift = default;
+            Assert.True(VehicleSimulation.ShiftInto(ref fleet.States[0], in fleet.Specs[0], gear, fleet.Table, ref shift));
+            fleet.Inputs[0].Throttle = gear > 0 ? 0.5f : 0f;
+            fleet.Inputs[0].Brake = gear < 0 ? 0.5f : 0f;
+            fleet.Inputs[0].ToggleEngine = !autoStart;
+            VehicleEvents engineEvents = VehicleEvents.EngineStarted | VehicleEvents.EngineStopped;
+            fleet.Step(ref ground, Dt);
+            Assert.Equal(1, fleet.States[0].EngineRunning);
+            Assert.Equal(VehicleEvents.EngineStarted, fleet.Telemetry[0].Events & engineEvents);
+            Assert.True(fleet.Telemetry[0].EngineTorque > 0f);
+            Assert.Contains(fleet.Contacts, c => c.MotorTorque != 0f);
+
+            fleet.Inputs[0].ToggleEngine = false;
+            fleet.Step(ref ground, Dt);
+            Assert.Equal(VehicleEvents.None, fleet.Telemetry[0].Events & engineEvents);
+            Assert.True(fleet.Telemetry[0].EngineTorque > 0f);
+
+            fleet.Inputs[0].ToggleEngine = true;
+            fleet.Step(ref ground, Dt);
+            Assert.True(fleet.Telemetry[0].ThrottlePosition > 0f);
+            Assert.Equal(0f, fleet.Telemetry[0].BrakePosition);
+            Assert.Equal(gear, fleet.States[0].Gear);
+            Assert.Equal(0, fleet.States[0].EngineRunning);
+            Assert.Equal(0f, fleet.States[0].EngineAngularVelocity);
+            Assert.Equal(VehicleEvents.EngineStopped, fleet.Telemetry[0].Events & engineEvents);
+            Assert.Equal(0f, fleet.Telemetry[0].EngineTorque);
+            Assert.All(fleet.Contacts, c => Assert.Equal(0f, c.MotorTorque));
+
+            fleet.Inputs[0].ToggleEngine = false;
+            fleet.Step(ref ground, Dt);
+            Assert.Equal(autoStart ? 1 : 0, fleet.States[0].EngineRunning);
+            Assert.Equal(autoStart ? VehicleEvents.EngineStarted : VehicleEvents.None, fleet.Telemetry[0].Events & engineEvents);
+            if (autoStart)
+            {
+                Assert.True(fleet.Telemetry[0].EngineTorque > 0f);
+                Assert.Contains(fleet.Contacts, c => c.MotorTorque != 0f);
+            }
+            else
+            {
+                Assert.Equal(0f, fleet.Telemetry[0].EngineTorque);
+                Assert.All(fleet.Contacts, c => Assert.Equal(0f, c.MotorTorque));
+                fleet.Inputs[0].ToggleEngine = true;
+                fleet.Step(ref ground, Dt);
+                Assert.Equal(1, fleet.States[0].EngineRunning);
+                Assert.Equal(VehicleEvents.EngineStarted, fleet.Telemetry[0].Events & engineEvents);
+                Assert.True(fleet.Telemetry[0].EngineTorque > 0f);
+            }
+        }
+
         [Fact]
         public void TheEngineCanBeStoppedAndRestarted()
         {
