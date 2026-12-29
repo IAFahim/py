@@ -6,6 +6,51 @@ namespace Py.Character.Tests;
 
 public unsafe class UtilityTests
 {
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(-1f)]
+    public void UpPriorityUsesAPerpendicularFallbackWhenWorldForwardIsTheRequestedUp(float side)
+    {
+        var up = V3.Forward * side;
+        foreach (float facing in new[] { -1f, 1f })
+        {
+            var q = CharacterMath.CreateRotationWithUpPriority(up, up * facing);
+            Near.Eq(q * V3.Up, up, 1e-5f);
+            Near.Eq(q * V3.Forward, V3.Right, 1e-5f);
+            Near.Eq(M.Cross(q * V3.Right, q * V3.Up), q * V3.Forward, 1e-5f);
+        }
+        var rotation = Q.Identity;
+        CharacterControl.SlerpCharacterUpTowardsDirection(ref rotation, 1f, up, 1e9f);
+        Near.Eq(rotation * V3.Up, up, 1e-5f);
+        var orbit = OrbitCameras.Rotation(up, V3.Forward, 0f, 0f);
+        Near.Eq(orbit * V3.Up, up, 1e-5f);
+        var conventional = CharacterMath.CreateRotationWithUpPriority(V3.Up, V3.Up);
+        Near.Eq(conventional * V3.Up, V3.Up, 1e-5f);
+        Near.Eq(conventional * V3.Forward, V3.Forward, 1e-5f);
+    }
+
+
+    [Theory]
+    [InlineData(1f, 0f, 1f)]
+    [InlineData(0.0001f, 0f, 1f)]
+    [InlineData(0f, 0f, 2f)]
+    [InlineData(-1f, 0f, -1f)]
+    public void DegenerateUpPriorityPreservesThePreviousResultAwayFromTheExactUnitForwardAxis(float x, float y, float z)
+    {
+        var up = new V3(x, y, z);
+        foreach (float facing in new[] { 1f, -1f })
+        {
+            var forward = up * facing;
+            Assert.True(MathF.Abs(M.Dot(forward, up)) >= 1f);
+            var expected = CharacterMath.LookRotationSafe(M.ProjectOnPlane(V3.Forward, up), up);
+            var actual = CharacterMath.CreateRotationWithUpPriority(up, forward);
+            Assert.Equal(BitConverter.SingleToInt32Bits(expected.x), BitConverter.SingleToInt32Bits(actual.x));
+            Assert.Equal(BitConverter.SingleToInt32Bits(expected.y), BitConverter.SingleToInt32Bits(actual.y));
+            Assert.Equal(BitConverter.SingleToInt32Bits(expected.z), BitConverter.SingleToInt32Bits(actual.z));
+            Assert.Equal(BitConverter.SingleToInt32Bits(expected.w), BitConverter.SingleToInt32Bits(actual.w));
+        }
+    }
+
     [Fact]
     public void BodyKindQueries()
     {

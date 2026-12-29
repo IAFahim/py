@@ -26,6 +26,8 @@ namespace Py
     [SkipLocalsInit]
     public static unsafe class ShapeTraverse
     {
+        internal const int MaxExactFloatCells = 16_777_216;
+
         public static void Sweep<V>(in ShapeStore store, in Shape s, in V3 origin, in V3 delta, in V3 inflate, float maxFraction, ref V visitor) where V : struct, ILeafVisitor
         {
             float max = maxFraction;
@@ -327,11 +329,17 @@ namespace Py
 
         static bool CellSpan(float lo, float hi, float cell, int cells, out int c0, out int c1)
         {
+            if (cells > MaxExactFloatCells) return LargeCellSpan(lo, hi, cell, cells, out c0, out c1);
             float f0 = MathF.Floor(lo / cell);
             float f1 = MathF.Floor(hi / cell);
             c0 = 0;
             c1 = -1;
-            if (!(f1 >= 0f) || !(f0 <= cells - 1)) return false;
+            if (!(f1 >= 0f)) return false;
+            if (!(f0 <= cells - 1))
+            {
+                if (!(cell > 0f && lo <= cells * cell)) return false;
+                f0 = cells - 1;
+            }
             c0 = f0 < 0f ? 0 : (int)f0;
             c1 = f1 > cells - 1 ? cells - 1 : (int)f1;
             return c0 <= c1;
@@ -354,6 +362,36 @@ namespace Py
             int key = (z * (sx - 1) + x) * 2;
             if (!visitor.Triangle(p00, p01, p11, key, ref max)) return false;
             return visitor.Triangle(p00, p11, p10, key + 1, ref max);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static bool LargeCellSpan(float lo, float hi, float cell, int cells, out int c0, out int c1)
+        {
+            c0 = 0;
+            c1 = -1;
+            float extent = cells * cell;
+            if (!(cell > 0f) || !float.IsFinite(extent) || !(lo <= hi && lo <= extent && hi >= 0f)) return false;
+
+            int last = cells - 1;
+            int low = 0, high = last;
+            while (low < high)
+            {
+                int mid = low + (high - low) / 2;
+                if ((mid + 1) * cell < lo) low = mid + 1;
+                else high = mid;
+            }
+            c0 = low;
+
+            low = 0;
+            high = last;
+            while (low < high)
+            {
+                int mid = low + (high - low + 1) / 2;
+                if (mid * cell <= hi) low = mid;
+                else high = mid - 1;
+            }
+            c1 = low;
+            return c0 <= c1;
         }
     }
 }

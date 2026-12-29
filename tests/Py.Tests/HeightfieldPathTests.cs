@@ -79,6 +79,73 @@ public class HeightfieldPathTests
     }
 
     [Theory]
+    [InlineData(3f, 0.75f, true)]
+    [InlineData(0.75f, 1.5f, true)]
+    [InlineData(3f, 1.5f, true)]
+    [InlineData(0f, 0.75f, true)]
+    [InlineData(0.75f, 0f, true)]
+    [InlineData(0.75f, 0.75f, true)]
+    [InlineData(2.875f, 0.75f, true)]
+    [InlineData(0.75f, 1.375f, true)]
+    [InlineData(3.125f, 0.75f, false)]
+    [InlineData(0.75f, 1.625f, false)]
+    public void ClosedHeightfieldBoundaryMatchesTheEquivalentMesh(float x, float z, bool expected)
+    {
+        foreach (var pose in new[] { Pose.Identity, new Pose(new Q(0f, 1f, 0f, 0f), new V3(8f, 2f, -3f)) })
+        {
+            var w = World.Create(4);
+            try
+            {
+                int terrain = w.Shapes.AddHeightfield(new float[12], 3, 4, new V3(1.5f, 1f, 0.5f));
+                int mesh = w.Shapes.AddMesh(
+                    new[] { V3.Zero, new V3(3f, 0f, 0f), new V3(0f, 0f, 1.5f), new V3(3f, 0f, 1.5f) },
+                    new[] { 0, 2, 3, 0, 3, 1 });
+                int a = w.AddStatic(terrain, pose, new Filter(1, 4));
+                int b = w.AddStatic(mesh, pose, new Filter(2, 4));
+                w.UpdateBroadphase();
+                var fieldFilter = new Filter(4, 1);
+                var meshFilter = new Filter(4, 2);
+
+                var point = new V3(x, 0f, z);
+                V3 side = x >= 3f || x <= 0f ? new V3(0f, 0f, 0.25f) : new V3(0.25f, 0f, 0f);
+                foreach (var lateral in new[] { V3.Zero, side })
+                {
+                    var start = pose.Apply(point + new V3(0f, 2f, 0f) - lateral * 0.5f);
+                    var end = pose.Apply(point - new V3(0f, 2f, 0f) + lateral * 0.5f);
+                    var delta = end - start;
+                    Assert.Equal(expected, Narrow.RayShape(w.Shapes, mesh, pose, start, delta, 1f, out float meshFraction, out var meshNormal, out _));
+                    Assert.Equal(expected, Narrow.RayShape(w.Shapes, terrain, pose, start, delta, 1f, out float terrainFraction, out var terrainNormal, out _));
+                    Assert.Equal(expected, w.CastRay(new RayInput(start, end, meshFilter), out var meshHit));
+                    Assert.Equal(expected, w.CastRay(new RayInput(start, end, fieldFilter), out var terrainHit));
+                    if (!expected) continue;
+                    Assert.Equal(0.5f, meshFraction);
+                    Assert.Equal(meshFraction, terrainFraction);
+                    Assert.InRange(M.Length(meshNormal - V3.Up), 0f, 1e-6f);
+                    Assert.InRange(M.Length(meshNormal - terrainNormal), 0f, 1e-6f);
+                    Assert.Equal(b, meshHit.Body);
+                    Assert.Equal(a, terrainHit.Body);
+                    Assert.Equal(meshHit.Fraction, terrainHit.Fraction);
+                    Assert.Equal(meshHit.Position, terrainHit.Position);
+                    Assert.InRange(M.Length(meshHit.Normal - terrainHit.Normal), 0f, 1e-6f);
+                }
+
+                var surfacePoint = pose.Apply(point);
+                Assert.Equal(expected, w.PointDistance(new PointInput(surfacePoint, 0f, meshFilter), out var meshPoint));
+                Assert.Equal(expected, w.PointDistance(new PointInput(surfacePoint, 0f, fieldFilter), out var terrainPoint));
+                if (expected)
+                {
+                    Assert.Equal(b, meshPoint.Body);
+                    Assert.Equal(a, terrainPoint.Body);
+                    Assert.Equal(0f, meshPoint.Distance);
+                    Assert.Equal(meshPoint.Distance, terrainPoint.Distance);
+                    Assert.InRange(M.Length(meshPoint.Position - terrainPoint.Position), 0f, 1e-5f);
+                }
+            }
+            finally { w.Dispose(); }
+        }
+    }
+
+    [Theory]
     [InlineData(1ul, 0f)]
     [InlineData(2ul, 0f)]
     [InlineData(3ul, 0.04f)]
