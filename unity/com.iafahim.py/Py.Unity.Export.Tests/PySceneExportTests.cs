@@ -127,7 +127,7 @@ namespace Py.Unity
             PySceneExport.Write(directory);
             CollectionAssert.AreEqual(first, File.ReadAllBytes(FilePath));
             string package = PackageInfo.FindForAssembly(GetType().Assembly).resolvedPath;
-            var expected = Read(Path.Combine(package, "Tests/Editor/ledge.json"));
+            var expected = Read(Path.Combine(package, "Py.Unity.Export.Tests/ledge.json"));
             var actual = Read(FilePath);
             Assert.AreEqual(expected.Version, actual.Version);
             Assert.AreEqual(expected.World, actual.World);

@@ -18,7 +18,7 @@ unity/com.iafahim.py/
     Py.Unity.Entities/         components, copy jobs, PyStepSystem (only compiled when com.unity.entities >= 1.0 is present: PY_ENTITIES)
     Py.Unity.Physics/          UnityPhysicsQueries, UnityWheelGround, UnityImpulseSink, Filter/Material/hit mapping (only with com.unity.physics >= 1.0: PY_UNITY_PHYSICS)
   Editor/                      layout check at domain reload
-  Tests/Runtime/               NUnit tests for the Unity Test Runner, PlayMode (UNITY_INCLUDE_TESTS)
+  Py.Unity.Tests/              NUnit tests for the Unity Test Runner, PlayMode (UNITY_INCLUDE_TESTS)
 ```
 
 Every folder carries a `csc.rsp` with `-nullable:enable` (py uses `?` annotations) and every file and folder carries a `.meta`.
@@ -39,7 +39,7 @@ Dependencies pulled in: `com.unity.burst`, `com.unity.collections`, `com.unity.m
 
 ## How the source gets into Unity (sync)
 
-`tools/sync-unity.sh` copies every `*.cs` of `src/Py`, `src/Py.Character` and `src/Py.Vehicles` (not `bin/`, `obj/`) into `Runtime/<assembly>/` with the same folder structure, writes the `.asmdef` and `csc.rsp`, sets `package.json` `version` from `Directory.Build.props` `PyVersion`, deletes every `.meta` and writes them again. GUIDs are `md5("com.iafahim.py/" + relative path)`, so the same tree always produces the same files on any machine and a moved file gets a new GUID.
+`tools/sync-unity.sh` copies every `*.cs` of `src/Py`, `src/Py.Character` and `src/Py.Vehicles` (not `bin/`, `obj/`, `Host/`) into `<assembly>/` at the package root with the same folder structure, writes the `.asmdef` and `csc.rsp`, and sets `package.json` `version` from `Directory.Build.props` `PyVersion`. Existing `.meta` files are preserved; import in Unity to generate `.meta` files for new files or folders.
 
 Run it after any change under `src/`:
 
@@ -63,9 +63,9 @@ Each package assembly's `csc.rsp` holds only `-nullable:enable` (`SyncTests` che
 
 | Check project | Compiles | Against |
 |---|---|---|
-| `Py/Unity.Py.csproj` | `Runtime/Py` | netstandard2.1 |
+| `Py/Unity.Py.csproj` | `Py` | netstandard2.1 |
 | `Py.Character/`, `Py.Vehicles/` | their Runtime folders | Py above |
-| `Py.Unity/Unity.Py.Unity.csproj` | `Runtime/Py.Unity*`, `Editor`, `Tests/Runtime`, with `PY_ENTITIES;PY_UNITY_PHYSICS;UNITY_INCLUDE_TESTS` | the stubs, NUnit 3.14 |
+| `Py.Unity/Unity.Py.Unity.csproj` | `Py.Unity*`, `Py.Unity.Editor`, `Py.Unity.Bakers`, `Py.Studio.Editor`, `Py.Unity.Tests`, with `PY_ENTITIES;PY_UNITY_PHYSICS;UNITY_INCLUDE_TESTS` | the stubs, NUnit 3.14 |
 | `Stubs/Unity.Stubs.csproj` | stubs of the Unity APIs the package touches | - |
 
 The stubs (`tests/Py.Unity.Check/Stubs`) declare the same public signatures and the same field order as Unity.Mathematics 1.3, Collections, Burst, Jobs, Entities 1.5, Unity.Transforms and Unity Physics 1.5, as read from their sources. Two switches check them against the real thing when the sources are on disk:
@@ -98,7 +98,7 @@ PY_UNITY_REF=~/ref dotnet test tests/Py.Unity.Tests -c Release -p:UnityMathemati
 
 `ToUnity` / `ToPy` copy by value through a pointer reinterpret (`*(float3*)&v`), `AsUnity` / `AsPy` return a `ref` or pointer to the same memory (`UnsafeUtility.As`), so `NativeArray<V3>.Reinterpret<float3>()` and friends are free. All of them are static, stateless and Burst-compatible.
 
-C# has no `static_assert` on struct sizes, so the checks are `PyUnityLayout.Check()` (V3, Q, Pose) and, when Unity Physics is installed, `PyPhysicsLayout.Check()` (Filter, Aabb, PointInput, OverlapAabbInput); 0 means every size and offset above matches. `Editor/PyLayoutCheck.cs` runs both on every domain reload and logs an error if py, Unity.Mathematics or Unity Physics ever changes layout; the plain .NET `LayoutTests` and `QuerySurfaceTests` assert the same facts in the gate.
+C# has no `static_assert` on struct sizes, so the checks are `PyUnityLayout.Check()` (V3, Q, Pose) and, when Unity Physics is installed, `PyPhysicsLayout.Check()` (Filter, Aabb, PointInput, OverlapAabbInput); 0 means every size and offset above matches. `Py.Unity.Editor/PyLayoutCheck.cs` runs both on every domain reload and logs an error if py, Unity.Mathematics or Unity Physics ever changes layout; the plain .NET `LayoutTests` and `QuerySurfaceTests` assert the same facts in the gate.
 
 ## Entities glue (`PY_ENTITIES`)
 
@@ -145,7 +145,7 @@ A designer builds a py scene without code: assets hold the numbers, authoring co
 - A character or vehicle needs its definition, transform, controls, state and any wheel and table buffers to enter the simulation. Removing a required component retires its body. Restoring the component lets it spawn again and reuse its unchanged shape. Use the input component for ordinary play and `SetEnabled` for pooling.
 - Give a vehicle 1 to 32 wheels, at least one torque sample and a forward gear. If you replace the runtime wheel or gear buffers, update the definition and buffers in the same tick. A truncated table or mismatched wheel count makes this car coast as a rigid body until you repair its data. Other cars keep their own tables. A missing buffer component retires the body as described above.
 - The built-in wheel authoring uses rays. Meshes, hulls and compounds still need explicit shape setup.
-- Bakers live in `Editor/Bakers` (`Py.Unity.Bakers`, Editor only); assets and authoring in `Runtime/Py.Unity.Authoring`. Both compile only with Entities. The .NET check compiles them, and the sample, against the stubs in `tests/Py.Unity.Check`.
+- Bakers live in `Py.Unity.Bakers` (Editor only); assets and authoring in `Py.Unity.Authoring`. Both compile only with Entities. The .NET check compiles them, and the sample, against the stubs in `tests/Py.Unity.Check`.
 
 The **Playground** sample (`Samples~/Playground`, import it from the Package Manager) has a builder: menu **py Playground > Build Scene** makes the scene, a SubScene with ground, ramp, crates, balls, a character and a car, and, on the first build only, the assets in `Settings/` (World, Ground, Crate, Ball, Player, Car, Controls, materials). **Rebuild Scene…** asks before replacing the two scenes and keeps `Settings/`. Its `PlaygroundInputSystem` reads `InputActionReference`s from `Settings/Controls.inputactions` and writes the two input components. It needs Entities, Entities Graphics, the Input System and URP. Its README lists what to change where.
 
@@ -171,7 +171,7 @@ For a runtime collider change, [preload the variants and switch on a tick](GETTI
 3. Mark a body **Climbable** for climbing. Add **py Platformer Zone** for water, a jump pad or a change in gravity. Set the zone's priority and layers. Place a **py Rope Anchor** above a gap and optionally assign the deck's body so the anchor follows it. Press Interact in reach while airborne. Removing the supporting body releases the attachment before another body can take its ID.
 4. Send movement and one-shot jumps through `PyCharacterInput`. For a profiled character, also write look direction and button masks through `PyPlatformerInput`. Put sustained buttons in `Held` and edge-triggered actions in `Pressed`. One fixed step consumes a press. Read `PyPlatformerState.Value` only when `IsActive` is set. Authoring a profile enables the extra controller path for that character.
 
-The [moving deck tests](../unity/com.iafahim.py/Tests/Runtime/PySetupSystemsTests.cs) and [profile tests](../unity/com.iafahim.py/Tests/Runtime/PyPlatformerSystemsTests.cs) exercise the fixed-step systems. For a standalone replay see [changing attachments](MECHANICS.md#change-decks-ropes-or-the-player-roster).
+The [moving deck tests](../unity/com.iafahim.py/Py.Unity.Tests/PySetupSystemsTests.cs) and [profile tests](../unity/com.iafahim.py/Py.Unity.Tests/PyPlatformerSystemsTests.cs) exercise the fixed-step systems. For a standalone replay see [changing attachments](MECHANICS.md#change-decks-ropes-or-the-player-roster).
 
 ### Listen for trigger crossings and solid contacts
 
@@ -223,7 +223,7 @@ The whole step runs under Burst, on Unity's job threads and Unity's allocator, a
 
 One step, two hosts. Everything under `src/` is shared byte for byte except `Host/`, two files that each side writes for itself:
 
-| File | In .NET (`src/Py/Host`) | In Unity (`Runtime/Py/Host`) |
+| File | In .NET (`src/Py/Host`) | In Unity (`Py/Host`) |
 |---|---|---|
 | `PyMemory.cs` | `Marshal.AllocHGlobal`, or the functions given to `SetAllocator` | `UnsafeUtility.MallocTracked` / `FreeTracked`, `Allocator.Persistent` |
 | `StepPool.cs` | py's own sleeping threads | a Burst `IJobParallelFor` that lends job threads for the length of the step |
