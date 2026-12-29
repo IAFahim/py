@@ -110,11 +110,11 @@ namespace Py
 
         static uint SpanMode(int body, uint mode, uint baseMode, ModeSpan* spans, int count, long tick)
         {
-            mode = (mode & ~baseMode & Modes.ZoneGravity) != 0 ? baseMode | Modes.ZoneGravity | Modes.NoGravity : baseMode;
+            mode = WorldKernels.ModeFromBase(mode, baseMode);
             for (int i = 0; i < count; i++)
             {
                 ref var s = ref spans[i];
-                if (s.Body == body && s.StartTick <= tick && tick < s.EndTick) mode = (mode | s.SetMode) & ~s.ClearMode;
+                if (s.Body == body && s.StartTick <= tick && tick < s.EndTick) mode = WorldKernels.ModeFromSpan(mode, baseMode, s.SetMode, s.ClearMode);
             }
             return mode;
         }

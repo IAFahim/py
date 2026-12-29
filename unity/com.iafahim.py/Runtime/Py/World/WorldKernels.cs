@@ -59,6 +59,18 @@ namespace Py
             }
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static uint ModeFromBase(uint mode, uint baseMode) =>
+            (baseMode & Modes.NoGravity) == 0 && (mode & ~baseMode & Modes.ZoneGravity) != 0
+                ? baseMode | Modes.ZoneGravity | Modes.NoGravity : baseMode;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static uint ModeFromSpan(uint mode, uint baseMode, uint set, uint clear)
+        {
+            if ((baseMode & Modes.ZoneGravity) == 0 && ((set | clear) & Modes.NoGravity) != 0) mode &= ~Modes.ZoneGravity;
+            return (mode | set) & ~clear;
+        }
+
         [SkipLocalsInit]
         public static void ApplySpans(Body* bodies, int n, ModeSpan* spans, int sn, long tick, out long prevBoundary, out long nextBoundary)
         {
@@ -66,7 +78,7 @@ namespace Py
             {
                 bodies[i].Filter = bodies[i].BaseFilter;
                 uint baseMode = bodies[i].BaseMode;
-                bodies[i].Mode = (bodies[i].Mode & ~baseMode & Modes.ZoneGravity) != 0 ? baseMode | Modes.ZoneGravity | Modes.NoGravity : baseMode;
+                bodies[i].Mode = ModeFromBase(bodies[i].Mode, baseMode);
             }
             long prev = long.MinValue, next = long.MaxValue;
             for (int i = 0; i < sn; i++)
@@ -80,7 +92,7 @@ namespace Py
                 if (tick < a || tick >= e || (uint)s.Body >= (uint)n) continue;
                 ref var b = ref bodies[s.Body];
                 if (s.ReplaceFilter != 0) b.Filter = s.Filter;
-                b.Mode = (b.Mode | s.SetMode) & ~s.ClearMode;
+                b.Mode = ModeFromSpan(b.Mode, b.BaseMode, s.SetMode, s.ClearMode);
             }
             prevBoundary = prev;
             nextBoundary = next;
