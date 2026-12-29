@@ -119,14 +119,23 @@ public unsafe class PlatformerTests
         s.P.Params.AirJumps = 0;
         int c = s.Add(new V3(0f, 4f, 0f));
         s.Run(2);
-        while (s.S(c).Pose.pos.y > pressHeight) s.Step();
+        int guard = 0;
+        while (s.S(c).Pose.pos.y > pressHeight)
+        {
+            s.Step();
+            Assert.True(++guard < 200);
+        }
         Assert.False(s.S(c).IsGrounded);
         s.Press(c, PlatformerButtons.Jump);
+        Assert.True(s.S(c).RelativeVelocity.y <= 0f);
+        bool landed = s.S(c).IsGrounded;
         for (int i = 0; i < 40; i++)
         {
             s.Step();
             if (s.S(c).RelativeVelocity.y > 5f) return true;
+            landed |= s.S(c).IsGrounded;
         }
+        Assert.True(landed);
         return false;
     }
 
@@ -140,7 +149,9 @@ public unsafe class PlatformerTests
     [Theory]
     [InlineData(0f)]
     [InlineData(0.15f)]
-    public void GroundedJumpDoesNotDependOnRetainingThePress(float bufferTime)
+    public void GroundedJumpDoesNotDependOnRetainingThePress(float bufferTime) => CheckGroundedJump(bufferTime);
+
+    static void CheckGroundedJump(float bufferTime)
     {
         using var s = new PlatformerScene();
         s.Floor();
@@ -162,6 +173,25 @@ public unsafe class PlatformerTests
     {
         float speed = CoyoteJumpSpeed(ticksAfterEdge, 0f);
         Assert.True(canJump ? speed > 8f : speed < 0f, $"vertical speed {speed}");
+    }
+
+    [Fact]
+    public void LegalJumpPressesAreIndependentOfTheBufferWindow()
+    {
+        foreach (float duration in new[] { 0f, 0.01f, 0.05f, 0.15f, 0.3f })
+        {
+            CheckGroundedJump(duration);
+            float shortCoyote = CoyoteJumpSpeed(3, duration);
+            Assert.True(shortCoyote > 8f, $"buffer {duration}: short coyote velocity {shortCoyote}");
+            float expiredCoyote = CoyoteJumpSpeed(12, duration);
+            Assert.True(expiredCoyote < 0f, $"buffer {duration}: expired coyote velocity {expiredCoyote}");
+        }
+
+        Assert.False(BufferedJumpFires(0.5f, 0f));
+        Assert.False(BufferedJumpFires(0.5f, 0.01f));
+        Assert.True(BufferedJumpFires(0.5f, 0.15f));
+        Assert.True(BufferedJumpFires(0.5f, 0.3f));
+        Assert.False(BufferedJumpFires(3.5f, 0.15f));
     }
 
     [Fact]
