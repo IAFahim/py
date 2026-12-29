@@ -32,7 +32,7 @@ namespace Py
                 var cur = dyn.TouchingNext.Ptr[c];
                 while (ti < prevCount && Less(prev[ti], cur))
                 {
-                    Carry(prev[ti], keepSleeping && Asleep(bodies, prev[ti]));
+                    Carry(prev[ti], keepSleeping && CanCarrySleepingReport(bodies, prev[ti]));
                     ti++;
                 }
                 bool stay = ti < prevCount && prev[ti].A == cur.A && prev[ti].B == cur.B;
@@ -51,7 +51,7 @@ namespace Py
             }
             for (; ti < prevCount; ti++)
             {
-                Carry(prev[ti], keepSleeping && Asleep(bodies, prev[ti]));
+                Carry(prev[ti], keepSleeping && CanCarrySleepingReport(bodies, prev[ti]));
             }
             (Touching, dyn.TouchingMerge) = (dyn.TouchingMerge, Touching);
         }
@@ -82,8 +82,16 @@ namespace Py
             Impulse = p.Impulse
         };
 
-        readonly bool Asleep(Body* bodies, in TouchPair p) =>
-            (uint)p.A < (uint)Bodies.Length && (uint)p.B < (uint)Bodies.Length && bodies[p.A].IsAlive && bodies[p.B].IsAlive && ((bodies[p.A].Flags | bodies[p.B].Flags) & BodyFlags.Sleeping) != 0;
+        readonly bool CanCarrySleepingReport(Body* bodies, in TouchPair p)
+        {
+            if ((uint)p.A >= (uint)Bodies.Length || (uint)p.B >= (uint)Bodies.Length) return false;
+            var a = bodies[p.A].Flags;
+            var b = bodies[p.B].Flags;
+            var flags = a | b;
+            if ((a & b & BodyFlags.Alive) == 0 || (flags & BodyFlags.Sleeping) == 0) return false;
+            var report = p.Trigger == 0 ? BodyFlags.ReportContacts : BodyFlags.ReportTriggers;
+            return (flags & report) != 0;
+        }
 
         static bool Less(in TouchPair a, in TouchPair b) => a.A < b.A || (a.A == b.A && a.B < b.B);
     }
