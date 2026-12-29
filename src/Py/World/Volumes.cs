@@ -155,7 +155,7 @@ namespace Py
             for (int k = 0; k < Gravity.Length && zoned == 0; k++)
                 if (Gravity.Ptr[k].Additive == 0) zoned = 1;
             if (n == 0 || (Water.Length | Wind.Length | Gravity.Length | zoned) == 0) return;
-            if (zoned != 0) world.ApplySpans(world.Tick);
+            if ((Gravity.Length | zoned) != 0) world.ApplySpans(world.Tick);
             var job = Job(world);
             if (n < ScanBelow || !world.DynamicTreeCurrent)
             {
