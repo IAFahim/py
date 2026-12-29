@@ -120,7 +120,7 @@ The gate in AGENTS.md (build, tests, netstandard tests) plus its performance rul
 
 ## 3. Characters (character thread)
 
-- [ ] [Py #198](https://github.com/IAFahim/py/issues/198) Reject retired body-distance targets using the current slot's alive flag. Direct and generic queries share the check. The independent lifetime matrix covers static, kinematic and dynamic targets and verifies live replacements and their neighbor. Managed, Burst and live-query timing verification are pending.
+- [x] [Py #198](https://github.com/IAFahim/py/issues/198) Reject retired body-distance targets using the current slot's alive flag. Direct and generic queries share the check. The independent lifetime matrix covers static, kinematic and dynamic targets and verifies live replacements and their neighbor. The matrix went from 6/12 to 12/12 on .NET 10, against netstandard2.1 and in Burst PlayMode. Live queries kept identical digests and no measured allocations. The additional alive check was visible in the Release JIT. Balanced timing repeats did not show a consistent slowdown.
 
 - [x] #165 Allocate stance history during roster changes, keep first writer ranges independent, preserve host filters on character rollback and retry widening on grounded slopes with a second clearance check. Check deep box contact at spawn.
 - [x] #165 Restore body maps and standing shape IDs in the same pass. Check uneven writer rows with packed contacts and host filters.
