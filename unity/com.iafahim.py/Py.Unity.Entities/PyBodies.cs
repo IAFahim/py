@@ -404,20 +404,23 @@ namespace Py.Unity
                 removed.Dispose();
                 entities.RemoveComponent<PyBodyCleanup>(removedQuery);
             }
-            if (pendingQuery.IsEmptyIgnoreFilter) return;
-            var pending = pendingQuery.ToEntityArray(Allocator.Temp);
-            PySpawnOrder.Sort(entities, pending);
-            for (int i = 0; i < pending.Length; i++)
+            if (!pendingQuery.IsEmptyIgnoreFilter)
             {
-                var e = pending[i];
-                var body = entities.GetComponentData<PyBodyDefinition>(e);
-                var pose = body.Mode != PyBodyMode.Static && entities.HasComponent<LocalTransform>(e) ? PyBodies.PoseOf(entities.GetComponentData<LocalTransform>(e)) : body.Pose;
-                int id = PyBodies.Add(ref *world, body, pose, PySuspendedShape.Take(entities, e));
-                entities.AddComponentData(e, new PyBody { Id = id });
-                entities.AddComponentData(e, new PyBodyCleanup { Id = id, SpawnShapePlusOne = world->Bodies[id].Shape + 1 });
-                if (body.Mode == PyBodyMode.Kinematic) entities.AddComponent<PyDriven>(e);
+                var pending = pendingQuery.ToEntityArray(Allocator.Temp);
+                PySpawnOrder.Sort(entities, pending);
+                for (int i = 0; i < pending.Length; i++)
+                {
+                    var e = pending[i];
+                    var body = entities.GetComponentData<PyBodyDefinition>(e);
+                    var pose = body.Mode != PyBodyMode.Static && entities.HasComponent<LocalTransform>(e) ? PyBodies.PoseOf(entities.GetComponentData<LocalTransform>(e)) : body.Pose;
+                    int id = PyBodies.Add(ref *world, body, pose, PySuspendedShape.Take(entities, e));
+                    entities.AddComponentData(e, new PyBody { Id = id });
+                    entities.AddComponentData(e, new PyBodyCleanup { Id = id, SpawnShapePlusOne = world->Bodies[id].Shape + 1 });
+                    if (body.Mode == PyBodyMode.Kinematic) entities.AddComponent<PyDriven>(e);
+                }
+                pending.Dispose();
             }
-            pending.Dispose();
+            if (!world->StaticTreeCurrent) world->UpdateBroadphase();
         }
 
         public void OnStartRunning(ref SystemState state)
