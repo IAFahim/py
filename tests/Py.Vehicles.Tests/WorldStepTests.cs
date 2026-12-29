@@ -47,6 +47,29 @@ namespace Py.Vehicles.Tests
             Assert.True(fleet.World.ManifoldCount == 0, fleet.World.ManifoldCount.ToString());
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void RemovingWheelSteeringLimitClearsPreviousWorldAngle(bool shapeWheels)
+        {
+            using WorldFleet fleet = new WorldFleet(1, shapeWheels: shapeWheels);
+            fleet.UseWorldStep = true;
+            fleet.Specs[0].SteerSpeed = 0f;
+            fleet.Specs[0].SteerSensitivityHighSpeed = 1f;
+            fleet.Inputs[0].Steering = 1f;
+            fleet.Step(Dt);
+            Assert.True(fleet.Wheels[0].SteerAngle > 0f);
+            Assert.True(fleet.Wheels[1].SteerAngle > 0f);
+            fleet.WheelSpecs[0].MaxSteerAngle = 0f;
+            fleet.Step(Dt);
+            Assert.Equal(0f, fleet.Wheels[0].SteerAngle);
+            Assert.True(fleet.Wheels[1].SteerAngle > 0f);
+            fleet.Inputs[0].Steering = -1f;
+            fleet.Step(Dt);
+            Assert.Equal(0f, fleet.Wheels[0].SteerAngle);
+            Assert.True(fleet.Wheels[1].SteerAngle < 0f);
+        }
+
         [Fact]
         public void ACarDrivesForwardUnderTheWorldSolver()
         {
