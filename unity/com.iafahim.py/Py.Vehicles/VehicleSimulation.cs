@@ -536,6 +536,10 @@ namespace Py.Vehicles
 
                     wheel.SteerAngle = steer;
                 }
+                else
+                {
+                    wheel.SteerAngle = 0f;
+                }
 
                 frame.DisableStatic = disableStatic;
                 contact.MotorTorque = connected && wheelSpec.MotorShare != 0f && motorShareSum > 0f
