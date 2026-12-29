@@ -20,6 +20,38 @@ public class SleepTests
         for (int i = 0; i < steps; i++) w.Step();
     }
 
+    [Theory]
+    [InlineData(-1f, 1)]
+    [InlineData(1f, 4)]
+    public void RelocatedStaticWakesOnlyTheNewlyOverlappingIsland(float side, int workers)
+    {
+        var w = Stack(1, out int box);
+        try
+        {
+            int neighbor = w.AddDynamic(box, new Pose(Q.Identity, new V3(8f, 0.5f, 0f)), 1f, Filter.Default);
+            int obstacle = w.AddStatic(box, new Pose(Q.Identity, new V3(side * 20f, 0.5f, 0f)), Filter.Default);
+            int oldSupported = w.AddDynamic(box, new Pose(Q.Identity, new V3(side * 20f, 1.5f, 0f)), 1f, Filter.Default);
+            Run(ref w, 240);
+            Assert.True(w.IsSleeping(1));
+            Assert.True(w.IsSleeping(neighbor));
+            Assert.True(w.IsSleeping(oldSupported));
+            var before = w.Bodies[1].Pose;
+            var neighborBefore = w.Bodies[neighbor].Pose;
+            var oldBefore = w.Bodies[oldSupported].Pose;
+            w.SetStaticPose(obstacle, new Pose(Q.Identity, before.pos + new V3(side * 0.75f, 0f, 0f)));
+            Assert.False(w.IsSleeping(1));
+            Assert.True(w.IsSleeping(neighbor));
+            Assert.False(w.IsSleeping(oldSupported));
+            Assert.Equal(2, w.AwakeCount);
+            for (int i = 0; i < 8; i++) w.Step(workers);
+            Assert.True(side * (w.Bodies[1].Pose.pos.x - before.pos.x) < 0f);
+            Assert.True(w.Bodies[oldSupported].Pose.pos.y < oldBefore.pos.y);
+            Assert.True(w.IsSleeping(neighbor));
+            Assert.Equal(neighborBefore, w.Bodies[neighbor].Pose);
+        }
+        finally { w.Dispose(); }
+    }
+
     [Fact]
     public void RestingStackFallsAsleepAndStopsMoving()
     {
