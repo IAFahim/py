@@ -312,6 +312,191 @@ namespace Py.Unity
             return rider;
         }
 
+        public enum StaticFloorCase { Initial, Later, Replacement }
+
+        [TestCase(false, 1, StaticFloorCase.Initial)]
+        [TestCase(true, 1, StaticFloorCase.Initial)]
+        [TestCase(false, 4, StaticFloorCase.Initial)]
+        [TestCase(true, 4, StaticFloorCase.Initial)]
+        [TestCase(false, 1, StaticFloorCase.Later)]
+        [TestCase(true, 1, StaticFloorCase.Later)]
+        [TestCase(false, 4, StaticFloorCase.Later)]
+        [TestCase(true, 4, StaticFloorCase.Later)]
+        [TestCase(false, 1, StaticFloorCase.Replacement)]
+        [TestCase(true, 1, StaticFloorCase.Replacement)]
+        [TestCase(false, 4, StaticFloorCase.Replacement)]
+        [TestCase(true, 4, StaticFloorCase.Replacement)]
+        public void StaticFloorsAreReadyBeforeTheFirstCharacterQuery(bool requests, int requestedWorkerLimit, StaticFloorCase scenario)
+        {
+            var py = PyWorld.Create(128, requestedWorkerLimit);
+            var asset = ScriptableObject.CreateInstance<PyCharacterAsset>();
+            try
+            {
+                using var ecs = new global::Unity.Entities.World("py static floor readiness");
+                var entities = ecs.EntityManager;
+                entities.AddComponentData(entities.CreateEntity(), py);
+                Floor(0f);
+                var first = Stationary(0f);
+                Entity secondFloor = Entity.Null, second = Entity.Null;
+                if (scenario == StaticFloorCase.Replacement)
+                {
+                    secondFloor = Floor(20f);
+                    second = Stationary(20f);
+                }
+                if (requestedWorkerLimit > 1)
+                    for (int i = 0; i < 64; i++) Stationary(100f + 3f * i);
+                var spawn = ecs.CreateSystem<PyBodySpawnSystem>();
+                var controller = ecs.CreateSystem<PyCharacterSystem>();
+                var step = ecs.CreateSystem<PyStepSystem>();
+                var systems = new[] { spawn, controller, step };
+                double time = 0;
+                long expectedTicks = scenario == StaticFloorCase.Initial ? 1 : 12;
+                Tick(ecs, systems, (int)expectedTicks, ref time);
+                Grounded(first, 0f);
+                int neighborBody = entities.GetComponentData<PyBody>(first).Id;
+                if (scenario == StaticFloorCase.Later)
+                {
+                    Floor(20f);
+                    second = Stationary(20f);
+                    Tick(ecs, systems, 1, ref time);
+                    expectedTicks++;
+                    Grounded(second, 20f);
+                }
+                else if (scenario == StaticFloorCase.Replacement)
+                {
+                    Grounded(second, 20f);
+                    int retired = entities.GetComponentData<PyBody>(secondFloor).Id;
+                    entities.DestroyEntity(secondFloor);
+                    var replacement = Floor(40f);
+                    var third = Stationary(40f);
+                    Tick(ecs, systems, 1, ref time);
+                    expectedTicks++;
+                    Assert.AreEqual(retired, entities.GetComponentData<PyBody>(replacement).Id);
+                    var state = entities.GetComponentData<PyCharacterState>(second);
+                    Assert.IsFalse(state.IsGrounded);
+                    Assert.Less(state.Velocity.y, 0f);
+                    Assert.Less(entities.GetComponentData<LocalTransform>(second).Position.y, CharacterConstants.CollisionOffset);
+                    Grounded(third, 40f);
+                }
+                Assert.AreEqual(neighborBody, entities.GetComponentData<PyBody>(first).Id);
+                Grounded(first, 0f);
+                Assert.AreEqual(expectedTicks, py.Value->Tick);
+
+                Tick(ecs, systems, 12, ref time);
+                expectedTicks += 12;
+                int broadphase = py.Value->BroadphaseStamp;
+                ulong statics = py.Value->StaticTreeStamp;
+                ecs.SetTime(new global::Unity.Core.TimeData(time += Dt, Dt));
+                spawn.Update(ecs.Unmanaged);
+                controller.Update(ecs.Unmanaged);
+                entities.CompleteAllTrackedJobs();
+                Assert.AreEqual(expectedTicks, py.Value->Tick);
+                Assert.AreEqual(broadphase, py.Value->BroadphaseStamp);
+                Assert.AreEqual(statics, py.Value->StaticTreeStamp);
+                step.Update(ecs.Unmanaged);
+                entities.CompleteAllTrackedJobs();
+                expectedTicks++;
+                Assert.AreEqual(expectedTicks, py.Value->Tick);
+
+                long before = System.GC.GetAllocatedBytesForCurrentThread();
+                Tick(ecs, systems, 60, ref time);
+                long bytes = System.GC.GetAllocatedBytesForCurrentThread() - before;
+                Assert.AreEqual(0L, bytes);
+                Assert.AreEqual(expectedTicks + 60, py.Value->Tick);
+                Grounded(first, 0f);
+
+                Entity Floor(float x)
+                {
+                    var floor = Dynamic(entities, new float3(x, 0f, 0f));
+                    entities.AddComponentData(floor, new PyBodyDefinition
+                    {
+                        Mode = PyBodyMode.Static, Pose = new Pose(Q.Identity, new V3(x, 0f, 0f)),
+                        Center = new V3(0f, -0.5f, 0f), Size = new V3(4f, 0.5f, 4f),
+                        Material = Material.Default, Filter = Filter.Default
+                    });
+                    return floor;
+                }
+
+                Entity Stationary(float x)
+                {
+                    var actor = Runner(entities, asset, x);
+                    entities.SetComponentData(actor, LocalTransform.FromPosition(new float3(x, 0f, 0f)));
+                    entities.SetComponentData(actor, new PyCharacterInput());
+                    if (requests)
+                        entities.AddComponentData(actor, new PyCharacterCapsuleRequest
+                        {
+                            Shape = CharacterConstants.None, Applied = CharacterConstants.None
+                        });
+                    return actor;
+                }
+
+                void Grounded(Entity actor, float x)
+                {
+                    var state = entities.GetComponentData<PyCharacterState>(actor);
+                    var position = entities.GetComponentData<LocalTransform>(actor).Position;
+                    Assert.IsTrue(state.IsGrounded, $"Expected ground at {position}; velocity {state.Velocity}.");
+                    Assert.AreEqual(x, position.x, 0.0001f);
+                    Assert.AreEqual(CharacterConstants.CollisionOffset, position.y, 0.0001f);
+                    Assert.AreEqual(0f, position.z, 0.0001f);
+                    Assert.AreEqual(0f, state.Velocity.y, 0.0001f);
+                    Assert.Greater(state.GroundNormal.y, 0.99f);
+                }
+            }
+            finally
+            {
+                py.Dispose();
+                Object.DestroyImmediate(asset);
+            }
+        }
+
+        [Test]
+        public void RemovingOnlyAStaticFloorRefreshesBeforeTheNextCharacterQuery()
+        {
+            var py = PyWorld.Create(32, 1);
+            var asset = ScriptableObject.CreateInstance<PyCharacterAsset>();
+            try
+            {
+                using var ecs = new global::Unity.Entities.World("py static floor removal");
+                var entities = ecs.EntityManager;
+                entities.AddComponentData(entities.CreateEntity(), py);
+                var floor = Dynamic(entities, float3.zero);
+                entities.AddComponentData(floor, new PyBodyDefinition
+                {
+                    Mode = PyBodyMode.Static, Pose = new Pose(Q.Identity, V3.Zero),
+                    Center = new V3(0f, -0.5f, 0f), Size = new V3(4f, 0.5f, 4f),
+                    Material = Material.Default, Filter = Filter.Default
+                });
+                var actor = Runner(entities, asset, 0f);
+                entities.SetComponentData(actor, LocalTransform.FromPosition(float3.zero));
+                entities.SetComponentData(actor, new PyCharacterInput());
+                var spawn = ecs.CreateSystem<PyBodySpawnSystem>();
+                var controller = ecs.CreateSystem<PyCharacterSystem>();
+                var step = ecs.CreateSystem<PyStepSystem>();
+                var systems = new[] { spawn, controller, step };
+                double time = 0;
+                Tick(ecs, systems, 2, ref time);
+                Assert.IsTrue(entities.GetComponentData<PyCharacterState>(actor).IsGrounded);
+
+                entities.DestroyEntity(floor);
+                ecs.SetTime(new global::Unity.Core.TimeData(time += Dt, Dt));
+                spawn.Update(ecs.Unmanaged);
+                Assert.IsTrue(py.Value->StaticTreeCurrent);
+                controller.Update(ecs.Unmanaged);
+                step.Update(ecs.Unmanaged);
+                entities.CompleteAllTrackedJobs();
+
+                var state = entities.GetComponentData<PyCharacterState>(actor);
+                Assert.IsFalse(state.IsGrounded);
+                Assert.Less(state.Velocity.y, 0f);
+                Assert.Less(entities.GetComponentData<LocalTransform>(actor).Position.y, CharacterConstants.CollisionOffset);
+            }
+            finally
+            {
+                py.Dispose();
+                Object.DestroyImmediate(asset);
+            }
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void ExplicitSpawnOrderSurvivesReversedCreationAndMixedArchetypes(bool reverse)
