@@ -62,6 +62,70 @@ public class OrbitCameraTests
     }
 
     [Fact]
+    public void FiniteTurnsPreserveThePrincipalAngleAndPreviouslyValidBits()
+    {
+        int cases = 0, preserved = 0, multiple = 0;
+        const double period = 2d * Math.PI;
+
+        void CheckTurn(float start, float yaw, float speed)
+        {
+            int index = cases++;
+            float pitch = (index % 7 - 3) * 0.8f;
+            float zoom = (index % 9 - 4) * 2.25f;
+            var cam = new OrbitCamera { Yaw = start, Pitch = 0.2f, Distance = 5f, Free = 3.25f };
+            var s = OrbitSettings.Default;
+            s.RotationSpeed = speed;
+            s.ZoomSpeed = 0.75f;
+            float angle = start + yaw * speed;
+            float old = angle;
+            if (old > M.Pi) old -= M.TwoPi;
+            else if (old < -M.Pi) old += M.TwoPi;
+            float pitchExpected = Math.Clamp(cam.Pitch + pitch * s.RotationSpeed, s.MinPitch, s.MaxPitch);
+            float zoomExpected = Math.Clamp(cam.Distance + zoom * s.ZoomSpeed, s.MinDistance, s.MaxDistance);
+
+            OrbitCameras.Turn(ref cam, s, yaw, pitch, zoom);
+            Assert.InRange(cam.Yaw, -M.Pi, M.Pi);
+            double reference = Math.IEEERemainder((double)angle, period);
+            double residual = Math.IEEERemainder((double)cam.Yaw - reference, period);
+            Assert.InRange(residual, -1e-5d, 1e-5d);
+            if (old >= -M.Pi && old <= M.Pi)
+            {
+                preserved++;
+                Assert.Equal(BitConverter.SingleToInt32Bits(old), BitConverter.SingleToInt32Bits(cam.Yaw));
+            }
+            else multiple++;
+            Assert.Equal(BitConverter.SingleToInt32Bits(pitchExpected), BitConverter.SingleToInt32Bits(cam.Pitch));
+            Assert.Equal(BitConverter.SingleToInt32Bits(zoomExpected), BitConverter.SingleToInt32Bits(cam.Distance));
+            Assert.Equal(3.25f, cam.Free);
+            float before = cam.Yaw;
+            OrbitCameras.Turn(ref cam, s, 0f, 0f, 0f);
+            Assert.Equal(BitConverter.SingleToInt32Bits(before), BitConverter.SingleToInt32Bits(cam.Yaw));
+        }
+
+        foreach (float start in new[] { -M.Pi, -1.25f, 0f, 1.25f, M.Pi })
+            for (int step = -16; step <= 16; step++)
+                foreach (float speed in new[] { 0.5f, 1f, 2f })
+                    CheckTurn(start, step * 0.75f, speed);
+
+        foreach (float sign in new[] { -1f, 1f })
+            for (int n = 1; n <= 9; n += 2)
+            {
+                float edge = sign * n * M.Pi;
+                float below = MathF.BitDecrement(edge);
+                float above = MathF.BitIncrement(edge);
+                CheckTurn(0f, MathF.BitDecrement(below), 1f);
+                CheckTurn(0f, below, 1f);
+                CheckTurn(0f, edge, 1f);
+                CheckTurn(0f, above, 1f);
+                CheckTurn(0f, MathF.BitIncrement(above), 1f);
+            }
+
+        Assert.Equal(545, cases);
+        Assert.Equal(371, preserved);
+        Assert.Equal(174, multiple);
+    }
+
+    [Fact]
     public void PositivePitchLooksDownFromAbove()
     {
         var rot = OrbitCameras.Rotation(V3.Up, V3.Forward, 0f, 0.5f);
