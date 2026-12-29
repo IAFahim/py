@@ -25,29 +25,53 @@ asmdef() {
 JSON
 }
 
+owned_sources() (
+  cd "$1" || exit 1
+  shift
+  find . -name '*.cs' -not -path './Host/*' "$@" | sed 's:^\./::' | sort
+)
+
 sync() {
-  local name="$1" refs="$2" free="$3"
+  local mode="$1" name="$2" refs="$3" free="$4"
   local src="$root/src/$name" dst="$pkg/$name"
+  local expected actual stale='' f
+  expected="$(owned_sources "$src" -not -path './bin/*' -not -path './obj/*')"
+  if [ -d "$dst" ]; then
+    actual="$(owned_sources "$dst")"
+    stale="$(comm -23 <(printf '%s\n' "$actual") <(printf '%s\n' "$expected"))"
+  fi
+  while IFS= read -r f; do
+    [ -z "$f" ] && continue
+    if [ -e "$dst/$f.meta" ] || [ -L "$dst/$f.meta" ]; then
+      printf 'sync-unity: stale imported source: %s\n' "$dst/$f" >&2
+      printf 'Move or remove this asset through Unity, then rerun tools/sync-unity.sh.\n' >&2
+      return 1
+    fi
+  done <<< "$stale"
+  if [ "$mode" = check ]; then return 0; fi
+
   mkdir -p "$dst"
-  local expected
-  expected="$(cd "$src" && find . -name '*.cs' -not -path './bin/*' -not -path './obj/*' -not -path './Host/*' | sed 's:^\./::' | sort)"
   while IFS= read -r f; do
     [ -z "$f" ] && continue
     mkdir -p "$dst/$(dirname "$f")"
     cp "$src/$f" "$dst/$f"
   done <<< "$expected"
-  (cd "$dst" && find . -name '*.cs' -not -path './Host/*' | sed 's:^\./::' | sort) | while IFS= read -r f; do
+  while IFS= read -r f; do
     [ -z "$f" ] && continue
-    if ! printf '%s\n' "$expected" | grep -qxF "$f"; then
-      rm -f "$dst/$f" "$dst/$f.meta"
-    fi
-  done
+    rm -f "$dst/$f"
+  done <<< "$stale"
   asmdef "$name" "$refs" "$free" > "$dst/$name.asmdef"
   printf -- '-nullable:enable\n' > "$dst/csc.rsp"
 }
 
-sync Py '"Unity.Burst", "Unity.Collections"' false
-sync Py.Character '"Py"' true
-sync Py.Vehicles '"Py"' true
+sync_all() {
+  local mode="$1"
+  sync "$mode" Py '"Unity.Burst", "Unity.Collections"' false
+  sync "$mode" Py.Character '"Py"' true
+  sync "$mode" Py.Vehicles '"Py"' true
+}
+
+sync_all check
+sync_all apply
 
 sed -i "s/\"version\": \"[^\"]*\"/\"version\": \"$version\"/" "$pkg/package.json"
