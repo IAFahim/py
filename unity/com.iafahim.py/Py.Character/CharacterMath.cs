@@ -93,7 +93,7 @@ namespace Py.Character
 
         public static Q CreateRotationWithUpPriority(V3 up, V3 forward)
         {
-            if (MathF.Abs(M.Dot(forward, up)) >= 1f) forward = V3.Forward;
+            if (MathF.Abs(M.Dot(forward, up)) >= 1f) forward = up.x == 0f && up.y == 0f && MathF.Abs(up.z) == 1f ? V3.Right : V3.Forward;
             return LookRotationSafe(M.ProjectOnPlane(forward, up), up);
         }
 
