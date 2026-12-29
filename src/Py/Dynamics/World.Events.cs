@@ -82,8 +82,13 @@ namespace Py
             Impulse = p.Impulse
         };
 
-        readonly bool Asleep(Body* bodies, in TouchPair p) =>
-            (uint)p.A < (uint)Bodies.Length && (uint)p.B < (uint)Bodies.Length && bodies[p.A].IsAlive && bodies[p.B].IsAlive && ((bodies[p.A].Flags | bodies[p.B].Flags) & BodyFlags.Sleeping) != 0;
+        readonly bool Asleep(Body* bodies, in TouchPair p)
+        {
+            if ((uint)p.A >= (uint)Bodies.Length || (uint)p.B >= (uint)Bodies.Length || !bodies[p.A].IsAlive || !bodies[p.B].IsAlive) return false;
+            var flags = bodies[p.A].Flags | bodies[p.B].Flags;
+            var report = p.Trigger != 0 ? BodyFlags.ReportTriggers : BodyFlags.ReportContacts;
+            return (flags & BodyFlags.Sleeping) != 0 && (flags & report) != 0;
+        }
 
         static bool Less(in TouchPair a, in TouchPair b) => a.A < b.A || (a.A == b.A && a.B < b.B);
     }
