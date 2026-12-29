@@ -59,14 +59,45 @@ namespace Py
             }
         }
 
+        const BodyFlags TempSyntheticZone = (BodyFlags)512;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static bool HasSyntheticZone(uint oldMode, uint baseMode) =>
+            (oldMode & (Modes.ZoneGravity | Modes.NoGravity)) == (Modes.ZoneGravity | Modes.NoGravity) &&
+            (baseMode & Modes.ZoneGravity) == 0;
+
         [SkipLocalsInit]
         public static void ApplySpans(Body* bodies, int n, ModeSpan* spans, int sn, long tick, out long prevBoundary, out long nextBoundary)
         {
+            if (sn == 0)
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    ref var b = ref bodies[i];
+                    uint baseMode = b.BaseMode;
+                    uint oldMode = b.Mode;
+                    b.Filter = b.BaseFilter;
+                    b.Mode = HasSyntheticZone(oldMode, baseMode) && (baseMode & Modes.NoGravity) == 0
+                        ? baseMode | Modes.ZoneGravity | Modes.NoGravity
+                        : baseMode;
+                }
+                prevBoundary = long.MinValue;
+                nextBoundary = long.MaxValue;
+                return;
+            }
+            bool anySynthetic = false;
             for (int i = 0; i < n; i++)
             {
-                bodies[i].Filter = bodies[i].BaseFilter;
-                uint baseMode = bodies[i].BaseMode;
-                bodies[i].Mode = (bodies[i].Mode & ~baseMode & Modes.ZoneGravity) != 0 ? baseMode | Modes.ZoneGravity | Modes.NoGravity : baseMode;
+                ref var b = ref bodies[i];
+                uint baseMode = b.BaseMode;
+                uint oldMode = b.Mode;
+                b.Filter = b.BaseFilter;
+                b.Mode = baseMode;
+                if (HasSyntheticZone(oldMode, baseMode))
+                {
+                    b.Flags |= TempSyntheticZone;
+                    anySynthetic = true;
+                }
             }
             long prev = long.MinValue, next = long.MaxValue;
             for (int i = 0; i < sn; i++)
@@ -81,6 +112,17 @@ namespace Py
                 ref var b = ref bodies[s.Body];
                 if (s.ReplaceFilter != 0) b.Filter = s.Filter;
                 b.Mode = (b.Mode | s.SetMode) & ~s.ClearMode;
+            }
+            if (anySynthetic)
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    ref var b = ref bodies[i];
+                    if ((b.Flags & TempSyntheticZone) == 0) continue;
+                    b.Flags &= ~TempSyntheticZone;
+                    if ((b.Mode & (Modes.NoGravity | Modes.ZoneGravity)) == 0)
+                        b.Mode |= Modes.ZoneGravity | Modes.NoGravity;
+                }
             }
             prevBoundary = prev;
             nextBoundary = next;
