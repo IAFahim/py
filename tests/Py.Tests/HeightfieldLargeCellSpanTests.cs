@@ -24,18 +24,12 @@ public class HeightfieldLargeCellSpanTests
     public void CellSpanUsesAnExactIntegerLastIndex(int cells, float cell, int loSide, int hiSide,
         bool expected, int expectedFirst, int expectedLast)
     {
-        // The public builder accepts two rows and cells+1 columns within the
-        // int-length sample limit. Exercise only its production index selector:
-        // no field allocation, traversal, fabricated buffers or unsafe accesses.
         Assert.InRange((cells + 1L) * 2, 4L, int.MaxValue);
         float edge = cells * cell;
         float lo = Adjacent(edge, loSide);
         float hi = Adjacent(edge, hiSide);
         var read = ProductionSelector();
 
-        // A rounded giant-grid vertex may be shared by several cell numbers.
-        // Selecting just the clamped nominal last index is not sufficient.
-        // Keep the conventional smaller-grid control at exactly 2^24 unchanged.
         if (cells > 16_777_216)
             Assert.Equal((expected, expectedFirst, expectedLast), LocalOracle(lo, hi, cell, cells, cells - 32, cells - 1));
 
@@ -94,8 +88,6 @@ public class HeightfieldLargeCellSpanTests
     static (bool Found, int First, int Last) LocalOracle(float lo, float hi, float cell, int cells, int begin, int end)
     {
         if (hi < 0f || lo > cells * cell) return (false, 0, -1);
-        // Monotonic coordinates let two strict neighbor controls certify that
-        // no omitted cell intersects; enumerate only this bounded local window.
         Assert.True(begin == 0 || begin * cell < lo);
         Assert.True(end == cells - 1 || (end + 1) * cell > hi);
         int first = -1, last = -1;

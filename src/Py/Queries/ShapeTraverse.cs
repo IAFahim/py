@@ -367,8 +367,6 @@ namespace Py
             float extent = cells * cell;
             if (!(cell > 0f) || !float.IsFinite(extent) || !(lo <= hi && lo <= extent && hi >= 0f)) return false;
 
-            // Integer vertex indices are exact; their physical coordinates use
-            // the same rounded float multiplication as HeightfieldCell.
             int last = cells - 1;
             int low = 0, high = last;
             while (low < high)
