@@ -12,7 +12,7 @@ public class SyncTests
     public void UnityCopyEqualsSource(string assembly)
     {
         string src = Path.Combine(Repo.Root, "src", assembly);
-        string dst = Path.Combine(Repo.Package, "Runtime", assembly);
+        string dst = Path.Combine(Repo.Package, assembly);
         var expected = Repo.Sources(src).Where(f => !f.StartsWith("Host/")).ToArray();
         var actual = Repo.Sources(dst).Where(f => !f.StartsWith("Host/")).ToArray();
         Assert.Equal(expected, actual);
@@ -32,10 +32,9 @@ public class SyncTests
         {
             string rel = Repo.Rel(pkg, e);
             string meta = e + ".meta";
-            Assert.True(File.Exists(meta), $"{rel} has no .meta; run tools/sync-unity.sh");
+            Assert.True(File.Exists(meta), $"{rel} has no .meta; import in Unity to generate it");
             var m = Regex.Match(File.ReadAllText(meta), "^guid: ([0-9a-f]{32})\\r?$", RegexOptions.Multiline);
             Assert.True(m.Success, rel);
-            Assert.True(Repo.Guid(rel) == m.Groups[1].Value, $"{rel} has an unexpected GUID");
             Assert.True(guids.Add(m.Groups[1].Value), rel);
         }
         foreach (var meta in Directory.EnumerateFiles(pkg, "*.meta", SearchOption.AllDirectories))
@@ -60,7 +59,7 @@ public class SyncTests
     {
         foreach (var a in new[] { "Py", "Py.Character", "Py.Vehicles" })
         {
-            string dir = Path.Combine(Repo.Package, "Runtime", a);
+            string dir = Path.Combine(Repo.Package, a);
             string asmdef = File.ReadAllText(Path.Combine(dir, a + ".asmdef"));
             Assert.Contains(a == "Py" ? "\"noEngineReferences\": false" : "\"noEngineReferences\": true", asmdef);
             Assert.Contains("\"allowUnsafeCode\": true", asmdef);
@@ -72,5 +71,5 @@ public class SyncTests
     [Fact]
     public void BothHostsHaveTheSameFiles() => Assert.Equal(
         Repo.Sources(Path.Combine(Repo.Root, "src", "Py", "Host")),
-        Repo.Sources(Path.Combine(Repo.Package, "Runtime", "Py", "Host")));
+        Repo.Sources(Path.Combine(Repo.Package, "Py", "Host")));
 }

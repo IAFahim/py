@@ -5,7 +5,7 @@
     <RootNamespace>Py</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="$(UnityPackage)Runtime/Py/**/*.cs" />
+    <Compile Include="$(UnityPackage)Py/**/*.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Stubs/Unity.Stubs.csproj" />
