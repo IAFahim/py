@@ -3,7 +3,7 @@
 Every item from here to production readiness, in order. Anyone can take an item: read [AGENTS.md](AGENTS.md) and studio's `libs/README.md` and `libs/BRIEF.md` first, branch, open a pull request, and keep this file current.
 
 - [x] #163. Limited hinge servos follow the reachable arc to in-range targets across wide stops. A solved overshoot survives rollback. The integrated hinge angle distinguishes travel through zero from a stop overshoot. Sleeping keeps the turn. The world snapshots solved projections for live native servos. Detached ECS servos carry both projections in PyJoint across slot changes and rollback. Capture and restore agree after shortening the joint buffer and reusing a wrapped servo slot with AddJoint.
-- [ ] [#197](https://github.com/IAFahim/py/issues/197). Sleeping contact and trigger pairs each emit one Leave and then fall silent when the last reporter opts out for that event type. The focused suite went from 6/8 to 8/8 on .NET 10, against netstandard2.1, and under Unity Burst. The performance gate is pending.
+- [x] [#197](https://github.com/IAFahim/py/issues/197). Sleeping contact and trigger pairs each emit one Leave and then fall silent when the last reporter opts out for that event type. The focused suite went from 6/8 to 8/8 on .NET 10, against netstandard2.1, and under Unity Burst. All four warm scenes kept their digests across 1,152 samples with zero measured caller-thread allocations or collections. Duplicate builds also varied in timing. The Release JIT kept the same event merge instructions outside the sleeping helper on Linux x64.
 
 ## Built against
 
