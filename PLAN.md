@@ -3,6 +3,7 @@
 Every item from here to production readiness, in order. Anyone can take an item: read [AGENTS.md](AGENTS.md) and studio's `libs/README.md` and `libs/BRIEF.md` first, branch, open a pull request, and keep this file current.
 
 - [x] #163. Limited hinge servos follow the reachable arc to in-range targets across wide stops. A solved overshoot survives rollback. The integrated hinge angle distinguishes travel through zero from a stop overshoot. Sleeping keeps the turn. The world snapshots solved projections for live native servos. Detached ECS servos carry both projections in PyJoint across slot changes and rollback. Capture and restore agree after shortening the joint buffer and reusing a wrapped servo slot with AddJoint.
+- [x] [#197](https://github.com/IAFahim/py/issues/197). Sleeping contact and trigger pairs each emit one Leave and then fall silent when the last reporter opts out for that event type. The focused suite went from 6/8 to 8/8 on .NET 10, against netstandard2.1, and under Unity Burst. All four warm scenes kept their digests across 1,152 samples with zero measured caller-thread allocations or collections. Duplicate builds also varied in timing. The Release JIT kept the same event merge instructions outside the sleeping helper on Linux x64.
 
 ## Built against
 
@@ -118,6 +119,8 @@ The gate in AGENTS.md (build, tests, netstandard tests) plus its performance rul
 
 
 ## 3. Characters (character thread)
+
+- [x] [Py #198](https://github.com/IAFahim/py/issues/198) Reject retired body-distance targets using the current slot's alive flag. Direct and generic queries share the check. The independent lifetime matrix covers static, kinematic and dynamic targets and verifies live replacements and their neighbor. The matrix went from 6/12 to 12/12 on .NET 10, against netstandard2.1 and in Burst PlayMode. Live queries kept identical digests and no measured allocations. The additional alive check was visible in the Release JIT. Balanced timing repeats did not show a consistent slowdown.
 
 - [x] #165 Allocate stance history during roster changes, keep first writer ranges independent, preserve host filters on character rollback and retry widening on grounded slopes with a second clearance check. Check deep box contact at spawn.
 - [x] #165 Restore body maps and standing shape IDs in the same pass. Check uneven writer rows with packed contacts and host filters.

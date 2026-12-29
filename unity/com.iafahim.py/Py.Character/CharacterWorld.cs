@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace Py.Character
 {
     public interface ICharacterWorld
@@ -79,8 +81,7 @@ namespace Py.Character
         public bool BodyDistance(ref CharacterStep s, int body, out float distance, out V3 normal)
         {
             ref var self = ref World->Bodies.Ptr[s.Self];
-            ref var other = ref World->Bodies.Ptr[body];
-            return Narrow.DistanceShape(World->Shapes, self.Shape, s.State->Pose, other.Shape, other.Pose, 1f, out distance, out _, out normal, out _);
+            return new WorldBodyQueries(World).BodyDistance(self.Shape, s.State->Pose, body, 1f, out distance, out normal);
         }
 
         public bool BodyComponents(int body, out Pose pose, out BodyVelocity velocity, out BodyMass mass) => BodyMath.GetBodyComponents(*World, body, out pose, out velocity, out mass);
@@ -189,16 +190,18 @@ namespace Py.Character
             return true;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool BodyDistance(int shape, in Pose pose, int body, float maxDistance, out float distance, out V3 normal)
         {
-            if ((uint)body >= (uint)World->Bodies.Length)
+            if ((uint)body < (uint)World->Bodies.Length)
             {
-                distance = 0f;
-                normal = default;
-                return false;
+                ref var other = ref World->Bodies.Ptr[body];
+                if (other.IsAlive)
+                    return Narrow.DistanceShape(World->Shapes, shape, pose, other.Shape, other.Pose, maxDistance, out distance, out _, out normal, out _);
             }
-            ref var other = ref World->Bodies.Ptr[body];
-            return Narrow.DistanceShape(World->Shapes, shape, pose, other.Shape, other.Pose, maxDistance, out distance, out _, out normal, out _);
+            distance = 0f;
+            normal = default;
+            return false;
         }
     }
 }
