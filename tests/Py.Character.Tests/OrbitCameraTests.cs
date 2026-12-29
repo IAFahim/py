@@ -22,6 +22,45 @@ public class OrbitCameraTests
         Assert.Equal(s.MinDistance, cam.Distance);
     }
 
+    [Theory]
+    [InlineData(0f, 8f, 2f, -2.8495559f)]
+    [InlineData(0f, -8f, 2f, 2.8495559f)]
+    [InlineData(1.5f, 12.5f, 1f, 1.4336294f)]
+    [InlineData(-1.5f, -12.5f, 1f, -1.4336294f)]
+    public void AccumulatedTurnKeepsYawWrappedInOneCall(float start, float yaw, float speed, float expected)
+    {
+        var cam = new OrbitCamera { Yaw = start, Distance = 5f, Free = 3.25f };
+        var s = OrbitSettings.Default;
+        s.RotationSpeed = speed;
+        OrbitCameras.Turn(ref cam, s, yaw, 3f, 20f);
+        Assert.InRange(cam.Yaw, -M.Pi, M.Pi);
+        Assert.InRange(cam.Yaw, expected - 1e-5f, expected + 1e-5f);
+        Assert.Equal(s.MaxPitch, cam.Pitch);
+        Assert.Equal(s.MaxDistance, cam.Distance);
+        Assert.Equal(3.25f, cam.Free);
+        float before = cam.Yaw;
+        OrbitCameras.Turn(ref cam, s, 0f, 0f, 0f);
+        Assert.Equal(BitConverter.SingleToInt32Bits(before), BitConverter.SingleToInt32Bits(cam.Yaw));
+    }
+
+    [Theory]
+    [InlineData(0f, 1f)]
+    [InlineData(0f, 4f)]
+    [InlineData(0f, -4f)]
+    [InlineData(M.Pi, 0f)]
+    [InlineData(-M.Pi, 0f)]
+    [InlineData(1.5f, -2f)]
+    public void OrdinaryTurnKeepsPriorYawBits(float start, float yaw)
+    {
+        float expected = start + yaw;
+        if (expected > M.Pi) expected -= M.TwoPi;
+        else if (expected < -M.Pi) expected += M.TwoPi;
+        var cam = new OrbitCamera { Yaw = start, Distance = 5f };
+        var s = OrbitSettings.Default;
+        OrbitCameras.Turn(ref cam, s, yaw, 0f, 0f);
+        Assert.Equal(BitConverter.SingleToInt32Bits(expected), BitConverter.SingleToInt32Bits(cam.Yaw));
+    }
+
     [Fact]
     public void PositivePitchLooksDownFromAbove()
     {
