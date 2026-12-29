@@ -49,16 +49,12 @@ public unsafe class BatchedHeightfieldBoundaryTests
                 rays[4] = rays[0];
                 world.CastRays(rays, hits, 0, 5);
 
-                // The independent mesh admits the closed edge even on stock.
-                // Assert the batched result before the scalar oracle: this detects
-                // the existing SIMD omission even if scalar has already been fixed.
                 Check(world, rays[0], hits[0], meshFilter, terrain, reference, surface, expected);
                 Check(world, rays[1], hits[1], meshFilter, terrain, reference, surface, true);
                 Check(world, rays[2], hits[2], meshFilter, terrain, reference, surface, true);
                 Check(world, rays[3], hits[3], meshFilter, terrain, reference, surface, false);
                 Check(world, rays[4], hits[4], meshFilter, terrain, reference, surface, expected);
 
-                // Also exercise the partial-list/subrange entry point.
                 world.CastRays(rays, hits, 4, 1);
                 Check(world, rays[4], hits[4], meshFilter, terrain, reference, surface, expected);
             }
@@ -77,7 +73,6 @@ public unsafe class BatchedHeightfieldBoundaryTests
         var hits = stackalloc RayCastHit[9];
         float upperX = cellsX * sx;
         float upperZ = cellsZ * sz;
-        // Zero translation preserves the exact adjacent float even after a half turn.
         foreach (var pose in new[] { Pose.Identity, new Pose(new Q(0f, 1f, 0f, 0f), V3.Zero) })
         {
             var world = World.Create(4);
@@ -104,8 +99,6 @@ public unsafe class BatchedHeightfieldBoundaryTests
                         var delta = V3.Down * 4f;
                         bool triangle = Narrow.RayTriangle(start, delta, a, b, c, 1f, out _, out _) ||
                             Narrow.RayTriangle(start, delta, a, c, d, 1f, out _, out _);
-                        // Explicit final-cell vertices are independent of either
-                        // Scalar CellSpan or the duplicate Vector128 Span.
                         Assert.Equal(side != 2, triangle);
                         rays[edge * 3 + side] = Vertical(pose, x, z, Filter.Default);
                     }

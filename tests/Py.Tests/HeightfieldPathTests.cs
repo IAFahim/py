@@ -96,9 +96,6 @@ public class HeightfieldPathTests
             var w = World.Create(4);
             try
             {
-                // Same rectangle, represented once as a 3 x 4 grid with non-uniform
-                // spacing and once as two explicit triangles. The mesh does not
-                // use the heightfield cell-span pruning code.
                 int terrain = w.Shapes.AddHeightfield(new float[12], 3, 4, new V3(1.5f, 1f, 0.5f));
                 int mesh = w.Shapes.AddMesh(
                     new[] { V3.Zero, new V3(3f, 0f, 0f), new V3(0f, 0f, 1.5f), new V3(3f, 0f, 1.5f) },
@@ -111,7 +108,6 @@ public class HeightfieldPathTests
 
                 var point = new V3(x, 0f, z);
                 V3 side = x >= 3f || x <= 0f ? new V3(0f, 0f, 0.25f) : new V3(0.25f, 0f, 0f);
-                // The two rays exercise both the vertical fast path and general sweep.
                 foreach (var lateral in new[] { V3.Zero, side })
                 {
                     var start = pose.Apply(point + new V3(0f, 2f, 0f) - lateral * 0.5f);
@@ -133,8 +129,6 @@ public class HeightfieldPathTests
                     Assert.InRange(M.Length(meshHit.Normal - terrainHit.Normal), 0f, 1e-6f);
                 }
 
-                // A zero-range surface query tests the same closed grid extent
-                // through the nearest/overlap path instead of either ray path.
                 var surfacePoint = pose.Apply(point);
                 Assert.Equal(expected, w.PointDistance(new PointInput(surfacePoint, 0f, meshFilter), out var meshPoint));
                 Assert.Equal(expected, w.PointDistance(new PointInput(surfacePoint, 0f, fieldFilter), out var terrainPoint));
