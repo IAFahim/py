@@ -1520,7 +1520,7 @@ In this mode Unity Physics steps its own bodies; py supplies the queries, the ch
 
 With Entities installed, open the authoring scene (or the SubScene itself) and make it active in Edit Mode. Give it one configured py World. Use unique GameObject names within each py component kind. Choose **Tools > py > Export scene JSON** and select a JSON file. The optional Studio authoring tool offers **Py physics scene** and stages `physics.json` with the same writer. Repeat the export after edits.
 
-[Version 1](unity/com.iafahim.py/Tests/Editor/ledge.json) uses UTF-8, case-sensitive fields and numeric enums. Read `World` for capacity, gravity, solver iterations and substeps. Keep each list in hierarchy order. Treat `Id` as an ordinal, case-sensitive key within its list. Renaming changes the key. Poses use world metres and xyzw rotations. `Bodies[].Definition` holds the scaled shape, material, filter, mass and starting motion. Shape 0 uses box half extents, 1 sphere radius in x, 2 capsule radius and half segment in x/y, 3 cylinder radius and half height in x/y. Modes 0, 1 and 2 are static, dynamic and kinematic.
+[Version 1](unity/com.iafahim.py/Py.Unity.Export.Tests/ledge.json) uses UTF-8, case-sensitive fields and numeric enums. Read `World` for capacity, gravity, solver iterations and substeps. Keep each list in hierarchy order. Treat `Id` as an ordinal, case-sensitive key within its list. Renaming changes the key. Poses use world metres and xyzw rotations. `Bodies[].Definition` holds the scaled shape, material, filter, mass and starting motion. Shape 0 uses box half extents, 1 sphere radius in x, 2 capsule radius and half segment in x/y, 3 cylinder radius and half height in x/y. Modes 0, 1 and 2 are static, dynamic and kinematic.
 
 Resolve joint `BodyA` and `BodyB` against the body IDs. Use the converted local frames, limits, break impulse and drive values in metres, radians and seconds. Rope joints use distance limits. An anchor's `Point` is body-local when `Body` is set and world-space when empty. `Characters` contains capsule, control and optional platformer settings. `Zones` carries world regions, filters and effects. `Vehicles` contains chassis and engine settings, ordered wheels and a local table of torque samples, forward gears and reverse. The spec's offsets are zero-based within that vehicle.
 
@@ -1529,7 +1529,7 @@ The host supplies tick length, controls, rendering, runtime state and code-creat
 <details>
 <summary>Load an exported scene in .NET</summary>
 
-Uses `System.Text.Json`. This minimal loader reads world settings and static box bodies from a Version 1 export such as [ledge.json](unity/com.iafahim.py/Tests/Editor/ledge.json).
+Uses `System.Text.Json`. This minimal loader reads world settings and static box bodies from a Version 1 export such as [ledge.json](unity/com.iafahim.py/Py.Unity.Export.Tests/ledge.json).
 
 ```csharp
 internal static class ExportedScene

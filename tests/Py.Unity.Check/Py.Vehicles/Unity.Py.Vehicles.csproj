@@ -5,7 +5,7 @@
     <RootNamespace>Py.Vehicles</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="$(UnityPackage)Runtime/Py.Vehicles/**/*.cs" />
+    <Compile Include="$(UnityPackage)Py.Vehicles/**/*.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Py/Unity.Py.csproj" />
