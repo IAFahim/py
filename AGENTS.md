@@ -16,6 +16,7 @@ py is one library of the studio stack (https://github.com/IAFahim/studio). Read 
 - Everything steps by tick. State that changes over time is either stored in the world and captured by snapshots, or a pure function of the tick (spans).
 - Unused features cost nothing: measure the path that does not use your feature.
 - No comments in production code, tests or benchmarks. Zero warnings (warnings are errors).
+- Keep one flat folder per assembly at each UPM package root (`unity/com.iafahim.py/`, `benchmarks/Py.Unity.Bench/`), named identically to its `.asmdef` `"name"`. Preserve existing `.meta` GUIDs; never hand-write or delete `.meta` files in `tools/sync-unity.sh`. Keep `UNITY_INCLUDE_TESTS` on test assemblies and `versionDefines`+`defineConstraints` on optional integrations.
 - Tests prove behaviour before benchmarks measure it.
 
 ## Performance rules (Fahim, 2026-12-17: "not a single clock cycle and not a single byte wasted")
