@@ -270,6 +270,117 @@ namespace Py.Unity
             }
         }
 
+        struct CapacityMaterialAnswer
+        {
+            public int Managed;
+            public int Hit;
+            public RayHit Ray;
+            public int Pair;
+            public float Friction;
+            public float Restitution;
+        }
+
+        [BurstCompile(FloatPrecision.High, FloatMode.Strict, CompileSynchronously = true)]
+        struct CapacityMaterialProbe : IJob
+        {
+            [NativeDisableUnsafePtrRestriction] public World* World;
+            public NativeReference<CapacityMaterialAnswer> Result;
+
+            [BurstDiscard]
+            static void Mark(ref int managed) => managed = 1;
+
+            public void Execute()
+            {
+                var answer = default(CapacityMaterialAnswer);
+                Mark(ref answer.Managed);
+                var input = new RayInput(new V3(0f, 2f, 0f), new V3(0f, -2f, 0f), Filter.Default);
+                answer.Hit = World->CastRay(input, out answer.Ray) ? 1 : 0;
+                answer.Pair = World->TryGetMaterialPair(ushort.MaxValue, 0, out answer.Friction,
+                    out answer.Restitution) ? 1 : 0;
+                Result.Value = answer;
+            }
+        }
+
+        static void CheckCapacityMaterial(CapacityMaterialAnswer answer, int body)
+        {
+            Assert.AreEqual(0, answer.Managed);
+            Assert.AreEqual(1, answer.Hit);
+            Assert.AreEqual(body, answer.Ray.Body);
+            Assert.AreEqual(ushort.MaxValue, answer.Ray.Material);
+            Assert.AreEqual(0.375f, answer.Ray.Fraction, 1e-6f);
+            Assert.AreEqual(1, answer.Pair);
+            Assert.AreEqual(0.125f, answer.Friction);
+            Assert.AreEqual(0.375f, answer.Restitution);
+        }
+
+        [TestCase(false, false)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        public void MaterialExhaustionIsTransactionalAndMaxIdRemainsUsableUnderBurst(bool spare, bool duplicate)
+        {
+            const int full = ushort.MaxValue + 1;
+            var world = World.Create(64);
+            using var result = new NativeReference<CapacityMaterialAnswer>(Allocator.TempJob);
+            try
+            {
+                for (int i = 1; i < ushort.MaxValue; i++)
+                    if (world.AddMaterial(Material.Default) != i)
+                        Assert.Fail("Unexpected valid material id at " + i);
+                var last = Material.Default;
+                last.Friction = 0.875f;
+                last.Restitution = 0.25f;
+                last.CustomTags = 255;
+                Assert.AreEqual(ushort.MaxValue, world.AddMaterial(last));
+                Assert.AreEqual(full, world.Materials.Length);
+                Assert.IsTrue(world.Materials[ushort.MaxValue].Equals(last));
+                if (spare) world.Materials.Reserve(full + 1);
+                Assert.IsTrue(spare ? world.Materials.Capacity > full : world.Materials.Capacity == full);
+
+                int shape = world.Shapes.AddSphere(V3.Zero, 0.5f);
+                int body = world.AddStatic(shape, Pose.Identity, Filter.Default, ushort.MaxValue);
+                world.SetMaterialPair(0, ushort.MaxValue, 0.125f, 0.375f);
+                world.UpdateBroadphase();
+                var probe = new CapacityMaterialProbe { World = &world, Result = result };
+                probe.Schedule().Complete();
+                CheckCapacityMaterial(result.Value, body);
+
+                var request = duplicate ? Material.Default : last;
+                if (!duplicate)
+                {
+                    request.Friction = 0.1234567f;
+                    request.CustomTags = 17;
+                }
+                var saved = world.Materials.AsSpan().ToArray();
+                int capacity = world.Materials.Capacity;
+                var pointer = (IntPtr)world.Materials.Ptr;
+                for (int attempt = 0; attempt < 2; attempt++)
+                {
+                    bool rejected = false;
+                    try
+                    {
+                        world.AddMaterial(request);
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        rejected = true;
+                    }
+                    Assert.IsTrue(rejected);
+                    Assert.AreEqual(full, world.Materials.Length);
+                    Assert.AreEqual(capacity, world.Materials.Capacity);
+                    Assert.AreEqual(pointer, (IntPtr)world.Materials.Ptr);
+                    Assert.IsTrue(world.Materials.AsSpan().SequenceEqual(saved));
+
+                    probe.Schedule().Complete();
+                    CheckCapacityMaterial(result.Value, body);
+                }
+            }
+            finally
+            {
+                world.Dispose();
+            }
+        }
+
         [BurstCompile(FloatPrecision.High, FloatMode.Strict, CompileSynchronously = true)]
         struct WitnessStep : IJob
         {

@@ -5,6 +5,109 @@ namespace Py.Tests;
 
 public unsafe class SurfaceMaterialTests
 {
+    static Material CapacityMaterial(int index)
+    {
+        var m = Material.Default;
+        int n = index == 2 ? 1 : index;
+        m.Friction = n / 65536f;
+        m.Restitution = (n & 255) / 255f;
+        m.CustomTags = (byte)(n >> 8);
+        return m;
+    }
+
+    static (RayHit Single, RayCastHit Batch) CapacityRay(in World world, int body, ushort material)
+    {
+        var filter = new Filter(1, 1);
+        Assert.True(world.CastRay(new RayInput(new V3(0, 2, 0), new V3(0, -2, 0), filter), out var hit));
+        Assert.Equal(body, hit.Body);
+        Assert.Equal(material, hit.Material);
+        var rays = stackalloc RayCastInput[3];
+        var hits = stackalloc RayCastHit[3];
+        for (int i = 0; i < 3; i++)
+        {
+            rays[i] = new RayCastInput { Origin = new V3(0, 2, 0), Direction = V3.Down,
+                MaxDistance = 4f, Filter = filter, IgnoreBody = -1 };
+            hits[i] = new RayCastHit { Body = -123 };
+        }
+        world.CastRays(rays, hits, 1, 1);
+        Assert.Equal(-123, hits[0].Body);
+        Assert.Equal(-123, hits[2].Body);
+        Assert.Equal(body, hits[1].Body);
+        Assert.Equal(material, hits[1].Material);
+        return (hit, hits[1]);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void MaterialIdExhaustionRejectsBeforeChangingStorage(bool spare, bool duplicate)
+    {
+        const int full = ushort.MaxValue + 1;
+        var world = World.Create(64);
+        try
+        {
+            int sphere = world.Shapes.AddSphere(V3.Zero, 0.5f);
+            var filter = new Filter(1, 1);
+            int body = world.AddStatic(sphere, Pose.Identity, filter);
+            Assert.False(world.TrySetCollider(body, sphere, ushort.MaxValue, filter));
+            world.UpdateBroadphase();
+            CapacityRay(world, body, 0);
+            Assert.Equal(Material.Default, world.Materials[0]);
+
+            for (int i = 1; i < full; i++)
+            {
+                var material = CapacityMaterial(i);
+                ushort id = world.AddMaterial(material);
+                if (id != i || world.Materials.Length != i + 1 || !world.Materials[id].Equals(material))
+                    Assert.Fail($"Valid material registration failed at {i}: id {id}, length {world.Materials.Length}.");
+            }
+            Assert.Equal(world.Materials[1], world.Materials[2]);
+            Assert.Equal(CapacityMaterial(ushort.MaxValue), world.Materials[ushort.MaxValue]);
+            if (spare) world.Materials.Reserve(full + 1);
+            if (spare) Assert.True(world.Materials.Capacity > full);
+            else Assert.Equal(full, world.Materials.Capacity);
+            Assert.True(world.TrySetCollider(body, sphere, ushort.MaxValue, filter));
+            world.UpdateBroadphase();
+            var before = CapacityRay(world, body, ushort.MaxValue);
+            world.SetMaterialPair(ushort.MaxValue, 0, 0.125f, 0.375f);
+
+            var request = duplicate ? world.Materials[1] : Material.Default;
+            if (!duplicate)
+            {
+                request.Friction = 0.1234567f;
+                request.Restitution = 0.54321f;
+                request.CustomTags = 247;
+                Assert.DoesNotContain(request, world.Materials.AsSpan().ToArray());
+            }
+            var initial = world.Materials.AsSpan().ToArray();
+            int capacity = world.Materials.Capacity;
+            nint pointer = (nint)world.Materials.Ptr;
+            for (int i = 0; i < 2; i++)
+            {
+                Assert.Throws<InvalidOperationException>(() => { _ = world.AddMaterial(request); });
+                Assert.Equal(full, world.Materials.Length);
+                Assert.Equal(capacity, world.Materials.Capacity);
+                Assert.Equal(pointer, (nint)world.Materials.Ptr);
+                Assert.True(world.Materials.AsSpan().SequenceEqual(initial));
+                Assert.True(world.TryGetMaterialPair(0, ushort.MaxValue, out float friction, out float restitution));
+                Assert.Equal(0.125f, friction);
+                Assert.Equal(0.375f, restitution);
+                Assert.True(world.TryGetMaterialPair(ushort.MaxValue, 0, out friction, out restitution));
+                Assert.Equal(0.125f, friction);
+                Assert.Equal(0.375f, restitution);
+                var after = CapacityRay(world, body, ushort.MaxValue);
+                Assert.Equal(before.Single, after.Single);
+                Assert.Equal(before.Batch, after.Batch);
+            }
+        }
+        finally
+        {
+            world.Dispose();
+        }
+    }
+
     static int Terrain(ref World world, ushort first, ushort second)
     {
         ReadOnlySpan<V3> vertices = [new(-12, 0, -12), new(-12, 0, 12), new(12, 0, -12), new(12, 0, 12)];
