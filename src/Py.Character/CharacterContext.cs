@@ -31,18 +31,32 @@ namespace Py.Character
         {
             var c = default(CharacterContext);
             c.Id = id;
-            c.Hits = new Buf<CharacterHit>(capacity);
-            c.ProjectionHits = new Buf<ProjectionHit>(capacity);
-            c.Deferred = new Buf<DeferredImpulse>(capacity);
-            c.CastHits = new Buf<CastHit>(capacity);
-            c.DistanceHits = new Buf<DistanceHit>(capacity);
-            c.RayHits = new Buf<RayHit>(capacity);
-            c.Processed = new Buf<int>(capacity);
-            c.StatefulScratch = new Buf<StatefulHit>(capacity);
-            c.Candidates = new Buf<int>(capacity);
-            c.CandidateBounds = new Buf<float>(capacity * 6);
             c.QueryMargin = 0.1f;
+            if (capacity != 0) AllocateBuffers(ref c, capacity);
             return c;
+        }
+
+        static void AllocateBuffers(ref CharacterContext c, int capacity)
+        {
+            bool ready = false;
+            try
+            {
+                c.Hits.Reserve(capacity);
+                c.ProjectionHits.Reserve(capacity);
+                c.Deferred.Reserve(capacity);
+                c.CastHits.Reserve(capacity);
+                c.DistanceHits.Reserve(capacity);
+                c.RayHits.Reserve(capacity);
+                c.Processed.Reserve(capacity);
+                c.StatefulScratch.Reserve(capacity);
+                c.Candidates.Reserve(capacity);
+                c.CandidateBounds.Reserve(capacity * 6);
+                ready = true;
+            }
+            finally
+            {
+                if (!ready) c.Dispose();
+            }
         }
 
         public readonly int DeferredCount => Deferred.Length - DeferredStart;
