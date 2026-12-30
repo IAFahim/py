@@ -365,8 +365,12 @@ namespace Py
 
         internal void RefreshLayers()
         {
-            if (!DynamicTree.Layered) return;
             var state = stamps.Ptr;
+            if (!DynamicTree.Layered)
+            {
+                state[LayersValid] = 0;
+                return;
+            }
             var exposed = (byte*)(state + WatchStart);
             int limit = Math.Min(DynamicIds.Length, WatchLimit);
             var checks = DynamicTree.PrepareLayers(limit);
