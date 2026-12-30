@@ -130,7 +130,7 @@ namespace Py
             for (int i = 0; i < window && i < Capacity; i++)
             {
                 long t = atMost - i;
-                if (Has(t)) return t;
+                if (t == long.MinValue || Has(t)) return t;
             }
 
             return long.MinValue;
