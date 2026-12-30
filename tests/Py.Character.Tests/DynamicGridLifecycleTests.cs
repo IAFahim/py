@@ -9,7 +9,7 @@ public class DynamicGridLifecycleTests
     [InlineData(0)]
     [InlineData(1)]
     [InlineData(17)]
-    public void DisposedGridCannotReportCurrentForItsStillLiveWorld(int count)
+    public unsafe void DisposedGridCannotReportCurrentForItsStillLiveWorld(int count)
     {
         long initial = PyMemory.Live;
         var world = World.Create(32);
@@ -36,9 +36,13 @@ public class DynamicGridLifecycleTests
 
             grid.Dispose();
             bool stillCurrent = grid.IsCurrent(world);
+            int retiredStamp = grid.Stamp;
+            bool sourceCleared = grid.Source == null;
             Assert.True(neighbor.IsCurrent(world));
             Assert.Equal(before - 6, PyMemory.Live);
             grid.Dispose();
+            bool currentAfterRepeat = grid.IsCurrent(world);
+            Assert.True(neighbor.IsCurrent(world));
             Assert.Equal(before - 6, PyMemory.Live);
 
             grid = DynamicGrid.Create(16);
@@ -48,7 +52,13 @@ public class DynamicGridLifecycleTests
             world.UpdateBroadphase();
             Assert.False(grid.IsCurrent(world));
             Assert.False(neighbor.IsCurrent(world));
+            grid.Build(world);
+            Assert.True(grid.IsCurrent(world));
+            Assert.False(neighbor.IsCurrent(world));
             Assert.False(stillCurrent);
+            Assert.False(currentAfterRepeat);
+            Assert.Equal(0, retiredStamp);
+            Assert.True(sourceCleared);
         }
         finally
         {
