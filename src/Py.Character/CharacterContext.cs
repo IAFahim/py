@@ -30,19 +30,28 @@ namespace Py.Character
         public static CharacterContext Create(int capacity = 32, int id = 0)
         {
             var c = default(CharacterContext);
-            c.Id = id;
-            c.Hits = new Buf<CharacterHit>(capacity);
-            c.ProjectionHits = new Buf<ProjectionHit>(capacity);
-            c.Deferred = new Buf<DeferredImpulse>(capacity);
-            c.CastHits = new Buf<CastHit>(capacity);
-            c.DistanceHits = new Buf<DistanceHit>(capacity);
-            c.RayHits = new Buf<RayHit>(capacity);
-            c.Processed = new Buf<int>(capacity);
-            c.StatefulScratch = new Buf<StatefulHit>(capacity);
-            c.Candidates = new Buf<int>(capacity);
-            c.CandidateBounds = new Buf<float>(capacity * 6);
-            c.QueryMargin = 0.1f;
-            return c;
+            bool ready = false;
+            try
+            {
+                c.Id = id;
+                c.Hits = new Buf<CharacterHit>(capacity);
+                c.ProjectionHits = new Buf<ProjectionHit>(capacity);
+                c.Deferred = new Buf<DeferredImpulse>(capacity);
+                c.CastHits = new Buf<CastHit>(capacity);
+                c.DistanceHits = new Buf<DistanceHit>(capacity);
+                c.RayHits = new Buf<RayHit>(capacity);
+                c.Processed = new Buf<int>(capacity);
+                c.StatefulScratch = new Buf<StatefulHit>(capacity);
+                c.Candidates = new Buf<int>(capacity);
+                c.CandidateBounds = new Buf<float>(capacity * 6);
+                c.QueryMargin = 0.1f;
+                ready = true;
+                return c;
+            }
+            finally
+            {
+                if (!ready) c.Dispose();
+            }
         }
 
         public readonly int DeferredCount => Deferred.Length - DeferredStart;
