@@ -346,6 +346,8 @@ namespace Py.Character
             Large.Dispose();
             Cells.Dispose();
             Chunks.Dispose();
+            Stamp = 0;
+            Source = null;
         }
     }
 }
