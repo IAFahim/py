@@ -127,7 +127,10 @@ namespace Py
 
         public readonly long Newest(long atMost, int window)
         {
-            for (int i = 0; i < window && i < Capacity; i++)
+            int count = window < Capacity ? window : Capacity;
+            if (count <= 0) return long.MinValue;
+            if (atMost < long.MinValue + count) count = (int)(atMost - long.MinValue);
+            for (int i = 0; i < count; i++)
             {
                 long t = atMost - i;
                 if (Has(t)) return t;
