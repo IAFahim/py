@@ -133,7 +133,11 @@ namespace Py
             }
         }
 
-        public ushort AddMaterial(in Material m) => (ushort)Materials.Add(m);
+        public ushort AddMaterial(in Material m)
+        {
+            if (Materials.Length > ushort.MaxValue) throw new InvalidOperationException("Material table is full.");
+            return (ushort)Materials.Add(m);
+        }
 
         public int AddStatic(int shape, Pose pose, Filter filter, ushort material = 0, ulong user = 0)
         {
