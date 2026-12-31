@@ -117,6 +117,7 @@ namespace Py
                                 j.Arc = DirectArc;
                             }
                             DriveRates(j.Drive, h, ref jp);
+                            jp.Offset = (byte)(HungFarOut(A, jp.Axis, jp.RA) || HungFarOut(B, jp.Axis, jp.RB) ? 1 : 0);
                         }
                         break;
                     }
@@ -168,6 +169,11 @@ namespace Py
             }
             PlanJoints(active);
         }
+
+        const float FarOut = 8f;
+
+        static bool HungFarOut(in SolverBody body, V3 axis, V3 anchor) =>
+            M.Dot(axis, body.InvI * axis) * M.LengthSq(anchor - axis * M.Dot(anchor, axis)) > FarOut * body.InvMass;
 
         static void DriveRates(in JointDrive drive, float h, ref JointPrep jp)
         {
@@ -658,6 +664,11 @@ namespace Py
                     SolveGrab(ref j, jp, ref SA, A, ref SB, B, rA, rB, d, h);
                     return;
                 case JointType.Hinge:
+                    if (jp.Offset != 0)
+                    {
+                        SolveOffsetHinge(ref j, ref jp, ref SA, A, ref SB, B, rA, rB, d, soft, useBias, h, invH);
+                        return;
+                    }
                     SolveHinge(ref j, ref jp, ref SA, A, ref SB, B, soft, useBias, h, invH);
                     break;
                 case JointType.Fixed:
@@ -851,7 +862,140 @@ namespace Py
             ApplyAngular(ref SA, A, ref SB, B, axis * l);
         }
 
+        readonly struct HingeRow
+        {
+            public readonly V3 Axis;
+            public readonly V3 Coupling;
+            public readonly V3 Response;
+            public readonly float Admittance;
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public HingeRow(in SolverBody a, in SolverBody b, V3 ra, V3 rb, V3 axis, in M3 pointMass, float shrink)
+            {
+                var turnA = a.InvI * axis;
+                var turnB = b.InvI * axis;
+                Axis = axis;
+                Coupling = M.Cross(turnA, ra) + M.Cross(turnB, rb);
+                Response = pointMass * Coupling;
+                Admittance = M.Dot(axis, turnA) + M.Dot(axis, turnB) - M.Dot(Coupling, Response) * shrink;
+            }
+        }
+
+        struct OffsetPoint
+        {
+            public M3 Mass;
+            public V3 RA;
+            public V3 RB;
+            public V3 Owed;
+            public float Give;
+            public float Shrink;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static void ApplyHingeRow(ref Joint j, ref BodyState SA, in SolverBody A, ref BodyState SB, in SolverBody B, ref OffsetPoint at, in HingeRow row, float impulse)
+        {
+            var point = (at.Owed + row.Response * impulse) * -at.Shrink;
+            at.Owed = default;
+            j.LinearImpulse += point;
+            ApplyAngular(ref SA, A, ref SB, B, row.Axis * impulse);
+            ApplyPoint(ref SA, A, ref SB, B, at.RA, at.RB, point);
+        }
+
+        static void SolveOffsetHinge(ref Joint j, ref JointPrep jp, ref BodyState SA, in SolverBody A, ref BodyState SB, in SolverBody B, V3 rA, V3 rB, V3 d, Soft soft, bool useBias, float h, float invH)
+        {
+            OffsetPoint at;
+            at.Mass = Mat.Inverse(PointK(A, B, rA, rB));
+            at.RA = rA;
+            at.RB = rB;
+            at.Give = useBias ? soft.ImpulseScale / soft.MassScale : 0f;
+            at.Shrink = 1f / (1f + at.Give);
+            var bias = useBias ? d * soft.BiasRate : default;
+            at.Owed = at.Mass * (PointVelocity(SA, SB, rA, rB) + bias) + j.LinearImpulse * at.Give;
+            if (j.EnableMotor != 0) OffsetMotor(ref j, ref SA, A, ref SB, B, ref at, jp.Axis, h);
+            if (j.EnableLimit != 0)
+            {
+                float angle = jp.Angle0 + M.Dot(SB.Th - SA.Th, jp.Axis);
+                OffsetLimit(ref j, ref SA, A, ref SB, B, ref at, jp.Axis, angle - j.LowerAngle, ref j.LowerImpulse, soft, useBias, invH);
+                OffsetLimit(ref j, ref SA, A, ref SB, B, ref at, -jp.Axis, j.UpperAngle - angle, ref j.UpperImpulse, soft, useBias, invH);
+            }
+            OffsetAlign(ref j, ref SA, A, ref SB, B, ref at, jp.Perp1, jp.Align0, ref j.AngularImpulse.x, soft, useBias);
+            OffsetAlign(ref j, ref SA, A, ref SB, B, ref at, jp.Perp2, jp.Align0, ref j.AngularImpulse.y, soft, useBias);
+            OffsetDrive(ref j, ref jp, ref SA, A, ref SB, B, ref at, soft, useBias, h);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void OffsetMotor(ref Joint j, ref BodyState SA, in SolverBody A, ref BodyState SB, in SolverBody B, ref OffsetPoint at, V3 axis, float h)
+        {
+            var row = new HingeRow(A, B, at.RA, at.RB, axis, at.Mass, at.Shrink);
+            float cdot = M.Dot(SB.W - SA.W, axis) - j.MotorSpeed;
+            float l = row.Admittance > 0f ? (M.Dot(row.Coupling, at.Owed) * at.Shrink - cdot) / row.Admittance : 0f;
+            float lim = j.MaxMotorTorque * h;
+            float next = M.Clamp(j.MotorImpulse + l, -lim, lim);
+            l = next - j.MotorImpulse;
+            j.MotorImpulse = next;
+            ApplyHingeRow(ref j, ref SA, A, ref SB, B, ref at, row, l);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void OffsetLimit(ref Joint j, ref BodyState SA, in SolverBody A, ref BodyState SB, in SolverBody B, ref OffsetPoint at, V3 toward, float gap, ref float held, Soft soft, bool useBias, float invH)
+        {
+            float cdot = M.Dot(SB.W - SA.W, toward);
+            float error = gap > 0f ? cdot + gap * invH : useBias ? cdot + soft.BiasRate * gap : cdot;
+            var row = new HingeRow(A, B, at.RA, at.RB, toward, at.Mass, at.Shrink);
+            float gamma = gap <= 0f ? at.Give * row.Admittance : 0f;
+            float den = row.Admittance + gamma;
+            float l = den > 0f ? (M.Dot(row.Coupling, at.Owed) * at.Shrink - error - gamma * held) / den : 0f;
+            float next = M.Max(held + l, 0f);
+            l = next - held;
+            held = next;
+            if (next > 0f || l != 0f) ApplyHingeRow(ref j, ref SA, A, ref SB, B, ref at, row, l);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void OffsetAlign(ref Joint j, ref BodyState SA, in SolverBody A, ref BodyState SB, in SolverBody B, ref OffsetPoint at, V3 axis, V3 align, ref float held, Soft soft, bool useBias)
+        {
+            var row = new HingeRow(A, B, at.RA, at.RB, axis, at.Mass, at.Shrink);
+            float cdot = M.Dot(SB.W - SA.W, axis);
+            float error = useBias ? cdot + soft.BiasRate * (M.Dot(align, axis) + M.Dot(SB.Th - SA.Th, axis)) : cdot;
+            float gamma = at.Give * row.Admittance;
+            float den = row.Admittance + gamma;
+            float l = den > 0f ? (M.Dot(row.Coupling, at.Owed) * at.Shrink - error - gamma * held) / den : 0f;
+            held += l;
+            ApplyHingeRow(ref j, ref SA, A, ref SB, B, ref at, row, l);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void OffsetDrive(ref Joint j, ref JointPrep jp, ref BodyState SA, in SolverBody A, ref BodyState SB, in SolverBody B, ref OffsetPoint at, Soft soft, bool useBias, float h)
+        {
+            var row = new HingeRow(A, B, at.RA, at.RB, jp.Axis, at.Mass, at.Shrink);
+            float angle = jp.Angle0 + M.Dot(SB.Th - SA.Th, jp.Axis);
+            float target = j.Drive.TargetPosition;
+            float e = j.Arc != FreeArc ? angle - target : WrapAngle(angle - target);
+            float cdot = M.Dot(SB.W - SA.W, jp.Axis);
+            float den = row.Admittance + jp.DriveGamma;
+            float l = 0f;
+            if (den > 0f)
+            {
+                l = (M.Dot(row.Coupling, at.Owed) * at.Shrink - cdot - e * jp.DriveBeta - j.AxialImpulse * jp.DriveGamma) / den;
+                float acc = j.AxialImpulse + l;
+                if (j.Drive.MaxTorque > 0f)
+                {
+                    float lim = j.Drive.MaxTorque * h;
+                    acc = M.Clamp(acc, -lim, lim);
+                }
+                if (j.EnableLimit != 0 && (target < j.LowerAngle || target > j.UpperAngle))
+                {
+                    float invMass = M.Dot(jp.Axis, A.InvI * jp.Axis) + M.Dot(jp.Axis, B.InvI * jp.Axis);
+                    acc = YieldToLimit(j, acc, cdot, angle, angle - e, invMass * YieldMassShare, soft, useBias, h);
+                }
+                l = acc - j.AxialImpulse;
+                j.AxialImpulse = acc;
+            }
+            ApplyHingeRow(ref j, ref SA, A, ref SB, B, ref at, row, l);
+        }
+
         const float LimitApproach = 0.5f;
+        const float YieldMassShare = 0.75f;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static float YieldToLimit(in Joint j, float acc, float cdot, float angle, float target, float invMass, Soft soft, bool useBias, float h)
