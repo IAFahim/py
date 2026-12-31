@@ -108,7 +108,7 @@ namespace Py
             b.Mode = WorldKernels.HasSyntheticZone(oldMode, b.BaseMode) && (authored & (Modes.NoGravity | Modes.ZoneGravity)) == 0
                 ? authored | Modes.ZoneGravity | Modes.NoGravity
                 : authored;
-            if (DynamicTree.Layered) stamps.Ptr[0]++;
+            stamps.Ptr[LayersValid] = 0;
             ForgetContacts(body, ref WarmContacts, ref ContactCache, ref GapCache);
         }
 

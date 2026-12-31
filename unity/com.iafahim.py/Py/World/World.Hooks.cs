@@ -8,6 +8,8 @@ namespace Py
         void SyncColumns()
         {
             int cap = Bodies.Capacity;
+            SyncColumn(ref stamps, WatchStart + ((cap + 7) >> 3) * 2);
+            stamps.AsSpan().Clear();
             Motions.Reserve(cap);
             Bounds.Reserve(cap);
             SyncColumn(ref ForceY, cap);

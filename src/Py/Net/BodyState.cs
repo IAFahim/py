@@ -334,7 +334,7 @@ namespace Py
             Body* body = world.Bodies.Ptr + id;
             Motion* m = world.Motions.Ptr + id;
             if (Bits(in body->Pose, in pose) && Bits(m->Linear, linear) && Bits(m->Angular, angular)) return false;
-            world.BodyRef(id).Pose = pose;
+            body->Pose = pose;
             m->Linear = linear;
             m->Angular = angular;
             return true;

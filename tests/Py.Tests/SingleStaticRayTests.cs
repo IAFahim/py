@@ -31,11 +31,13 @@ public unsafe class SingleStaticRayTests
         world.CastRays(inputs, hits, 1, count);
         Assert.Equal(12345, hits[0].Body);
         Assert.Equal(12345, hits[count + 1].Body);
+        var plain = world;
+        plain.DynamicTree.Layered = false;
         int found = 0;
         for (int i = 1; i <= count; i++)
         {
             RayCastHit single;
-            world.CastRays(inputs + i, &single, 0, 1);
+            plain.CastRays(inputs + i, &single, 0, 1);
             if (single.Body >= 0) found++;
             Same(single, hits[i]);
         }

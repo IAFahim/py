@@ -275,9 +275,9 @@ namespace Py.Unity
                     break;
             }
             if (body.Material.Response == CollisionResponse.CollideRaiseEvents)
-                world.BodyRef(id).Flags |= BodyFlags.ReportContacts;
+                world.Bodies[id].Flags |= BodyFlags.ReportContacts;
             if (body.ReportTriggers != 0 || body.Material.Response == CollisionResponse.RaiseTriggerEvents)
-                world.BodyRef(id).Flags |= BodyFlags.ReportTriggers;
+                world.Bodies[id].Flags |= BodyFlags.ReportTriggers;
             return id;
         }
 
