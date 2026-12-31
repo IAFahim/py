@@ -30,6 +30,63 @@ namespace Py.Unity
             }
         }
 
+        [Test]
+        public void BodyGenerationChangesOnlyForTheEntityThatGotANewBody()
+        {
+            var py = PyWorld.Create(4, 1);
+            try
+            {
+                using var ecs = new global::Unity.Entities.World("py body generation");
+                var entities = ecs.EntityManager;
+                entities.AddComponentData(entities.CreateEntity(), py);
+                var systems = new[] { ecs.CreateSystem<PyBodySpawnSystem>() };
+                var definition = new PyBodyDefinition
+                {
+                    Mode = PyBodyMode.Dynamic, Mass = 1f, Shape = PyShapeKind.Sphere, Size = V3.One,
+                    Material = Material.Default, Filter = Filter.Default
+                };
+                var reused = Dynamic(entities, new float3(0f, 0f, 0f));
+                var kept = Dynamic(entities, new float3(9f, 0f, 0f));
+                entities.AddComponentData(reused, definition);
+                entities.AddComponentData(kept, definition);
+                double time = 0;
+                Tick(ecs, systems, 1, ref time);
+                int body = entities.GetComponentData<PyBody>(reused).Id;
+                int shape = py.Value->BodyRef(body).Shape;
+                int first = entities.GetComponentData<PyBodyCleanup>(reused).Generation;
+                int neighbor = entities.GetComponentData<PyBodyCleanup>(kept).Generation;
+                Assert.AreNotEqual(0, first);
+                Assert.AreNotEqual(first, neighbor);
+                Tick(ecs, systems, 3, ref time);
+                Assert.AreEqual(first, entities.GetComponentData<PyBodyCleanup>(reused).Generation);
+
+                int last = first;
+                for (int cycle = 0; cycle < 3; cycle++)
+                {
+                    entities.SetEnabled(reused, false);
+                    Tick(ecs, systems, 1, ref time);
+                    Assert.IsFalse(entities.HasComponent<PyBodyCleanup>(reused));
+                    entities.SetEnabled(reused, true);
+                    Tick(ecs, systems, 1, ref time);
+                    Assert.AreEqual(body, entities.GetComponentData<PyBody>(reused).Id);
+                    Assert.AreEqual(shape, py.Value->BodyRef(body).Shape);
+                    int next = entities.GetComponentData<PyBodyCleanup>(reused).Generation;
+                    Assert.Greater(next, last);
+                    last = next;
+                }
+
+                entities.RemoveComponent<PyBody>(reused);
+                Tick(ecs, systems, 1, ref time);
+                Assert.AreEqual(body, entities.GetComponentData<PyBody>(reused).Id);
+                Assert.Greater(entities.GetComponentData<PyBodyCleanup>(reused).Generation, last);
+                Assert.AreEqual(neighbor, entities.GetComponentData<PyBodyCleanup>(kept).Generation);
+            }
+            finally
+            {
+                py.Dispose();
+            }
+        }
+
         const float Dt = 1f / 60f;
 
         static void Tick(global::Unity.Entities.World ecs, SystemHandle[] systems, int count, ref double time)

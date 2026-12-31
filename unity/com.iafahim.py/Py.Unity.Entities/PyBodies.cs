@@ -84,6 +84,9 @@ namespace Py.Unity
     {
         public int Id;
         internal int SpawnShapePlusOne;
+        internal int SpawnNumber;
+
+        public readonly int Generation => SpawnNumber;
     }
 
     struct PySuspendedShape : IComponentData
@@ -408,6 +411,7 @@ namespace Py.Unity
             {
                 var pending = pendingQuery.ToEntityArray(Allocator.Temp);
                 PySpawnOrder.Sort(entities, pending);
+                int spawned = bindings.Binding.SpawnedBodies;
                 for (int i = 0; i < pending.Length; i++)
                 {
                     var e = pending[i];
@@ -415,10 +419,12 @@ namespace Py.Unity
                     var pose = body.Mode != PyBodyMode.Static && entities.HasComponent<LocalTransform>(e) ? PyBodies.PoseOf(entities.GetComponentData<LocalTransform>(e)) : body.Pose;
                     int id = PyBodies.Add(ref *world, body, pose, PySuspendedShape.Take(entities, e));
                     entities.AddComponentData(e, new PyBody { Id = id });
-                    entities.AddComponentData(e, new PyBodyCleanup { Id = id, SpawnShapePlusOne = world->Bodies[id].Shape + 1 });
+                    entities.AddComponentData(e, new PyBodyCleanup { Id = id, SpawnShapePlusOne = world->Bodies[id].Shape + 1, SpawnNumber = ++spawned });
                     if (body.Mode == PyBodyMode.Kinematic) entities.AddComponent<PyDriven>(e);
                 }
                 pending.Dispose();
+                bindings.Binding.SpawnedBodies = spawned;
+                entities.SetComponentData(bindings.Session, bindings.Binding);
             }
             if (!world->StaticTreeCurrent) world->UpdateBroadphase();
         }
