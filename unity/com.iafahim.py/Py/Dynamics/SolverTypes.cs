@@ -116,6 +116,7 @@ namespace Py
         public byte WriteA;
         public byte WriteB;
         public byte Lane;
+        public byte Offset;
     }
 
     unsafe struct JointJob
