@@ -76,7 +76,6 @@ public unsafe class StepHelpTests
 
         void Loop(ulong s)
         {
-            long mine = 0;
             while (!stop)
             {
                 ulong r = Next(ref s);
@@ -93,17 +92,37 @@ public unsafe class StepHelpTests
                         break;
                     default:
                         for (int n = (int)(r >> 32) % 6; n >= 0; n--)
-                            if (World.Help(world) > 0) mine++;
+                            if (World.Help(world) > 0) Interlocked.Increment(ref ran);
                         break;
                 }
             }
-            Interlocked.Add(ref ran, mine);
         }
 
         public void Stop()
         {
             stop = true;
             foreach (var t in threads) t.Join();
+        }
+    }
+
+    static void StepUntilAHelperRuns(World* w, int seed, Helpers team)
+    {
+        var serial = Make(seed);
+        try
+        {
+            for (int t = 0; t < Ticks; t++) serial->Step();
+            for (int t = 0; t < 2000 && team.Ran == 0; t++)
+            {
+                World.Open(w, 64);
+                Thread.Yield();
+                World.Join(w);
+                serial->Step();
+                Assert.Equal(serial->Digest(), w->Digest());
+            }
+        }
+        finally
+        {
+            Free(serial);
         }
     }
 
@@ -147,6 +166,7 @@ public unsafe class StepHelpTests
                 }
                 Assert.Equal(expected[t], (r >> 40) % 2 == 0 ? w->Digest() : w->Digest(workers));
             }
+            if (helpers > 0 && opened > 10 && team.Ran == 0) StepUntilAHelperRuns(w, seed, team);
         }
         finally
         {
