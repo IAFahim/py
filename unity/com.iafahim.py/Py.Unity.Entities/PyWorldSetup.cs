@@ -33,6 +33,7 @@ namespace Py.Unity
     {
         public World* Value;
         public int Lifetime;
+        public int SpawnedBodies;
         public PyCharacterHost* Characters;
         public PyDrivenFrame* Driven;
     }
