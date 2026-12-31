@@ -412,6 +412,8 @@ namespace Py.Unity
                 var pending = pendingQuery.ToEntityArray(Allocator.Temp);
                 PySpawnOrder.Sort(entities, pending);
                 int spawned = bindings.Binding.SpawnedBodies;
+                bindings.Binding.SpawnedBodies = spawned + pending.Length;
+                entities.SetComponentData(bindings.Session, bindings.Binding);
                 for (int i = 0; i < pending.Length; i++)
                 {
                     var e = pending[i];
@@ -423,8 +425,6 @@ namespace Py.Unity
                     if (body.Mode == PyBodyMode.Kinematic) entities.AddComponent<PyDriven>(e);
                 }
                 pending.Dispose();
-                bindings.Binding.SpawnedBodies = spawned;
-                entities.SetComponentData(bindings.Session, bindings.Binding);
             }
             if (!world->StaticTreeCurrent) world->UpdateBroadphase();
         }

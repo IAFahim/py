@@ -89,6 +89,57 @@ namespace Py.Unity
 
         const float Dt = 1f / 60f;
 
+        [Test]
+        public void ABatchThatFailsNeverGivesTheSameGenerationTwice()
+        {
+            var py = PyWorld.Create(8, 1);
+            bool ignored = LogAssert.ignoreFailingMessages;
+            try
+            {
+                using var ecs = new global::Unity.Entities.World("py failed spawn batch");
+                var entities = ecs.EntityManager;
+                entities.AddComponentData(entities.CreateEntity(), py);
+                var systems = new[] { ecs.CreateSystem<PyBodySpawnSystem>() };
+                PyBodies.MaterialIndex(ref *py.Value, Material.Default);
+                while (py.Value->Materials.Length <= ushort.MaxValue) py.Value->AddMaterial(Material.Default);
+                var definition = new PyBodyDefinition
+                {
+                    Mode = PyBodyMode.Dynamic, Mass = 1f, Shape = PyShapeKind.Sphere, Size = V3.One,
+                    Material = Material.Default, Filter = Filter.Default
+                };
+                var spawned = Dynamic(entities, new float3(0f, 0f, 0f));
+                var rejected = Dynamic(entities, new float3(9f, 0f, 0f));
+                entities.AddComponentData(spawned, definition);
+                definition.Material.Friction = 0.123f;
+                entities.AddComponentData(rejected, definition);
+                double time = 0;
+                LogAssert.ignoreFailingMessages = true;
+                try
+                {
+                    Tick(ecs, systems, 1, ref time);
+                }
+                catch (System.InvalidOperationException)
+                {
+                }
+                LogAssert.ignoreFailingMessages = ignored;
+                Assert.IsFalse(entities.HasComponent<PyBodyCleanup>(rejected), "the material table is full");
+                int first = entities.GetComponentData<PyBodyCleanup>(spawned).Generation;
+                entities.RemoveComponent<PyBodyDefinition>(rejected);
+                entities.SetEnabled(spawned, false);
+                Tick(ecs, systems, 1, ref time);
+                Assert.IsFalse(entities.HasComponent<PyBodyCleanup>(spawned));
+                entities.SetEnabled(spawned, true);
+                Tick(ecs, systems, 1, ref time);
+                Assert.Greater(entities.GetComponentData<PyBodyCleanup>(spawned).Generation, first);
+                entities.CompleteAllTrackedJobs();
+            }
+            finally
+            {
+                LogAssert.ignoreFailingMessages = ignored;
+                py.Dispose();
+            }
+        }
+
         static void Tick(global::Unity.Entities.World ecs, SystemHandle[] systems, int count, ref double time)
         {
             for (int i = 0; i < count; i++)
