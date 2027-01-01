@@ -1,0 +1,893 @@
+#!/usr/bin/env python3
+import argparse
+import base64
+import importlib.util
+import hashlib
+import json
+import os
+import re
+import shlex
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import tarfile
+import time
+import zipfile
+from pathlib import Path
+
+BRANCH = "ci/172-public-endpoint-tie-ab9439-09acc-r3"
+REPO = "IAFahim/py"
+HELP = "eng/scratch/public-endpoint-tie-172"
+MANIFEST_SHA = "cbcdbaa3d5f15a76050fc52fd8e92a0d0ba4272b95af0d7e6963cd67a49aed55"
+JUDGE_SHA = "5ed69b1838bead88a416438a4f2c2c308906cec584cc2788daaee7c3a59aa117"
+PARENT = "e5268b3b5f3ec9ec8e93e2e3e1ae9ad4541bd0f0"
+PARENT_TREE = "59ce98cfe74ad1cb44efdc6c689e2b4bc050a104"
+MICRO = "tests/Py.Tests"
+CORE = "src/Py"
+G = 1024**3
+M = 1024**2
+MIN_ACTIVE = 4718592
+MIN_START = 5100001
+END = {"Z", "X", "x"}
+BUSY = re.compile(r"(dotnet.*|msbuild.*|vstest.*|testhost.*|vbcscompiler.*|unity.*|godot.*|blender.*|benchmark.*|ffmpeg|ninja|clang.*|gcc.*|g\+\+.*|cc1.*|mono(?:-sgen)?|csc|mcs|Py\.Micro)", re.I)
+PAYLOADS = {"LayeredRetainedEndpointTieTests.cs.txt", "Py.Tests.csproj.txt", "judge.py"}
+PHASE = "admission"
+EVIDENCE = None
+OWNER = None
+OWNER_SHA = None
+WORK = None
+AFFINITY = None
+DEVICES = None
+PENDING = []
+BASE_ENV = None
+
+
+class Hold(Exception):
+    pass
+
+def need(ok, reason):
+    if not ok:
+        raise Hold(reason)
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+def canon(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+
+def unique(pairs):
+    result = {}
+    for k, v in pairs:
+        need(k not in result, "duplicate-json-key")
+        result[k] = v
+    return result
+
+def parse(data):
+    return json.loads(data, object_pairs_hook=unique, parse_constant=lambda _: (_ for _ in ()).throw(Hold("nonfinite-json")))
+
+def row(data):
+    return [len(data), hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest(), sha(data)]
+
+def regular(path):
+    need(path.is_file() and not path.is_symlink() and path.resolve() == path, "nonregular-artifact")
+    return path.read_bytes()
+
+def save(path, data):
+    with path.open("xb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+
+def evidence_owner():
+    need(EVIDENCE is not None and OWNER is not None and OWNER_SHA is not None
+         and EVIDENCE.is_dir() and not EVIDENCE.is_symlink() and EVIDENCE.resolve() == EVIDENCE,
+         "result-root-owner")
+    st = EVIDENCE.stat()
+    need([st.st_dev, st.st_ino] == OWNER["directory"] and sha(regular(EVIDENCE / "owner.json")) == OWNER_SHA,
+         "result-root-identity")
+
+def receipt(path, value):
+    if EVIDENCE is not None and path.parent == EVIDENCE:
+        evidence_owner()
+    save(path, canon(value) + b"\n")
+
+def stage(name):
+    global PHASE
+    need(re.fullmatch(r"[a-z0-9-]+", name) is not None, "phase-name")
+    PHASE = name
+    print("STAGE " + name, flush=True)
+
+def interrupted(number, _):
+    if not PENDING:
+        PENDING.append(number)
+
+def safe_profile():
+    allowed = {
+        "DOTNET_NOLOGO": {"1"}, "DOTNET_CLI_TELEMETRY_OPTOUT": {"1"},
+        "DOTNET_SKIP_FIRST_TIME_EXPERIENCE": {"1"}, "DOTNET_MULTILEVEL_LOOKUP": {"0"},
+        "DOTNET_ROOT": {"/usr/share/dotnet", "/opt/dotnet"},
+        "DOTNET_ROOT_X64": {"/usr/share/dotnet", "/opt/dotnet"},
+        "DOTNET_INSTALL_DIR": {"/usr/share/dotnet", "/opt/dotnet"}
+    }
+    for key, value in os.environ.items():
+        k = key.upper()
+        if k.startswith("DOTNET_"):
+            need(key == k and k in allowed and value in allowed[k], "unexpected-dotnet-environment")
+        need(not k.startswith(("COMPLUS_", "COREHOST_", "MSBUILD", "NUGETPACKAGESOURCECREDENTIALS_")),
+             "unexpected-runtime-build-environment")
+        need(k not in {"LD_PRELOAD", "LD_AUDIT", "LD_LIBRARY_PATH", "RESTORESOURCES", "RESTOREADDITIONALPROJECTSOURCES",
+                       "RESTORECONFIGFILE", "VSS_NUGET_EXTERNAL_FEED_ENDPOINTS", "ARTIFACTS_CREDENTIALPROVIDER_FEED_ENDPOINTS",
+                       "PY172_XZ_SOURCE_OVERRIDE"}, "unexpected-host-override")
+
+def env_for(home, sdk=None, cache=None, trace=None):
+    e = {
+        "PATH": "/usr/bin:/bin", "HOME": str(home), "LC_ALL": "C",
+        "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
+        "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_COUNT": "0"
+    }
+    if sdk is not None:
+        e.update({
+            "PATH": str(sdk) + ":/usr/bin:/bin", "DOTNET_ROOT": str(sdk), "DOTNET_ROOT_X64": str(sdk),
+            "DOTNET_CLI_HOME": str(home / "cli"), "DOTNET_NOLOGO": "1", "DOTNET_CLI_TELEMETRY_OPTOUT": "1",
+            "DOTNET_SKIP_FIRST_TIME_EXPERIENCE": "1", "DOTNET_MULTILEVEL_LOOKUP": "0",
+            "DOTNET_CLI_UI_LANGUAGE": "en-US", "MSBUILDDISABLENODEREUSE": "1",
+            "NUGET_PACKAGES": str(cache), "NUGET_HTTP_CACHE_PATH": str(home / "http"),
+            "NUGET_SCRATCH": str(home / "scratch"), "TMPDIR": str(home / "temp"), "CI": "true"
+        })
+    if trace is not None:
+        e["COREHOST_TRACE"] = "1"
+        e["COREHOST_TRACEFILE"] = str(trace)
+    return e
+
+def proc_info(pid):
+    try:
+        s = (Path("/proc") / str(pid) / "stat").read_text()
+    except (FileNotFoundError, ProcessLookupError):
+        return None
+    i = s.rfind(")")
+    a = s[i + 2:].split()
+    need(i > 0 and s[i + 1:i + 2] == " " and len(a) > 19, "proc-stat")
+    j = s.find("(")
+    need(0 < j < i, "proc-comm")
+    return (a[0], int(a[1]), int(a[2]), int(a[3]), int(a[19]), s[j + 1:i])
+
+def owned(info, pid, start):
+    return (info is not None and start is not None and pid > 1
+            and pid != os.getpgrp() and pid != os.getsid(0)
+            and info[1] == os.getpid() and info[2] == info[3] == pid and info[4] == start)
+
+def census(pid=None):
+    group = []
+    other = []
+    busy = []
+    seen = 0
+    for path in Path("/proc").iterdir():
+        if not path.name.isdecimal():
+            continue
+        i = int(path.name)
+        p = proc_info(i)
+        if p is None:
+            continue
+        seen += 1
+        if p[0] in END:
+            continue
+        if pid is not None and p[3] == pid:
+            if p[2] == pid:
+                group.append(i)
+            else:
+                other.append(i)
+        elif BUSY.fullmatch(p[5]):
+            busy.append(p[5])
+    need(seen > 0, "empty-process-census")
+    return sorted(group), sorted(other), sorted(busy)
+
+def resources(repo, temp, pid=None, start=None, launch=False):
+    need(AFFINITY == tuple(sorted(os.sched_getaffinity(0))), "host-affinity-changed")
+    need(DEVICES == (repo.stat().st_dev, temp.stat().st_dev) and temp.resolve() == temp and os.access(temp, os.W_OK),
+         "host-stage-device")
+    if pid is not None:
+        need(owned(proc_info(pid), pid, start), "owned-process-lost")
+    g, o, b = census(pid)
+    if pid is not None:
+        need(owned(proc_info(pid), pid, start), "owned-process-changed")
+    need(not o and not b, "outside-process-or-session")
+    mem = re.search(r"^MemAvailable:\s+(\d+) kB$", Path("/proc/meminfo").read_text(), re.M)
+    need(mem is not None, "memory-observation")
+    mem = int(mem[1])
+    ws = shutil.disk_usage(repo).free
+    scratch = shutil.disk_usage(temp).free
+    need(mem >= (MIN_START if launch else MIN_ACTIVE) and ws > 8 * G and scratch > G + 64 * M,
+         "resource-admission")
+    return {"memKiB": mem, "workspaceFree": ws, "scratchFree": scratch, "ownLive": len(g)}
+
+def finish_group(proc, start):
+    for _ in range(2):
+        p = proc_info(proc.pid)
+        need(owned(p, proc.pid, start), "leader-identity")
+        group, other, _ = census(proc.pid)
+        need(not other, "escaped-session-group")
+        if p[0] not in END or group:
+            return False
+    p = proc_info(proc.pid)
+    need(owned(p, proc.pid, start) and p[0] in END, "terminal-leader-identity")
+    proc.wait(timeout=1)
+    return True
+
+def stop_owned(proc, start):
+    if proc is None:
+        return True
+    if proc.returncode is not None:
+        return True
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            if finish_group(proc, start):
+                return True
+        except Exception:
+            pass
+        if not owned(proc_info(proc.pid), proc.pid, start):
+            return False
+        try:
+            os.killpg(proc.pid, sig)
+        except ProcessLookupError:
+            pass
+        except OSError:
+            return False
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            try:
+                if finish_group(proc, start):
+                    return True
+            except Exception:
+                pass
+            if not owned(proc_info(proc.pid), proc.pid, start):
+                return False
+            time.sleep(.1)
+    try:
+        return finish_group(proc, start)
+    except Exception:
+        return False
+
+def run_command(name, argv, cwd, env, repo, temp, timeout=300):
+    stage(name)
+    evidence_owner()
+    need(signal.getsignal(signal.SIGCHLD) == signal.SIG_DFL and not PENDING, "signal-admission")
+    out = EVIDENCE / (name + ".stdout")
+    err = EVIDENCE / (name + ".stderr")
+    proc = None
+    start = None
+    minima = None
+    active_minima = None
+    samples = 0
+    active_samples = 0
+    try:
+        with out.open("xb") as stdout, err.open("xb") as stderr:
+            pre = resources(repo, temp, launch=True)
+            command_path = EVIDENCE / (name + ".command.json")
+            command_record = {"argv": list(map(str, argv)), "admission": pre}
+            receipt(command_path, command_record)
+            command_sha = sha(regular(command_path))
+            pre = resources(repo, temp, launch=True)
+            need(not PENDING, "interrupted-before-launch")
+            deadline = time.monotonic() + timeout
+            proc = subprocess.Popen(list(map(str, argv)), cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                                    stdout=stdout, stderr=stderr, start_new_session=True)
+            found = proc_info(proc.pid)
+            need(found is not None, "missing-child-leader")
+            start = found[4]
+            need(owned(found, proc.pid, start), "bad-child-leader")
+            last_check = time.monotonic()
+            while True:
+                now = time.monotonic()
+                need(not PENDING and now < deadline and now - last_check <= 2.0, "command-guard-deadline")
+                snap = resources(repo, temp, proc.pid, start)
+                samples += 1
+                if minima is None:
+                    minima = {k: snap[k] for k in ("memKiB", "workspaceFree", "scratchFree")}
+                else:
+                    minima = {k: min(minima[k], snap[k]) for k in minima}
+                live, other, _ = census(proc.pid)
+                need(not other and owned(proc_info(proc.pid), proc.pid, start), "owned-sample-identity")
+                if snap["ownLive"] > 0 and live:
+                    active_samples += 1
+                    if active_minima is None:
+                        active_minima = {k: snap[k] for k in minima}
+                    else:
+                        active_minima = {k: min(active_minima[k], snap[k]) for k in active_minima}
+                now = time.monotonic()
+                need(not PENDING and now < deadline and now - last_check <= 2.0, "command-scan-deadline")
+                if finish_group(proc, start):
+                    need(not PENDING and time.monotonic() < deadline and time.monotonic() - last_check <= 2.0,
+                         "command-terminal-deadline")
+                    break
+                last_check = now
+                time.sleep(.25)
+            stdout.flush()
+            stderr.flush()
+            os.fsync(stdout.fileno())
+            os.fsync(stderr.fileno())
+        post = resources(repo, temp)
+        need(not PENDING, "interrupted-after-launch")
+        if name in ("stock-build", "observed-build", "stock-execute", "observed-execute"):
+            need(active_samples > 0, "missing-active-managed-sample")
+        result = {"exit": proc.returncode, "terminalGroupEmpty": True, "samples": samples, "minimum": minima,
+                  "activeSamples": active_samples, "activeMinimum": active_minima, "launchAdmission": pre, "post": post,
+                  "commandSHA256": command_sha, "stdoutSHA256": sha(regular(out)), "stderrSHA256": sha(regular(err))}
+        need(sha(regular(command_path)) == command_sha and parse(regular(command_path)) == command_record,
+             "command-argv-custody")
+        receipt(EVIDENCE / (name + ".result.json"), result)
+        need(proc.returncode == 0, "command-exit")
+        return result
+    except BaseException:
+        resolved = False
+        try:
+            resolved = stop_owned(proc, start)
+        except BaseException:
+            pass
+        if not resolved:
+            try:
+                receipt(EVIDENCE / (name + ".unresolved.json"), {"status": "HOLD", "ownedGroupTerminal": False})
+                print("HOLD unresolved owned session", flush=True)
+            finally:
+                os._exit(79)
+        raise
+
+def git_read(repo, *args, data=None):
+    p = subprocess.run(["/usr/bin/git", "-C", str(repo), *args], env=BASE_ENV,
+                       input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+    need(p.returncode == 0, "git-read")
+    return p.stdout
+
+def normalized_path(path):
+    p = Path(path)
+    need(not p.is_absolute() and all(x not in ("", ".", "..") for x in path.split("/")), "unsafe-source-path")
+    return p
+
+def core_tree(repo, ref):
+    data = git_read(repo, "ls-tree", "-r", "-z", "--full-tree", ref, "--",
+                    "Directory.Build.props", "Directory.Build.targets", "src/Py")
+    result = {}
+    for line in data.split(b"\0"):
+        if not line:
+            continue
+        lhs, name = line.split(b"\t")
+        mode, typ, oid = lhs.decode().split()
+        path = name.decode()
+        normalized_path(path)
+        need(mode == "100644" and typ == "blob" and path not in result, "source-leaf-shape")
+        need(path in ("Directory.Build.props", "Directory.Build.targets") or path.startswith("src/Py/"),
+             "source-leaf-boundary")
+        result[path] = oid
+    return result
+
+def blob_tree(rows):
+    root = {}
+    for name, rec in rows.items():
+        parts = normalized_path(name).parts
+        d = root
+        for p in parts[:-1]:
+            d = d.setdefault(p, {})
+        need(parts[-1] not in d, "source-path-duplicate")
+        d[parts[-1]] = rec[1]
+
+    def visit(node):
+        out = b""
+        for key, value in sorted(node.items(), key=lambda item: item[0].encode() + (b"/" if isinstance(item[1], dict) else b"")):
+            mode = "40000" if isinstance(value, dict) else "100644"
+            oid = visit(value) if isinstance(value, dict) else value
+            out += (mode + " " + key).encode() + b"\0" + bytes.fromhex(oid)
+        return hashlib.sha1(b"tree " + str(len(out)).encode() + b"\0" + out).hexdigest()
+
+    return {"tree": visit(root), "count": len(rows), "bytes": sum(x[0] for x in rows.values())}
+
+def inventory(files):
+    return {p: row(b) for p, b in files.items()}
+
+def write_sources(root, files):
+    root.mkdir()
+    for p, data in files.items():
+        path = root / normalized_path(p)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        save(path, data)
+
+def verify_sources(root, rows, built=False):
+    found = {}
+    allowed = {CORE + "/bin", CORE + "/obj", MICRO + "/bin", MICRO + "/obj"} if built else set()
+    for folder, dirs, files in os.walk(root, followlinks=False):
+        base = Path(folder)
+        for d in list(dirs):
+            p = base / d
+            need(not p.is_symlink() and p.resolve() == p, "source-directory-link")
+            if p.relative_to(root).as_posix() in allowed:
+                dirs.remove(d)
+        for n in files:
+            p = base / n
+            key = p.relative_to(root).as_posix()
+            found[key] = row(regular(p))
+    need(found == rows, "source-custody")
+
+def ancestor_guard(root):
+    for d in (root, *root.parents):
+        for n in ("Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props",
+                  "global.json", "Directory.Build.rsp", "MSBuild.rsp"):
+            if d == root and n in ("Directory.Build.props", "Directory.Build.targets"):
+                continue
+            need(not (d / n).exists() and not (d / n).is_symlink(), "ancestor-build-override")
+
+def warning_free(data, summary=False):
+    s = data.decode("utf-8", errors="strict")
+    need(not re.search(r"(?im)^.*\b(?:warning|error)\s+(?:CS|NU|MSB|IL|NETSDK|CA|SYSLIB)\d+\b", s), "build-diagnostic")
+    if summary:
+        for k in ("Warning", "Error"):
+            rows = re.findall(r"(?m)^\s*(\d+) " + k + r"\(s\)\s*$", s)
+            need(bool(rows) and set(rows) == {"0"}, "build-summary")
+
+def setup_dirs(home, cache=None):
+    home.mkdir()
+    if cache is not None:
+        cache.mkdir()
+        for sub in ("cli", "http", "scratch", "temp"):
+            (home / sub).mkdir()
+
+def prove_command(name, proof):
+    need(parse(regular(EVIDENCE / (name + ".result.json"))) == proof
+         and sha(regular(EVIDENCE / (name + ".command.json"))) == proof["commandSHA256"], "command-receipt-custody")
+    for k in ("stdout", "stderr"):
+        need(sha(regular(EVIDENCE / (name + "." + k))) == proof[k + "SHA256"], "command-log-custody")
+    need(proof["exit"] == 0 and proof["terminalGroupEmpty"] is True and proof["samples"] > 0, "command-terminal")
+    if name in ("stock-build", "observed-build", "stock-execute", "observed-execute"):
+        need(proof["activeSamples"] > 0 and proof["activeMinimum"]["memKiB"] >= MIN_ACTIVE,
+             "command-active-custody")
+
+def stream_hash(f, constructor):
+    d = constructor()
+    for block in iter(lambda: f.read(1024 * 1024), b""):
+        d.update(block)
+    return d.hexdigest()
+
+def sdk_inventory(archive, sdk, expected_sha):
+    with archive.open("rb") as f:
+        need(stream_hash(f, hashlib.sha512) == expected_sha, "sdk-archive-custody")
+    files = {}
+    dirs = set()
+    with tarfile.open(archive, "r|gz") as t:
+        for member in t:
+            name = member.name
+            if name in (".", "./"):
+                need(member.isdir(), "sdk-archive-root")
+                continue
+            if name.startswith("./"):
+                name = name[2:]
+            name = name.rstrip("/")
+            normalized_path(name)
+            p = sdk / name
+            need(p.resolve() == p and not p.is_symlink(), "sdk-archive-path")
+            if member.isdir():
+                need(p.is_dir() and name not in files, "sdk-archive-directory")
+                dirs.add(name)
+                continue
+            need(member.isfile() and name not in files and name not in dirs and p.is_file()
+                 and p.stat().st_nlink == 1 and p.stat().st_size == member.size,
+                 "sdk-archive-member")
+            packed = t.extractfile(member)
+            need(packed is not None, "sdk-archive-stream")
+            with packed:
+                digest = stream_hash(packed, hashlib.sha256)
+            with p.open("rb") as actual:
+                need(stream_hash(actual, hashlib.sha256) == digest, "sdk-extracted-byte-custody")
+            mode = stat.S_IMODE(p.stat().st_mode)
+            need(mode == (member.mode & 0o777), "sdk-extracted-mode")
+            files[name] = [member.size, digest, mode]
+    actual = set()
+    for path in sdk.rglob("*"):
+        need(not path.is_symlink() and path.resolve() == path and (path.is_dir() or path.is_file()),
+             "sdk-inventory-path")
+        if path.is_file():
+            actual.add(path.relative_to(sdk).as_posix())
+    need(actual == set(files) and len(files) > 4000, "sdk-extracted-census")
+    return {"archiveSHA512": expected_sha, "files": len(files),
+            "bytes": sum(x[0] for x in files.values()), "inventorySHA256": sha(canon(files))}
+
+def judged_call(fn, *args):
+    try:
+        return fn(*args)
+    except ValueError as e:
+        reason = str(e)
+        raise Hold("judge-" + reason if re.fullmatch(r"[a-z0-9-]+", reason) else "judge-value") from None
+    except Exception:
+        raise Hold("judge-invalid-evidence") from None
+
+
+def load_judge(helper):
+    path = helper / "judge.py"
+    need(sys.dont_write_bytecode and sha(regular(path)) == JUDGE_SHA, "judge-payload")
+    spec = importlib.util.spec_from_file_location("py172_public_endpoint_judge", path)
+    need(spec is not None and spec.loader is not None, "judge-import")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    need(sha(regular(path)) == JUDGE_SHA and mod.MANIFEST_SHA == MANIFEST_SHA, "judge-readback")
+    return mod
+
+
+def exact_payload(m, helper):
+    files = {}
+    for path, size, blob, digest in m["commonRows"]:
+        name = Path(path).name + ".txt"
+        need(name in PAYLOADS and name != "judge.py" and path.startswith(MICRO + "/"), "common-payload-name")
+        data = regular(helper / name)
+        need(row(data) == [size, blob, digest] and path not in files, "common-payload-bytes")
+        files[path] = data
+    need(len(files) == 2 and set(files) == {MICRO + "/Py.Tests.csproj", MICRO + "/LayeredRetainedEndpointTieTests.cs"},
+         "common-payload-census")
+    return files
+
+
+def public_arm_data(repo, m, role, payload):
+    ref = m["refs"][role]
+    need(git_read(repo, "rev-parse", ref["commit"] + "^{tree}").decode().strip() == ref["tree"], "public-arm-tree")
+    wanted = {p: [size, blob, digest] for p, size, blob, digest in m["coreRows"][role]}
+    need(len(wanted) == 95 and core_tree(repo, ref["commit"]) == {p: x[1] for p, x in wanted.items()},
+         "public-core-leaves")
+    files = {}
+    for p, identity in wanted.items():
+        data = git_read(repo, "cat-file", "blob", identity[1])
+        need(row(data) == identity, "public-core-bytes")
+        files[p] = data
+    need(blob_tree(inventory(files)) == m["projectedTrees"][role]["core"] and not set(files) & set(payload),
+         "public-core-projection")
+    files.update(payload)
+    need(blob_tree(inventory(files)) == m["projectedTrees"][role]["focused"], "focused-projection")
+    return files
+
+
+def execution_argv(test, sdk, settings, results, m):
+    return [sdk / "dotnet", "vstest", test / "Py.Tests.dll", "--TestAdapterPath:" + str(test),
+            "--Settings:" + str(settings), "--TestCaseFilter:FullyQualifiedName=" + m["expected"]["name"],
+            "--Logger:trx;LogFileName=actual.trx", "--ResultsDirectory:" + str(results)]
+
+
+def preproof(J, label, role, source, cache, sdk, feed, config, m):
+    return judged_call(J.role_pre, argparse.Namespace(config=config), m, sdk, feed, EVIDENCE, label, role, source, cache)
+
+
+def prove_arm(J, label, record, m, sdk, feed, config, settings):
+    role, source, cache, results, argv, expected, prior = record
+    stage(label + "-final-custody")
+    verify_sources(source, expected, built=True)
+    need(parse(regular(EVIDENCE / (label + "-sources.json"))) ==
+         {"projection": m["projectedTrees"][role]["focused"], "files": expected}, "source-receipt-custody")
+    test, pdb, pre = preproof(J, label, role, source, cache, sdk, feed, config, m)
+    need(pre == parse(regular(EVIDENCE / (label + "-pre.json"))), "pre-image-custody")
+    need(parse(regular(EVIDENCE / (label + "-restore-graph.json"))) ==
+         {"graphSHA256": pre["graphSHA256"], "graphRawSHA256": pre["graphRawSHA256"]}, "final-restore-graph-custody")
+    need(list(map(str, argv)) == list(map(str, execution_argv(test, sdk, settings, results, m))), "final-argv")
+    execution = judged_call(J.guard_receipt, EVIDENCE, label + "-execute", 1 if role == "base" else 0,
+                           argv, m["limits"], True)
+    warning_free(regular(EVIDENCE / (label + "-execute.stdout")))
+    execute_stderr = regular(EVIDENCE / (label + "-execute.stderr"))
+    warning_free(execute_stderr)
+    if role == "head":
+        need(execute_stderr == b"", "green-test-stderr")
+    trace = judged_call(J.loader, EVIDENCE / (label + ".hosttrace"), test, sdk, m)
+    trx = results / "actual.trx"
+    need({p.name for p in results.iterdir()} == {"actual.trx"}, "result-dir-census")
+    need(judged_call(J.physical, trx) == judged_call(J.physical, EVIDENCE / (label + ".trx")), "trx-raw-copy")
+    verdict = judged_call(J.trx, trx, test, pdb, role, m)
+    proof = {"role": role, "verdict": verdict, "preImage": pre,
+             "preSHA256": sha(regular(EVIDENCE / (label + "-pre.json"))),
+             "traceSHA256": trace, "executeResultSHA256": sha(regular(EVIDENCE / (label + "-execute.result.json")))}
+    if prior is not None:
+        need(proof == prior and parse(regular(EVIDENCE / (label + "-verified.json"))) == prior, "arm-proof-custody")
+    return proof
+
+
+def arm(J, label, role, data, m, sdk, feed, config, settings, repo, temp):
+    root = WORK / label
+    root.mkdir()
+    source = root / "source"
+    cache = root / "nuget"
+    home = root / "home"
+    results = root / "results"
+    results.mkdir()
+    expected = inventory(data)
+    need(blob_tree(expected) == m["projectedTrees"][role]["focused"], "arm-tree")
+    write_sources(source, data)
+    verify_sources(source, expected)
+    ancestor_guard(source)
+    receipt(EVIDENCE / (label + "-sources.json"), {"projection": m["projectedTrees"][role]["focused"], "files": expected})
+    setup_dirs(home, cache)
+    env = env_for(home, sdk, cache)
+    dotnet = sdk / "dotnet"
+    project = source / MICRO / "Py.Tests.csproj"
+    for p in (source / CORE / "obj", source / CORE / "bin", source / MICRO / "obj", source / MICRO / "bin"):
+        need(not p.exists(), "before-build-carrier")
+    restore = run_command(label + "-restore", [dotnet, "restore", project, "--configfile", config, "--source", feed,
+                                                "--disable-parallel", "-m:1", "-nr:false"],
+                          source, env, repo, temp)
+    warning_free(regular(EVIDENCE / (label + "-restore.stdout")))
+    warning_free(regular(EVIDENCE / (label + "-restore.stderr")))
+    # Retain pre-build restore graph and package custody, without duplicating the judge's rules.
+    stage(label + "-restored-graph")
+    judged_call(J.check_packages, cache, feed, m["packageArchives"])
+    graph = judged_call(J.check_graph, source, cache, feed, config, sdk, m)
+    graph_raw = {str(p): sha(regular(source / p / "obj/project.assets.json")) for p in (CORE, MICRO)}
+    verify_sources(source, expected, built=True)
+    for p in (source / CORE / "bin", source / MICRO / "bin"):
+        need(not p.exists(), "restore-created-binary")
+    receipt(EVIDENCE / (label + "-restore-graph.json"), {"graphSHA256": graph, "graphRawSHA256": graph_raw})
+    resources(repo, temp)
+    build = run_command(label + "-build", [dotnet, "build", project, "-c", "Release", "--no-restore", "-m:1",
+                                            "-nr:false", "-p:UseSharedCompilation=false", "-warnaserror", "-v:normal"],
+                        source, env, repo, temp)
+    warning_free(regular(EVIDENCE / (label + "-build.stdout")), summary=True)
+    warning_free(regular(EVIDENCE / (label + "-build.stderr")))
+    stage(label + "-preimage")
+    test, pdb, pre = preproof(J, label, role, source, cache, sdk, feed, config, m)
+    need(pre["graphSHA256"] == graph and pre["graphRawSHA256"] == graph_raw, "restore-build-graph-change")
+    need(parse(regular(EVIDENCE / (label + "-restore-graph.json"))) == {"graphSHA256": graph, "graphRawSHA256": graph_raw},
+         "restore-graph-custody")
+    receipt(EVIDENCE / (label + "-pre.json"), pre)
+    need(parse(regular(EVIDENCE / (label + "-pre.json"))) == pre, "pre-readback")
+    resources(repo, temp)
+    trace = EVIDENCE / (label + ".hosttrace")
+    need(not trace.exists() and not trace.is_symlink() and not list(results.iterdir()), "fresh-execute-receipts")
+    argv = execution_argv(test, sdk, settings, results, m)
+    try:
+        run_command(label + "-execute", argv, test, env_for(home, sdk, cache, trace), repo, temp)
+    except Hold as err:
+        # Existing watcher emits the raw terminal receipt before its nonzero-exit HOLD.
+        # Only after that exact outcome may the expected stock assertion be adjudicated.
+        if str(err) != "command-exit":
+            raise
+    stage(label + "-test-result")
+    terminal = parse(regular(EVIDENCE / (label + "-execute.result.json")))
+    need(terminal["terminalGroupEmpty"] is True and terminal["samples"] > 0, "execute-terminal")
+    # Preserve only actual, fresh, physical TRX. No inferred red from a nonzero exit.
+    trx = results / "actual.trx"
+    if trx.is_file() and not trx.is_symlink():
+        raw = judged_call(J.physical, trx)
+        need(len(raw) < 2 * 1024 * 1024, "trx-size")
+        evidence_owner()
+        save(EVIDENCE / (label + ".trx"), raw)
+    need(terminal["exit"] == (1 if role == "base" else 0), "unexpected-test-exit")
+    rec = (role, source, cache, results, argv, expected, None)
+    proof = prove_arm(J, label, rec, m, sdk, feed, config, settings)
+    receipt(EVIDENCE / (label + "-verified.json"), proof)
+    resources(repo, temp)
+    return (*rec[:-1], proof)
+
+
+def main():
+    global WORK, EVIDENCE, OWNER, OWNER_SHA, BASE_ENV, AFFINITY, DEVICES
+    need(len(sys.argv) == 2, "arguments")
+    need(os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("GITHUB_EVENT_NAME") == "push"
+         and os.environ.get("GITHUB_REPOSITORY", "").lower() == REPO.lower()
+         and os.environ.get("GITHUB_REF") == "refs/heads/" + BRANCH
+         and os.environ.get("GITHUB_RUN_ATTEMPT") == "1" and os.environ.get("PY172_ENDPOINT_APPROVED") == "1"
+         and os.environ.get("RUNNER_OS") == "Linux" and os.environ.get("RUNNER_ARCH") == "X64"
+         and sys.platform == "linux" and os.uname().machine == "x86_64", "first-push-environment")
+    repo = Path(sys.argv[1]).resolve()
+    temp = Path(os.environ["RUNNER_TEMP"]).resolve()
+    need(repo == Path(os.environ["GITHUB_WORKSPACE"]).resolve() and repo.is_dir() and temp.is_dir()
+         and not temp.is_relative_to(repo), "host-root")
+    event = parse(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
+    need(event.get("created") is True and event.get("deleted") is False and event.get("forced") is False
+         and event.get("before") == "0" * 40 and event.get("after") == os.environ["GITHUB_SHA"]
+         and event.get("ref") == os.environ["GITHUB_REF"], "first-push-event")
+    safe_profile()
+    os.umask(0o022)
+    work_path = temp / "py172-public-endpoint-tie-work"
+    result_path = temp / "py172-public-endpoint-tie-results"
+    need(not work_path.exists() and not result_path.exists() and not work_path.is_symlink() and not result_path.is_symlink(),
+         "fresh-host-root")
+    AFFINITY = tuple(sorted(os.sched_getaffinity(0)))
+    DEVICES = (repo.stat().st_dev, temp.stat().st_dev)
+    resources(repo, temp, launch=True)
+    work_path.mkdir()
+    WORK = work_path
+    result_path.mkdir()
+    need(result_path.resolve() == result_path and not result_path.is_symlink(), "fresh-result-root")
+    st = result_path.stat()
+    owner = {"sha": os.environ["GITHUB_SHA"], "run": os.environ["GITHUB_RUN_ID"], "attempt": "1",
+             "controllerSHA256": sha(regular(repo / HELP / "compare.py")), "directory": [st.st_dev, st.st_ino]}
+    need(re.fullmatch(r"[0-9]+", owner["run"]) is not None, "owner-run")
+    raw_owner = canon(owner) + b"\n"
+    save(result_path / "owner.json", raw_owner)
+    need(regular(result_path / "owner.json") == raw_owner, "owner-readback")
+    OWNER = owner
+    OWNER_SHA = sha(raw_owner)
+    EVIDENCE = result_path
+    evidence_owner()
+    home = WORK / "home"
+    home.mkdir()
+    BASE_ENV = env_for(home)
+    need(signal.getsignal(signal.SIGCHLD) == signal.SIG_DFL, "signal-admission")
+    signal.signal(signal.SIGINT, interrupted)
+    signal.signal(signal.SIGTERM, interrupted)
+    helper = repo / HELP
+    mraw = regular(helper / "manifest.json")
+    need(sha(mraw) == MANIFEST_SHA, "manifest-identity")
+    m = parse(mraw)
+    need(m["refs"]["main"] == {"commit": PARENT, "tree": PARENT_TREE}, "manifest-parent")
+    need(git_read(repo, "rev-parse", "HEAD").decode().strip() == os.environ["GITHUB_SHA"]
+         and git_read(repo, "rev-list", "--parents", "-n", "1", "HEAD").decode().split() == [os.environ["GITHUB_SHA"], PARENT]
+         and git_read(repo, "rev-parse", "HEAD^1^{tree}").decode().strip() == PARENT_TREE
+         and not git_read(repo, "status", "--porcelain", "--untracked-files=all"), "helper-parent")
+    changes = git_read(repo, "diff-tree", "--no-commit-id", "--name-status", "-r", "HEAD").decode().splitlines()
+    addition = {".github/workflows/172-public-endpoint-tie-ab9439-09acc.yml", HELP + "/compare.py", HELP + "/manifest.json"}
+    addition.update(HELP + "/" + name for name in PAYLOADS)
+    need(len(changes) == len(addition) and set(changes) == {"A\t" + p for p in addition}, "helper-only-leaves")
+    need("PY172_ENDPOINT_SOURCE_OVERRIDE" not in os.environ, "unexpected-endpoint-override")
+    payload = exact_payload(m, helper)
+    J = load_judge(helper)
+    receipt(EVIDENCE / "admission.json", {"refs": m["refs"], "helperTree": git_read(repo, "rev-parse", "HEAD^{tree}").decode().strip(),
+                                         "manifestSHA256": MANIFEST_SHA, "judgeSHA256": JUDGE_SHA,
+                                         "profile": "fresh-linux-x64-no-runtime-overrides", "scope": "public-base-head-one-fact"})
+    fetch = run_command("immutable-refs", ["/usr/bin/git", "-C", repo, "fetch", "--no-tags", "--depth=1",
+                                            "--no-recurse-submodules", "https://github.com/IAFahim/py.git",
+                                            m["refs"]["base"]["commit"], m["refs"]["head"]["commit"]],
+                        repo, BASE_ENV, repo, temp)
+    arms = {"stock": public_arm_data(repo, m, "base", payload), "observed": public_arm_data(repo, m, "head", payload)}
+    sdk = WORK / "sdk"
+    sdk.mkdir()
+    sdk_archive = WORK / "sdk.tgz"
+    feed = WORK / "feed"
+    feed.mkdir()
+    curl = ["/usr/bin/curl", "--fail", "--silent", "--show-error", "--location", "--proto", "=https",
+            "--proto-redir", "=https", "--max-time", "300", "--output"]
+    install_download = run_command("sdk-download", curl + [sdk_archive, m["sdk"]["archiveURL"]], WORK, BASE_ENV, repo, temp)
+    with sdk_archive.open("rb") as f:
+        archive_sha = stream_hash(f, hashlib.sha512)
+    need(archive_sha == m["sdk"]["sha512"], "sdk-archive-sha512")
+    extract = run_command("sdk-extract", ["/usr/bin/tar", "--no-same-owner", "-xzf", sdk_archive, "-C", sdk],
+                          WORK, BASE_ENV, repo, temp)
+    stage("sdk-source-custody")
+    sdk_proof = sdk_inventory(sdk_archive, sdk, m["sdk"]["sha512"])
+    receipt(EVIDENCE / "sdk-custody.json", sdk_proof)
+    resources(repo, temp)
+    packages = {}
+    download_proofs = {}
+    need(len(m["packageArchives"]) == 13, "package-count")
+    for i, (key, ref) in enumerate(sorted(m["packageArchives"].items())):
+        filename = key.replace("/", ".") + ".nupkg"
+        need(ref["url"] == "https://api.nuget.org/v3-flatcontainer/" + key + "/" + filename, "package-url")
+        archive = feed / filename
+        tag = "package-" + str(i).zfill(2) + "-download"
+        download_proofs[tag] = run_command(tag, curl + [archive, ref["url"]], WORK, BASE_ENV, repo, temp)
+        raw = regular(archive)
+        need(len(raw) == ref["bytes"] and sha(raw) == ref["sha256"]
+             and base64.b64encode(hashlib.sha512(raw).digest()).decode() == ref["rawSHA512Base64"], "package-archive-identity")
+        packages[key] = [len(raw), sha(raw)]
+    sdkhome = WORK / "sdk-home"
+    sdkcache = WORK / "sdk-version-cache"
+    setup_dirs(sdkhome, sdkcache)
+    sdk_env = env_for(sdkhome, sdk, sdkcache)
+    v = run_command("sdk-version", [sdk / "dotnet", "--version"], WORK, sdk_env, repo, temp, 30)
+    runtimes = run_command("sdk-runtimes", [sdk / "dotnet", "--list-runtimes"], WORK, sdk_env, repo, temp, 30)
+    need(regular(EVIDENCE / "sdk-version.stdout").decode().strip() == m["sdk"]["version"], "sdk-version")
+    runtime_lines = regular(EVIDENCE / "sdk-runtimes.stdout").decode().splitlines()
+    netcore = [x for x in runtime_lines if x.startswith("Microsoft.NETCore.App ")]
+    need(netcore == ["Microsoft.NETCore.App 10.0.14 [" + str(sdk / "shared/Microsoft.NETCore.App") + "]"], "sdk-runtime")
+    deps = {"sdkArchiveSHA512": archive_sha, "packages": packages, "version": m["sdk"]["version"], "runtime": m["sdk"]["runtime"]}
+    receipt(EVIDENCE / "dependencies.json", deps)
+    config = WORK / "NuGet.Config"
+    need(not any(c in str(feed) for c in '<>&"'), "feed-path-xml")
+    conf = ('<configuration><packageSources><clear/><add key="local" value="' + str(feed)
+            + '"/></packageSources><auditSources><clear/></auditSources><fallbackPackageFolders><clear/>'
+            + '</fallbackPackageFolders></configuration>').encode()
+    save(config, conf)
+    settings = WORK / "serial.runsettings"
+    settings_raw = m["expected"]["serialSetting"].encode() + b"\n"
+    save(settings, settings_raw)
+    stock = arm(J, "stock", "base", arms["stock"], m, sdk, feed, config, settings, repo, temp)
+    # Stock must have the exact certified deliberate failure marker before head is launched.
+    need(stock[-1]["verdict"]["outcome"] == "Failed" and stock[-1]["verdict"]["redMarker"] == m["expected"]["marker"]
+         and parse(regular(EVIDENCE / "stock-verified.json")) == stock[-1], "stock-not-deliberate-red")
+    observed = arm(J, "observed", "head", arms["observed"], m, sdk, feed, config, settings, repo, temp)
+    stage("final-custody")
+    need(sdk_inventory(sdk_archive, sdk, m["sdk"]["sha512"]) == sdk_proof
+         and parse(regular(EVIDENCE / "sdk-custody.json")) == sdk_proof, "sdk-final-custody")
+    need(parse(regular(EVIDENCE / "dependencies.json")) == deps and regular(config) == conf
+         and regular(settings) == settings_raw and sha(regular(helper / "judge.py")) == JUDGE_SHA
+         and sha(regular(helper / "manifest.json")) == MANIFEST_SHA, "final-dependency-custody")
+    resources(repo, temp)
+    s = prove_arm(J, "stock", stock, m, sdk, feed, config, settings)
+    o = prove_arm(J, "observed", observed, m, sdk, feed, config, settings)
+    sv, ov = s["verdict"], o["verdict"]
+    a, b = s["preImage"]["carrierSHA256"]["Py.dll"], o["preImage"]["carrierSHA256"]["Py.dll"]
+    need(sv["testId"] == ov["testId"] and sv["executionId"] != ov["executionId"] and sv["runId"] != ov["runId"]
+         and a != b and s["preImage"]["sourceTree"] != o["preImage"]["sourceTree"], "matched-test-and-product")
+    for n, p in (("immutable-refs", fetch), ("sdk-download", install_download), ("sdk-extract", extract),
+                 ("sdk-version", v), ("sdk-runtimes", runtimes), *download_proofs.items()):
+        prove_command(n, p)
+    need(not PENDING and not git_read(repo, "status", "--porcelain", "--untracked-files=all"), "final-helper-custody")
+    resources(repo, temp)
+    summary = {"status": "MATCHED_PUBLIC_ENDPOINT_STOCK_RED_HEAD_GREEN", "scope": "focused-genuine-xunit-net10-linux-untimed",
+               "testName": m["expected"]["name"], "stockResult": "FAILED_EXPECTED", "headResult": "PASSED",
+               "stockRows": 1, "headRows": 1, "stockTree": s["preImage"]["sourceTree"], "headTree": o["preImage"]["sourceTree"],
+               "stockProductSHA256": a, "headProductSHA256": b, "stockTRXSHA256": sv["trxSHA256"], "headTRXSHA256": ov["trxSHA256"],
+               "expectedRedMarker": sv["redMarker"], "testIdentityMatched": True}
+    receipt(EVIDENCE / "summary.json", summary)
+    stage("complete")
+
+
+def artifact_files():
+    expected = {"owner.json", "admission.json", "dependencies.json", "sdk-custody.json", "summary.json", "terminal.json"}
+    stages = ["immutable-refs", "sdk-download", "sdk-extract", "sdk-version", "sdk-runtimes",
+              "stock-restore", "stock-build", "stock-execute", "observed-restore", "observed-build", "observed-execute"]
+    stages += ["package-" + str(i).zfill(2) + "-download" for i in range(13)]
+    for stage_name in stages:
+        for suffix in (".stdout", ".stderr", ".command.json", ".result.json"):
+            expected.add(stage_name + suffix)
+    for name in ("stock", "observed"):
+        for suffix in ("-sources.json", "-restore-graph.json", "-pre.json", "-verified.json", ".hosttrace", ".trx"):
+            expected.add(name + suffix)
+    return expected
+
+
+def seal_artifact():
+    evidence_owner()
+    allowed = artifact_files()
+    files = {}
+    for path in sorted(EVIDENCE.iterdir()):
+        need(path.name in allowed and not path.is_symlink() and path.is_file() and path.stat().st_nlink == 1,
+             "artifact-whitelist")
+        data = regular(path)
+        files[path.name] = [len(data), sha(data)]
+    need({"owner.json", "terminal.json"} <= set(files) and files["owner.json"][1] == OWNER_SHA,
+         "artifact-owner-custody")
+    seal = {"owner": OWNER, "files": files}
+    receipt(EVIDENCE / "artifact-seal.json", seal)
+    evidence_owner()
+    need(parse(regular(EVIDENCE / "artifact-seal.json")) == seal, "artifact-seal-readback")
+    need({p.name for p in EVIDENCE.iterdir()} == set(files) | {"artifact-seal.json"}, "artifact-final-closure")
+    for name, identity in files.items():
+        raw = regular(EVIDENCE / name)
+        need([len(raw), sha(raw)] == identity, "artifact-final-content")
+    digest = sha(regular(EVIDENCE / "artifact-seal.json"))
+    output = Path(os.environ["GITHUB_OUTPUT"])
+    need(output.is_absolute() and output.resolve() == output and output.is_file() and not output.is_symlink(),
+         "github-output-path")
+    with output.open("a", encoding="ascii") as f:
+        f.write("seal=" + digest + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+
+if __name__ == "__main__":
+    code = 1
+    reason = "unclassified-hold"
+    try:
+        main()
+        code = 0
+        reason = "complete"
+    except Hold as e:
+        reason = str(e)
+        if re.fullmatch(r"[a-z0-9-]+", reason) is None:
+            reason = "guard-hold"
+    except BaseException:
+        reason = "unexpected-error"
+    finally:
+        report = None
+        if code == 0:
+            try:
+                report = parse(regular(EVIDENCE / "summary.json"))
+                need(report["status"] == "MATCHED_PUBLIC_ENDPOINT_STOCK_RED_HEAD_GREEN", "summary-readback")
+            except BaseException:
+                code = 1
+                reason = "summary-readback"
+        terminal = {"status": "COMPLETE" if code == 0 else "HOLD", "stage": PHASE, "reason": reason}
+        if EVIDENCE is not None and OWNER is not None:
+            try:
+                evidence_owner()
+                receipt(EVIDENCE / "terminal.json", terminal)
+                seal_artifact()
+            except BaseException:
+                code = 1
+                terminal = {"status": "HOLD", "stage": PHASE, "reason": "artifact-seal-hold"}
+        else:
+            code = 1
+        if code == 0:
+            print(json.dumps(report, sort_keys=True, separators=(",", ":")), flush=True)
+        print(json.dumps(terminal, sort_keys=True, separators=(",", ":")), flush=True)
+    raise SystemExit(code)
