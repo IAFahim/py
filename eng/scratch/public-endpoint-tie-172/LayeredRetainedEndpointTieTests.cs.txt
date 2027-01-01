@@ -1,0 +1,136 @@
+using System;
+using Xunit;
+
+namespace Py.Tests;
+
+public unsafe class LayeredRetainedEndpointTieTests
+{
+    static int Bits(float value) => BitConverter.SingleToInt32Bits(value);
+
+    static RayCastHit Read(ref World world, RayCastInput input)
+    {
+        RayCastHit hit = default;
+        world.CastRays(&input, &hit, 0, 1);
+        return hit;
+    }
+
+    static void Same(in V3 expected, in V3 actual)
+    {
+        Assert.Equal(Bits(expected.x), Bits(actual.x));
+        Assert.Equal(Bits(expected.y), Bits(actual.y));
+        Assert.Equal(Bits(expected.z), Bits(actual.z));
+    }
+
+    static void Same(in RayCastHit expected, in RayCastHit actual)
+    {
+        Assert.Equal(expected.Body, actual.Body);
+        Assert.Equal(expected.Material, actual.Material);
+        Assert.Equal(expected.SubKey, actual.SubKey);
+        Assert.Equal(Bits(expected.Distance), Bits(actual.Distance));
+        Same(expected.Point, actual.Point);
+        Same(expected.Normal, actual.Normal);
+        Same(expected.PointVelocity, actual.PointVelocity);
+    }
+
+    [Fact]
+    public void RetainedFilterAtClosedEndpointPreservesTheSmallerBodyId()
+    {
+        const int watched = 513, dynamics = 1027;
+        var world = World.Create(1100);
+        try
+        {
+            world.DynamicTree.Layered = true;
+            var visible = new Filter(1, 1);
+            var hidden = new Filter(2, 2);
+            ushort targetMaterial = world.AddMaterial(Material.Default);
+            int box = world.Shapes.AddBox(V3.Zero, new V3(0.5f), Q.Identity);
+            int ground = world.Shapes.AddBox(V3.Zero, new V3(8f, 0.5f, 2f), Q.Identity);
+            var leftPose = new Pose(Q.Identity, new V3(-4f, -0.5f, 0f));
+            var rightPose = new Pose(Q.Identity, new V3(4f, -0.5f, 0f));
+            var floorPose = new Pose(Q.Identity, new V3(0f, -0.5f, 0f));
+            int left = world.AddDynamic(box, leftPose, 1f, hidden, targetMaterial);
+            int floor = world.AddStatic(ground, floorPose, visible);
+            int right = world.AddDynamic(box, rightPose, 1f, hidden, targetMaterial);
+            Assert.Equal(0, left);
+            Assert.Equal(1, floor);
+            Assert.Equal(2, right);
+            for (int i = 2; i < dynamics; i++)
+                Assert.Equal(i + 1, world.AddDynamic(box,
+                    new Pose(Q.Identity, new V3(32f + i * 2f, -0.5f, 0f)), 1f, hidden));
+            var storage = world.Bodies.Ptr;
+            ref var retainedLeft = ref world.BodyRef(left);
+            ref var retainedRight = ref world.BodyRef(right);
+            for (int id = 3; id <= watched; id++) world.BodyRef(id);
+            world.UpdateBroadphase();
+            Assert.True(storage == world.Bodies.Ptr);
+            Assert.True(world.LayeredRaysReady);
+            Assert.Equal(dynamics, world.DynamicIds.Length);
+            Assert.Equal(1, world.StaticTree.Items.Length);
+            Assert.True(world.DynamicTree.Wide.Length != 0);
+            var velocity = new V3(0.25f, 0.125f, -0.5f);
+            world.MotionRef(left).Linear = velocity;
+            world.MotionRef(right).Linear = velocity;
+            float nz = BitConverter.Int32BitsToSingle(int.MinValue);
+            var inputs = new RayCastInput[4];
+            var before = new RayCastHit[4];
+            var control = new RayCastHit[4];
+            var after = new RayCastHit[4];
+            float* enter = stackalloc float[4];
+            for (int i = 0; i < 4; i++)
+            {
+                bool lower = i >= 2;
+                var origin = lower ? new V3(-3.5f, 2f, 0.5f) : new V3(3.5f, 2f, -0.5f);
+                var direction = new V3((i & 1) == 0 ? 0f : nz, -1f, lower ? nz : 0f);
+                float length = (i & 1) == 0 ? 2f : 4f;
+                var input = new RayCastInput { Origin = origin, Direction = direction,
+                    MaxDistance = length, Filter = visible, IgnoreBody = -1 };
+                inputs[i] = input;
+                var delta = direction * length;
+                Assert.Equal(Bits(direction.x), Bits(delta.x));
+                Assert.Equal(Bits(direction.z), Bits(delta.z));
+                Assert.True(Narrow.RayShape(world.Shapes, ground, floorPose, origin, delta, 1f, out float cap, out _, out _));
+                Assert.Equal(Bits(2f / length), Bits(cap));
+                Assert.True(Narrow.RayShape(world.Shapes, box, lower ? leftPose : rightPose, origin, delta, cap,
+                    out float tied, out _, out _));
+                Assert.Equal(Bits(cap), Bits(tied));
+                var inv = new V3(1f / delta.x, 1f / delta.y, 1f / delta.z);
+                var above = Aabb.RayAbove(origin, inv);
+                var below = Aabb.RayBelow(origin, inv);
+                int mask = Wide.RayMask(world.DynamicTree.Wide.Ptr, above, below, inv, default, cap, enter);
+                Assert.NotEqual(0, mask);
+                for (int k = 0; k < 4; k++)
+                    if ((mask & (1 << k)) != 0) Assert.Equal(Bits(cap), Bits(enter[k]));
+                Assert.Equal(0, Wide.RayMask(world.DynamicTree.Wide.Ptr, above, below, inv, default,
+                    BitConverter.Int32BitsToSingle(Bits(cap) - 1), enter));
+                before[i] = Read(ref world, input);
+                Assert.Equal(floor, before[i].Body);
+                Assert.Equal(Bits(2f), Bits(before[i].Distance));
+            }
+            retainedLeft.Filter = retainedLeft.BaseFilter = visible;
+            retainedRight.Filter = retainedRight.BaseFilter = visible;
+            Assert.True(world.LayeredRaysReady);
+            var plain = world;
+            plain.DynamicTree.Layered = false;
+            for (int i = 0; i < 4; i++)
+            {
+                control[i] = Read(ref plain, inputs[i]);
+                after[i] = Read(ref world, inputs[i]);
+                Assert.Equal(i < 2 ? floor : left, control[i].Body);
+                Assert.Equal(Bits(2f), Bits(control[i].Distance));
+                Assert.Equal(Bits(before[i].Distance), Bits(after[i].Distance));
+                Same(before[i].Point, after[i].Point);
+                Same(before[i].Normal, after[i].Normal);
+                if (i < 2) Same(control[i], after[i]);
+                else
+                {
+                    Assert.Equal(targetMaterial, control[i].Material);
+                    Same(velocity, control[i].PointVelocity);
+                }
+            }
+            Assert.True(after[2].Body == left && after[3].Body == left,
+                $"RETAINED_ENDPOINT_TIE expected={left},{left} actual={after[2].Body},{after[3].Body}");
+            for (int i = 2; i < 4; i++) Same(control[i], after[i]);
+        }
+        finally { world.Dispose(); }
+    }
+}
