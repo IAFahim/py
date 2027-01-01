@@ -1,0 +1,116 @@
+name: Py 172 frozen untimed XZ census
+
+on:
+  push:
+    branches: [ci/172-xz-census-e526-09acc]
+
+permissions:
+  contents: read
+
+jobs:
+  census:
+    if: >-
+      ${{ github.repository == 'IAFahim/py' && github.event_name == 'push' &&
+          github.ref == 'refs/heads/ci/172-xz-census-e526-09acc' &&
+          github.event.created == true && github.event.deleted == false && github.event.forced == false &&
+          github.event.before == '0000000000000000000000000000000000000000' &&
+          github.run_attempt == '1' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Admit exact newly created helper
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_REF" = refs/heads/ci/172-xz-census-e526-09acc
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA e5268b3b5f3ec9ec8e93e2e3e1ae9ad4541bd0f0"
+          test "$(git rev-parse HEAD^1^{tree})" = 59ce98cfe74ad1cb44efdc6c689e2b4bc050a104
+          test -z "$(git status --porcelain --untracked-files=all)"
+          python3 -I -B - <<'PY'
+          import json, os
+          e=json.load(open(os.environ['GITHUB_EVENT_PATH']))
+          assert os.environ['GITHUB_REPOSITORY'].lower() == 'iafahim/py'
+          assert e['created'] is True and e['deleted'] is False and e['forced'] is False
+          assert e['before'] == '0'*40 and e['after'] == os.environ['GITHUB_SHA']
+          assert e['ref'] == os.environ['GITHUB_REF']
+          PY
+          sha256sum --strict --check <<'SHA'
+          236e2d6f095ee411d07c683b35d377d8498c9b1d94459b33be404cea44ea6158  eng/scratch/retained-xz-172/compare.py
+          ed10cc51a991b46a3f04e0081fc90009c120c71e48607db8c6a3569bf5163546  eng/scratch/retained-xz-172/manifest.json
+          4cc6bf099230e361152fdf8e6c8fb8c831bfabde6b5ea8c96b1a687bc3c8120d  eng/scratch/retained-xz-172/World.Rays-observed.cs.txt
+          402bae963f328dce7dccf293ec9d5973b03f192f7e016b03c9b49abdb1c5964d  eng/scratch/retained-xz-172/World.XzCensus.cs.txt
+          fd37816f00e38d73824ec3394d141b560f3476ce5a518915d43d1d6472792c7d  eng/scratch/retained-xz-172/Census-observed.cs.txt
+          8e89eb99094ce4c6a9f8eb6e6ef48acdbc3e4c07177cef1a2b4d18e2682aea32  eng/scratch/retained-xz-172/Census-stock.cs.txt
+          b72f04adeb6f7f848e424e56392b17fd0c558b747b31ecc46b922dfcb02af67a  eng/scratch/retained-xz-172/Scene.cs.txt
+          33824bb18f69843753da4d5771ab1f637c64d53236fb8ea0517d1f11ba89607c  eng/scratch/retained-xz-172/Py.Micro.csproj.txt
+          SHA
+      - name: Fresh selected stock and observed source correctness
+        id: diagnostic
+        shell: bash
+        env:
+          PY172_XZ_APPROVED: '1'
+        run: python3 -I -B eng/scratch/retained-xz-172/compare.py "$GITHUB_WORKSPACE"
+      - name: Verify owned artifact seal
+        id: artifact_seal
+        if: ${{ always() && steps.diagnostic.outputs.seal != '' }}
+        env:
+          EXPECTED_SEAL: ${{ steps.diagnostic.outputs.seal }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -I -B - <<'PY'
+          import hashlib, json, os, re
+          from pathlib import Path
+          root=Path(os.environ['RUNNER_TEMP']).resolve()/'py172-xz-census-e526-results'
+          assert root.is_dir() and not root.is_symlink() and root.resolve()==root
+          def physical(p):
+              assert p.is_file() and not p.is_symlink() and p.resolve()==p and p.stat().st_nlink==1
+              return p.read_bytes()
+          digest=os.environ['EXPECTED_SEAL']
+          assert re.fullmatch('[0-9a-f]{64}',digest)
+          raw=physical(root/'artifact-seal.json')
+          assert hashlib.sha256(raw).hexdigest()==digest
+          seal=json.loads(raw)
+          assert set(seal)=={'owner','files'}
+          owner=json.loads(physical(root/'owner.json'))
+          st=root.stat()
+          assert owner==seal['owner']=={'sha':os.environ['GITHUB_SHA'],'run':os.environ['GITHUB_RUN_ID'],
+              'attempt':'1','controllerSHA256':'236e2d6f095ee411d07c683b35d377d8498c9b1d94459b33be404cea44ea6158','directory':[st.st_dev,st.st_ino]}
+          allowed={'owner.json','admission.json','dependencies.json','sdk-custody.json','summary.json','terminal.json'}
+          for stage in ('immutable-refs','sdk-download','sdk-extract','ref-pack-download','sdk-version','sdk-runtimes',
+                        'stock-restore','stock-build','stock-execute','observed-restore','observed-build','observed-execute'):
+              allowed.update(stage+s for s in ('.stdout','.stderr','.command.json','.result.json'))
+          for arm in ('stock','observed'):
+              allowed.update(arm+s for s in ('-sources.json','-graph.json','-image.json','-verified.json','.hosttrace'))
+          files=seal['files']
+          assert {'owner.json','terminal.json'}<=set(files)<=allowed
+          assert {p.name for p in root.iterdir()}==set(files)|{'artifact-seal.json'}
+          for n, identity in files.items():
+              b=physical(root/n)
+              assert identity==[len(b),hashlib.sha256(b).hexdigest()]
+          terminal=json.loads(physical(root/'terminal.json'))
+          assert terminal['status'] in ('COMPLETE','HOLD')
+          if terminal['status']=='COMPLETE':
+              assert {'summary.json','stock-verified.json','observed-verified.json','sdk-custody.json'}<=set(files)
+              assert json.loads(physical(root/'summary.json'))['status']=='MATCHED_UNTIMED_CENSUS'
+          st2=root.stat()
+          assert [st2.st_dev,st2.st_ino]==owner['directory'] and {p.name for p in root.iterdir()}==set(files)|{'artifact-seal.json'}
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:
+              f.write('upload=true\n')
+          print('OWNED_ARTIFACT_SEAL '+digest)
+          PY
+      - name: Preserve raw owned diagnostic receipts
+        if: ${{ always() && steps.artifact_seal.outputs.upload == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: py172-xz-census-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/py172-xz-census-e526-results/
+          if-no-files-found: error
+          retention-days: 7

@@ -1,0 +1,91 @@
+#if NET
+using System;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
+
+namespace Py
+{
+    public unsafe partial struct World
+    {
+        internal struct XzNodeCensus
+        {
+            public long Nodes, FullMiss, HorizontalMiss, OrderedMiss, UnorderedY, NaiveFalsePrune;
+
+            internal void Record(int actualMask, bool horizontalMiss, bool unorderedY)
+            {
+                Nodes++;
+                if (actualMask == 0) FullMiss++;
+                if (!horizontalMiss) return;
+                HorizontalMiss++;
+                if (unorderedY)
+                {
+                    UnorderedY++;
+                    if (actualMask != 0) NaiveFalsePrune++;
+                    return;
+                }
+                if (actualMask != 0) throw new InvalidOperationException("XZ_CENSUS_GUARD_CONTRADICTION");
+                OrderedMiss++;
+            }
+
+            internal readonly void Validate()
+            {
+                if (Nodes < 0 || FullMiss < 0 || FullMiss > Nodes ||
+                    HorizontalMiss < 0 || HorizontalMiss > Nodes ||
+                    OrderedMiss < 0 || OrderedMiss > FullMiss ||
+                    UnorderedY < 0 || OrderedMiss + UnorderedY != HorizontalMiss ||
+                    NaiveFalsePrune < 0 || NaiveFalsePrune > UnorderedY)
+                    throw new InvalidOperationException("XZ_CENSUS_INVALID_COUNTS");
+            }
+        }
+
+        [ThreadStatic] static bool xzCensusActive;
+        [ThreadStatic] static XzNodeCensus xzRoot;
+        [ThreadStatic] static XzNodeCensus xzInner;
+
+        internal static void BeginXzCensus()
+        {
+            if (xzCensusActive || !Sse2.IsSupported)
+                throw new InvalidOperationException("XZ_CENSUS_REQUIRES_ISOLATED_SSE2");
+            xzRoot = default;
+            xzInner = default;
+            xzCensusActive = true;
+        }
+
+        internal static (XzNodeCensus Root, XzNodeCensus Inner) EndXzCensus()
+        {
+            if (!xzCensusActive) throw new InvalidOperationException("XZ_CENSUS_NOT_ACTIVE");
+            xzCensusActive = false;
+            xzRoot.Validate();
+            xzInner.Validate();
+            return (xzRoot, xzInner);
+        }
+
+        static void ObserveXzCensus(WideNode* node, int code, V3 above, V3 below, V3 inv, float max, int actualMask)
+        {
+            if (!xzCensusActive) return;
+            var zero = Vector128<float>.Zero;
+            var ix = Vector128.Create(inv.x);
+            var iz = Vector128.Create(inv.z);
+            var x1 = Sse.Multiply(Sse.Subtract(Sse.Subtract(Sse.LoadVector128(node->MinX), zero), Vector128.Create(above.x)), ix);
+            var x2 = Sse.Multiply(Sse.Subtract(Sse.Add(Sse.LoadVector128(node->MaxX), zero), Vector128.Create(below.x)), ix);
+            var z1 = Sse.Multiply(Sse.Subtract(Sse.Subtract(Sse.LoadVector128(node->MinZ), zero), Vector128.Create(above.z)), iz);
+            var z2 = Sse.Multiply(Sse.Subtract(Sse.Add(Sse.LoadVector128(node->MaxZ), zero), Vector128.Create(below.z)), iz);
+            var lo = Sse.Max(Sse.Min(x1, x2), Sse.Min(z1, z2));
+            var hi = Sse.Min(Sse.Max(x1, x2), Sse.Max(z1, z2));
+            var valid = Sse2.CompareGreaterThan(Sse2.LoadVector128(node->Count), Vector128.Create(-1)).AsSingle();
+            var ok = Sse.And(Sse.CompareGreaterThanOrEqual(hi, Sse.Max(lo, zero)),
+                Sse.CompareLessThanOrEqual(lo, Vector128.Create(max)));
+            bool horizontalMiss = Sse.MoveMask(Sse.And(ok, valid)) == 0;
+            bool unorderedY = false;
+            if (horizontalMiss)
+            {
+                var y2 = Sse.Multiply(Sse.Subtract(Sse.Add(Sse.LoadVector128(node->MaxY), zero), Vector128.Create(below.y)),
+                    Vector128.Create(inv.y));
+                unorderedY = Sse.MoveMask(Sse.And(Sse.CompareUnordered(y2, y2), valid)) != 0;
+            }
+            if (code == 0) xzRoot.Record(actualMask, horizontalMiss, unorderedY);
+            else xzInner.Record(actualMask, horizontalMiss, unorderedY);
+        }
+    }
+}
+#endif

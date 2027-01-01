@@ -1,0 +1,98 @@
+using System;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text.Json;
+
+namespace Py.Micro;
+
+public unsafe partial class LayeredRayBench
+{
+    static bool Same(float a, float b) => BitConverter.SingleToInt32Bits(a) == BitConverter.SingleToInt32Bits(b);
+    static bool Same(V3 a, V3 b) => Same(a.x, b.x) && Same(a.y, b.y) && Same(a.z, b.z);
+    static bool Same(in RayCastHit a, in RayCastHit b) =>
+        a.Body == b.Body && a.Material == b.Material && a.SubKey == b.SubKey && Same(a.Distance, b.Distance) &&
+        Same(a.Normal, b.Normal) && Same(a.Point, b.Point) && Same(a.PointVelocity, b.PointVelocity);
+
+    static void Write(BinaryWriter writer, V3 v)
+    {
+        writer.Write(v.x);
+        writer.Write(v.y);
+        writer.Write(v.z);
+    }
+
+    string Verify(int width, bool ground)
+    {
+        var plain = w;
+        plain.DynamicTree.Layered = false;
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream);
+        int dynamicHits = 0;
+        for (int i = 0; i < Rays; i++)
+        {
+            RayCastHit control;
+            plain.CastRays(inputs + i, &control, 0, 1);
+            ref var hit = ref hits[i];
+            if (!Same(hit, control) || hit.Body < 0 || (ground && hit.Body != 0))
+                throw new InvalidOperationException($"width={width} lane={i} expected={control.Body} actual={hit.Body}");
+            if (hit.Body > 0) dynamicHits++;
+            writer.Write(hit.Body);
+            writer.Write(hit.Material);
+            writer.Write(hit.SubKey);
+            writer.Write(hit.Distance);
+            Write(writer, hit.Point);
+            Write(writer, hit.Normal);
+            Write(writer, hit.PointVelocity);
+        }
+        if (!ground && dynamicHits == 0) throw new InvalidOperationException("mixed case needs a live hit");
+        return Convert.ToHexString(SHA256.HashData(stream.ToArray()));
+    }
+
+    static object Row(World.XzNodeCensus value) => new
+    {
+        value.Nodes, value.FullMiss, value.HorizontalMiss, value.OrderedMiss, value.UnorderedY, value.NaiveFalsePrune
+    };
+
+    void Census(int width, bool ground, bool expectShort)
+    {
+        Batch = width;
+        Wheel = ground;
+        var filter = new Filter(1u, ground ? 1u : 5u);
+        for (int i = 0; i < Rays; i++) inputs[i].Filter = filter;
+        (World.XzNodeCensus Root, World.XzNodeCensus Inner) census = default;
+        World.BeginXzCensus();
+        try { CastRays(); }
+        finally { census = World.EndXzCensus(); }
+        if (census.Root.Nodes != (expectShort ? Rays : 0) ||
+            (expectShort ? census.Inner.Nodes <= 0 : census.Inner.Nodes != 0))
+            throw new InvalidOperationException("XZ_CENSUS_WRONG_RETAINED_ROUTE");
+        var fingerprint = Verify(width, ground);
+        string expected = ground
+            ? "9D4384035E28ECCADB1E5719E87787B35A71D4B580FA1A4F50B919653A7B229F"
+            : "C59744E57B52F8158B9FE222E3D77A8FDC5DDE283EEA7DDD174C3C0FAEBEF40D";
+        if (fingerprint != expected) throw new InvalidOperationException("XZ_CENSUS_FROZEN_PROXY_DRIFT");
+        Console.WriteLine(JsonSerializer.Serialize(new
+        {
+            width, ground, expectShort, rays = Rays, fingerprint,
+            root = Row(census.Root), inner = Row(census.Inner)
+        }));
+    }
+
+    public static void Main(string[] args)
+    {
+        if (args.Length != 0) throw new ArgumentException("No timing mode");
+        var bench = new LayeredRayBench { Layered = true, Watched = 4096, Wheel = false, Batch = 4 };
+        bench.Setup();
+        try
+        {
+            if (bench.w.BodyCount != 4097 || bench.w.DynamicIds.Length != 4096 ||
+                bench.w.WatchedDynamics != 4096 || !bench.w.DynamicTree.Layered || bench.w.UseRayLayers ||
+                bench.w.StaticTree.Items.Length != 1 || bench.w.DynamicTree.Wide.Length == 0 || bench.w.Tick != 60)
+                throw new InvalidOperationException("XZ_CENSUS_PILE_SETUP_DRIFT");
+            foreach (int width in new[] { 32, 1024 }) bench.Census(width, false, false);
+            foreach (bool ground in new[] { false, true })
+                foreach (int width in new[] { 1, 4 })
+                    bench.Census(width, ground, true);
+        }
+        finally { bench.Cleanup(); }
+    }
+}
