@@ -1,0 +1,123 @@
+name: Py 172 public retained endpoint tie
+
+on:
+  push:
+    branches: [ci/172-public-endpoint-tie-ab9439-09acc]
+
+permissions:
+  contents: read
+
+jobs:
+  endpoint:
+    if: >-
+      ${{ github.repository == 'IAFahim/py' && github.event_name == 'push' &&
+          github.ref == 'refs/heads/ci/172-public-endpoint-tie-ab9439-09acc' &&
+          github.event.created == true && github.event.deleted == false && github.event.forced == false &&
+          github.event.before == '0000000000000000000000000000000000000000' &&
+          github.run_attempt == '1' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Admit exact newly created helper
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_REF" = refs/heads/ci/172-public-endpoint-tie-ab9439-09acc
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA e5268b3b5f3ec9ec8e93e2e3e1ae9ad4541bd0f0"
+          test "$(git rev-parse HEAD^1^{tree})" = 59ce98cfe74ad1cb44efdc6c689e2b4bc050a104
+          test -z "$(git status --porcelain --untracked-files=all)"
+          python3 -I -B - <<'PY'
+          import json, os
+          e=json.load(open(os.environ['GITHUB_EVENT_PATH']))
+          assert os.environ['GITHUB_REPOSITORY'].lower() == 'iafahim/py'
+          assert e['created'] is True and e['deleted'] is False and e['forced'] is False
+          assert e['before'] == '0'*40 and e['after'] == os.environ['GITHUB_SHA']
+          assert e['ref'] == os.environ['GITHUB_REF']
+          PY
+          sha256sum --strict --check <<'SHA'
+          80699b68bbe4d9f0f702a8e3c9bddf92af494b0dca6263bf7ebca90b08a08e7c  eng/scratch/public-endpoint-tie-172/compare.py
+          cbcdbaa3d5f15a76050fc52fd8e92a0d0ba4272b95af0d7e6963cd67a49aed55  eng/scratch/public-endpoint-tie-172/manifest.json
+          92d4ed793ea1a22bf4264115922594fe5e035df82af2e3dd6235912517bd4dd4  eng/scratch/public-endpoint-tie-172/judge.py
+          3308ab829139571f316ac5f5ce0bbd5743e9e47da6f5ec92cf3f1167ba65f4f9  eng/scratch/public-endpoint-tie-172/LayeredRetainedEndpointTieTests.cs.txt
+          910688d36299fc8685a8b7ed8d0e1aa1e6445fc4d62ef343c5465cb607bc0ab6  eng/scratch/public-endpoint-tie-172/Py.Tests.csproj.txt
+          SHA
+      - name: Exact stock red and public head green
+        id: diagnostic
+        shell: bash
+        env:
+          PY172_ENDPOINT_APPROVED: '1'
+        run: python3 -I -B eng/scratch/public-endpoint-tie-172/compare.py "$GITHUB_WORKSPACE"
+      - name: Verify owned artifact seal
+        id: artifact_seal
+        if: ${{ always() && steps.diagnostic.outputs.seal != '' }}
+        env:
+          EXPECTED_SEAL: ${{ steps.diagnostic.outputs.seal }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -I -B - <<'PY'
+          import hashlib, json, os, re
+          from pathlib import Path
+          root=Path(os.environ['RUNNER_TEMP']).resolve()/'py172-public-endpoint-tie-results'
+          assert root.is_dir() and not root.is_symlink() and root.resolve()==root
+          def physical(p):
+              assert p.is_file() and not p.is_symlink() and p.resolve()==p and p.stat().st_nlink==1
+              return p.read_bytes()
+          digest=os.environ['EXPECTED_SEAL']
+          assert re.fullmatch('[0-9a-f]{64}',digest)
+          raw=physical(root/'artifact-seal.json')
+          assert hashlib.sha256(raw).hexdigest()==digest
+          seal=json.loads(raw)
+          assert set(seal)=={'owner','files'}
+          owner=json.loads(physical(root/'owner.json'))
+          st=root.stat()
+          assert owner==seal['owner']=={'sha':os.environ['GITHUB_SHA'],'run':os.environ['GITHUB_RUN_ID'],
+              'attempt':'1','controllerSHA256':'80699b68bbe4d9f0f702a8e3c9bddf92af494b0dca6263bf7ebca90b08a08e7c','directory':[st.st_dev,st.st_ino]}
+          allowed={'owner.json','admission.json','dependencies.json','sdk-custody.json','summary.json','terminal.json'}
+          stages=['immutable-refs','sdk-download','sdk-extract','sdk-version','sdk-runtimes',
+                  'stock-restore','stock-build','stock-execute','observed-restore','observed-build','observed-execute']
+          stages+=['package-'+str(i).zfill(2)+'-download' for i in range(13)]
+          for stage in stages:
+              allowed.update(stage+s for s in ('.stdout','.stderr','.command.json','.result.json'))
+          for arm in ('stock','observed'):
+              allowed.update(arm+s for s in ('-sources.json','-restore-graph.json','-pre.json','-verified.json','.hosttrace','.trx'))
+          files=seal['files']
+          assert {'owner.json','terminal.json'}<=set(files)<=allowed
+          assert {p.name for p in root.iterdir()}==set(files)|{'artifact-seal.json'}
+          for n, identity in files.items():
+              b=physical(root/n)
+              assert identity==[len(b),hashlib.sha256(b).hexdigest()]
+          terminal=json.loads(physical(root/'terminal.json'))
+          assert terminal['status'] in ('COMPLETE','HOLD')
+          if terminal['status']=='COMPLETE':
+              assert set(files)==allowed
+              summary=json.loads(physical(root/'summary.json'))
+              assert summary['status']=='MATCHED_PUBLIC_ENDPOINT_STOCK_RED_HEAD_GREEN'
+              assert summary['stockResult']=='FAILED_EXPECTED' and summary['headResult']=='PASSED'
+              assert summary['stockRows']==summary['headRows']==1 and summary['testIdentityMatched'] is True
+              assert summary['testName']=='Py.Tests.LayeredRetainedEndpointTieTests.RetainedFilterAtClosedEndpointPreservesTheSmallerBodyId'
+              assert summary['expectedRedMarker']=='RETAINED_ENDPOINT_TIE expected=0,0 actual=1,1'
+              assert summary['stockTRXSHA256']==files['stock.trx'][1] and summary['headTRXSHA256']==files['observed.trx'][1]
+              assert summary['stockTree']=='e1a7aa22c7e4e3fe6a07916d0731a733c2b84eec'
+              assert summary['headTree']=='4f2f21ebcfd182040ad7e1540a69a82a991bb9e7'
+          st2=root.stat()
+          assert [st2.st_dev,st2.st_ino]==owner['directory'] and {p.name for p in root.iterdir()}==set(files)|{'artifact-seal.json'}
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:
+              f.write('upload=true\n')
+          print('OWNED_ARTIFACT_SEAL '+digest)
+          PY
+      - name: Preserve raw owned focused receipts
+        if: ${{ always() && steps.artifact_seal.outputs.upload == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: py172-public-endpoint-tie-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/py172-public-endpoint-tie-results/
+          if-no-files-found: error
+          retention-days: 7
