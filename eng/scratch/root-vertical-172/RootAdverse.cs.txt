@@ -1,0 +1,214 @@
+using System;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
+using System.Text.Json;
+
+namespace Py.Micro;
+
+static unsafe class RootAdverse
+{
+    delegate bool RootGuard(WideNode* root, V3 above, V3 below, float invY);
+
+    static uint Bits(float v) => BitConverter.SingleToUInt32Bits(v);
+    static float Raw(uint v) => BitConverter.UInt32BitsToSingle(v);
+
+    static void Need(bool value, string name)
+    {
+        if (!value) throw new InvalidOperationException("ROOT_ADVERSE_" + name);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static (bool Daz, bool Ftz) Mode(float tiny, float normal, float half)
+    {
+        int daz = Sse.MoveMask(Sse.CompareEqual(Vector128.Create(tiny), Vector128<float>.Zero));
+        uint ftz = Bits(Sse.Multiply(Vector128.Create(normal), Vector128.Create(half)).ToScalar());
+        Need((daz == 0 || daz == 15) && (ftz == 0 || ftz == 0x00400000u), "MODE_CALIBRATION");
+        return (daz == 15, ftz == 0);
+    }
+
+    static V3 Inverse(V3 d) => new V3(1f / d.x, 1f / d.y, 1f / d.z);
+
+    static bool Eligible(V3 inv, float cap) => cap < float.PositiveInfinity &&
+        MathF.Abs(inv.x) == float.PositiveInfinity && MathF.Abs(inv.z) == float.PositiveInfinity;
+
+    static bool? Observe(RootGuard? guard, WideNode* node, V3 above, V3 below, V3 inv, float cap, bool? expected, string name)
+    {
+        Need(Eligible(inv, cap) == expected.HasValue, name + "_ELIGIBLE");
+        if (guard == null || !expected.HasValue) return null;
+        bool actual = guard(node, above, below, inv.y);
+        Need(actual == expected.Value, name + "_PRIVATE_GUARD");
+        return actual;
+    }
+
+    static Aabb B(float x0, float y0, float z0, float x1, float y1, float z1) =>
+        new Aabb(new V3(x0, y0, z0), new V3(x1, y1, z1));
+
+    static Aabb[] All(Aabb box) => new[] { box, box, box, box };
+
+    static object Case(RootGuard? guard, string name, Aabb[] boxes, V3 above, V3 below, V3 inv,
+        float cap, int valid, int expectedMask, bool? expected)
+    {
+        WideNode storage = default;
+        WideNode* n = &storage;
+        Need(boxes.Length == 4, name + "_SHAPE");
+        for (int k = 0; k < 4; k++)
+        {
+            var box = boxes[k];
+            n->MinX[k] = box.min.x;
+            n->MinY[k] = box.min.y;
+            n->MinZ[k] = box.min.z;
+            n->MaxX[k] = box.max.x;
+            n->MaxY[k] = box.max.y;
+            n->MaxZ[k] = box.max.z;
+            n->Count[k] = (valid & (1 << k)) != 0 ? 0 : -1;
+        }
+        float* enter = stackalloc float[4];
+        int mask = Wide.RayMask(n, above, below, inv, default, cap, enter);
+        Need(mask == expectedMask, name + "_MASK");
+        bool? actual = Observe(guard, n, above, below, inv, cap, expected, name);
+        Need(actual != true || mask == 0, name + "_UNSAFE");
+        var selected = new uint?[4];
+        for (int k = 0; k < 4; k++)
+            if ((mask & (1 << k)) != 0) selected[k] = Bits(enter[k]);
+        return new { name, mask, selected, eligible = expected.HasValue, expected, actual };
+    }
+
+    static object RayCase(RootGuard? guard, string name, Aabb[] boxes, V3 origin, V3 delta,
+        float cap, int valid, int mask, bool? expected)
+    {
+        var inv = Inverse(delta);
+        return Case(guard, name, boxes, Aabb.RayAbove(origin, inv), Aabb.RayBelow(origin, inv), inv, cap, valid, mask, expected);
+    }
+
+    static void Law(RootGuard? guard, bool daz, bool ftz)
+    {
+        float nz = Raw(0x80000000u), tiny = Raw(1), nan = float.NaN;
+        var normal = B(-1,-1,-1,1,1,1);
+        var x = B(2,-1,-1,3,1,1);
+        var z = B(-1,-1,2,1,1,3);
+        var yx = B(2,-1,-1,3,nan,1);
+        var yz = B(-1,-1,2,1,nan,3);
+        var up = new V3(0,1,nz);
+        var down = new V3(nz,-1,0);
+        var origin = V3.Zero;
+        bool flushing = daz || ftz;
+        var rows = new[]
+        {
+            RayCase(guard,"z-first",All(z),origin,up,1,15,0,true),
+            RayCase(guard,"mixed-axes",new[]{x,z,x,z},origin,up,1,15,0,true),
+            RayCase(guard,"x-negative-inverse",All(x),origin,down,1,15,0,true),
+            RayCase(guard,"unordered-y-x-needed",new[]{yx,z,x,z},origin,up,1,15,1,false),
+            RayCase(guard,"unordered-y-z-excluded",new[]{x,yz,x,yz},origin,up,1,15,0,true),
+            RayCase(guard,"unordered-y-all-z",All(yz),origin,up,1,15,0,true),
+            RayCase(guard,"overlap",new[]{x,normal,z,x},origin,up,1,15,2,false),
+            RayCase(guard,"infinite-cap",All(x),origin,V3.Zero,float.PositiveInfinity,15,15,null),
+            RayCase(guard,"nonvertical",All(x),origin,new V3(1,1,0),1,15,0,null),
+            RayCase(guard,"tiny-y-restores-x",All(B(1,0,-1,2,Raw(0x3f7ffffe),1)),new V3(0,1,0),new V3(0,-tiny,0),1,15,15,false),
+            RayCase(guard,"near-normal-horizontal",All(B(Raw(0x00800000),-1,-1,Raw(0x00ffffff),1,1)),new V3(Raw(0x01400000),0,0),up,1,15,flushing ? 15 : 0,!flushing),
+            RayCase(guard,"invalid-lane-conservative",new[]{z,z,z,normal},origin,up,1,7,0,false),
+            RayCase(guard,"inverted",All(B(2,-1,-1,-2,1,1)),origin,up,1,15,15,false),
+            RayCase(guard,"unordered-horizontal",All(B(2,-1,-1,nan,1,1)),origin,up,1,15,15,false),
+            Case(guard,"unordered-difference",All(B(0,-1,-1,float.PositiveInfinity,1,1)),
+                new V3(float.PositiveInfinity,0,0),new V3(float.PositiveInfinity,0,0),
+                new V3(float.PositiveInfinity,1,float.PositiveInfinity),1,15,15,false),
+            RayCase(guard,"negative-zero-cap",All(normal),origin,up,nz,15,15,false)
+        };
+        Console.WriteLine(JsonSerializer.Serialize(new { bucket = "root-law", guardPresent = guard != null, daz, ftz, rows }));
+    }
+
+    static uint[] Words(in RayCastHit h) => new[]
+    {
+        unchecked((uint)h.Body), (uint)h.Material, unchecked((uint)h.SubKey), Bits(h.Distance),
+        Bits(h.Point.x), Bits(h.Point.y), Bits(h.Point.z),
+        Bits(h.Normal.x), Bits(h.Normal.y), Bits(h.Normal.z),
+        Bits(h.PointVelocity.x), Bits(h.PointVelocity.y), Bits(h.PointVelocity.z)
+    };
+
+    static void Live(RootGuard? guard)
+    {
+        const int bodies = 4096, target = bodies - 1, count = 6;
+        var filter = new Filter(4,4);
+        var query = new Filter(4,4,7);
+        var world = World.Create(bodies + 1);
+        try
+        {
+            world.DynamicTree.Layered = true;
+            int sphere = world.Shapes.AddSphere(V3.Zero, 0.5f);
+            for (int i = 0; i < bodies; i++)
+                Need(world.AddDynamic(sphere,new Pose(Q.Identity,new V3(i*2f,0,1)),1f,new Filter(2,2)) == i,"BODY_ID");
+            int floorShape = world.Shapes.AddHeightfield(new float[9],3,3,new V3(target,1,1));
+            Need(world.AddStatic(floorShape,new Pose(Q.Identity,new V3(0,-2,0)),filter) == bodies,"FLOOR_ID");
+            for (int i = 0; i < bodies; i++) world.BodyRef(i);
+            ref var retained = ref world.BodyRef(target);
+            var retainedBodies = world.Bodies.Ptr;
+            world.UpdateBroadphase();
+            var reader = world;
+            world.DynamicTree.Layered = false;
+            world.UpdateBroadphase();
+            Need(world.Bodies.Ptr == retainedBodies && world.Bodies.Ptr == reader.Bodies.Ptr && world.Bounds.Ptr == reader.Bounds.Ptr &&
+                world.DynamicTree.Wide.Ptr == reader.DynamicTree.Wide.Ptr && world.StaticTree.Wide.Ptr == reader.StaticTree.Wide.Ptr &&
+                world.DynamicTree.Builds == reader.DynamicTree.Builds && world.StaticTree.Builds == reader.StaticTree.Builds,"REFIT_LAYOUT");
+            retained.Filter = retained.BaseFilter = new Filter(2,2,7);
+            Need(reader.DynamicTree.Layered && !reader.UseRayLayers && reader.WatchedDynamics == bodies &&
+                reader.DynamicIds.Length == bodies && reader.DynamicTree.Wide.Length > 0 && reader.StaticTree.Items.Length == 1,"RETAINED_ROUTE");
+            var plain = reader;
+            plain.DynamicTree.Layered = false;
+            float tx = target*2f, nz = Raw(0x80000000);
+            var origins = new[] { new V3(tx,5,1), new V3(tx,5,1), new V3(tx-3.75f,5,1),
+                new V3(tx,5,-2.75f), new V3(tx,5,1000000), new V3(-1000000,5,1) };
+            var dirs = new[] { new V3(0,-1,nz), new V3(nz,-1,0), new V3(0.6f,-0.8f,0),
+                new V3(0,-0.8f,0.6f),new V3(nz,-1,0),new V3(0,-1,nz) };
+            var expected = new bool?[] {false,false,null,null,true,true};
+            var actual = new bool?[count];
+            var masks = new int[count];
+            var inputs = stackalloc RayCastInput[count+2];
+            var hits = stackalloc RayCastHit[count+2];
+            var control = stackalloc RayCastHit[count+2];
+            float* enter = stackalloc float[4];
+            for (int i = 0; i < count; i++)
+            {
+                inputs[i+1] = new RayCastInput { Origin=origins[i], Direction=dirs[i], MaxDistance=10f, Filter=query, IgnoreBody=-1 };
+                var inv = Inverse(dirs[i]*10f);
+                var above = Aabb.RayAbove(origins[i],inv);
+                var below = Aabb.RayBelow(origins[i],inv);
+                masks[i] = Wide.RayMask(reader.DynamicTree.Wide.Ptr,above,below,inv,default,1,enter);
+                Need((masks[i] != 0) == (i < 4),"LIVE_ROOT_" + i);
+                actual[i] = Observe(guard,reader.DynamicTree.Wide.Ptr,above,below,inv,1,expected[i],"LIVE_" + i);
+            }
+            hits[0] = new RayCastHit { Body=-95 };
+            hits[count+1] = new RayCastHit { Body=-96 };
+            plain.CastRays(inputs,control,1,count);
+            reader.CastRays(inputs,hits,1,count);
+            Need(hits[0].Body == -95 && hits[count+1].Body == -96,"OFFSET");
+            var hitWords = new uint[count][];
+            var ids = new int[count];
+            for (int i = 0; i < count; i++)
+            {
+                var h = hits[i+1];
+                ids[i] = h.Body;
+                hitWords[i] = Words(h);
+                Need(ids[i] == (i < 4 ? target : -1),"BODY_" + i);
+                Need(hitWords[i].AsSpan().SequenceEqual(Words(control[i+1])),"HIT_WORDS_" + i);
+            }
+            Console.WriteLine(JsonSerializer.Serialize(new
+            {
+                bucket = "public-live", guardPresent = guard != null, masks, expected, actual,
+                ids, hitWords, count, offset = 1, watched = reader.WatchedDynamics, dynamicBodies = reader.DynamicIds.Length
+            }));
+        }
+        finally { world.Dispose(); }
+    }
+
+    public static void Run()
+    {
+        Need(Sse2.IsSupported,"SSE2_REQUIRED");
+        var method = typeof(World).GetMethod("DenseRootMiss",BindingFlags.NonPublic|BindingFlags.Static,
+            null,new[]{typeof(WideNode*),typeof(V3),typeof(V3),typeof(float)},null);
+        RootGuard? guard = method == null ? null : method.CreateDelegate<RootGuard>();
+        var mode = Mode(Raw(1),Raw(0x00800000),0.5f);
+        Law(guard,mode.Daz,mode.Ftz);
+        Live(guard);
+    }
+}

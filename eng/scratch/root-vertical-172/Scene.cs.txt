@@ -1,0 +1,85 @@
+using System;
+using System.Runtime.InteropServices;
+using Py;
+namespace Py.Micro;
+    static unsafe class Scenes
+    {
+        public static World Pile(int count, bool joints)
+        {
+            var w = World.Create(count + 16);
+            int g = w.Shapes.AddBox(new V3(0f, -0.5f, 0f), new V3(200f, 0.5f, 200f), Q.Identity);
+            w.AddStatic(g, Pose.Identity, Filter.Default);
+            int box = w.Shapes.AddBox(V3.Zero, new V3(0.5f), Q.Identity);
+            int side = (int)MathF.Ceiling(MathF.Sqrt(count / 4f));
+            ulong s = 0x9E3779B97F4A7C15ul;
+            for (int i = 0; i < count; i++)
+            {
+                int layer = i / (side * side), cell = i % (side * side);
+                s ^= s << 13;
+                s ^= s >> 7;
+                s ^= s << 17;
+                float j = ((s >> 40) * (1f / 16777216f) - 0.5f) * 0.2f;
+                var pos = new V3((cell % side - side * 0.5f) * 1.2f + j, 0.6f + layer * 1.3f, (cell / side - side * 0.5f) * 1.2f - j);
+                int id = w.AddDynamic(box, new Pose(M.Normalize(M.EulerXyz(new V3(j, j * 3f, -j))), pos), 1f, Filter.Default);
+                if (joints && i % 4 == 1) w.AddJoint(Joint.Ball(id - 1, new V3(0.6f, 0f, 0f), id, new V3(-0.6f, 0f, 0f)));
+            }
+            return w;
+        }
+    }
+
+    public unsafe partial class LayeredRayBench
+    {
+        const int Rays = 1024;
+        World w;
+        RayCastInput* inputs;
+        RayCastHit* hits;
+
+        public bool Layered;
+
+        public int Watched;
+
+        public int Batch;
+
+        public bool Wheel;
+
+        public void Setup()
+        {
+            w = Scenes.Pile(4096, false);
+            for (int i = 1; i < w.BodyCount; i++)
+            {
+                var f = new Filter(i % 8 == 0 ? 4u : 2u, 0xffffffffu);
+                w.Bodies[i].Filter = f;
+                w.Bodies[i].BaseFilter = f;
+            }
+            w.DynamicTree.Layered = Layered;
+            for (int i = 1; i <= Watched; i++) w.BodyRef(i);
+            for (int i = 0; i < 60; i++) w.Step();
+            inputs = (RayCastInput*)NativeMemory.AlignedAlloc((nuint)(Rays * sizeof(RayCastInput)), 64);
+            hits = (RayCastHit*)NativeMemory.AlignedAlloc((nuint)(Rays * sizeof(RayCastHit)), 64);
+            ulong s = 0x2545F4914F6CDD1Dul;
+            for (int i = 0; i < Rays; i++)
+            {
+                s ^= s << 13;
+                s ^= s >> 7;
+                s ^= s << 17;
+                float x = ((s >> 40) * (1f / 16777216f) - 0.5f) * 80f;
+                float z = (((s >> 16) & 0xffffff) * (1f / 16777216f) - 0.5f) * 80f;
+                inputs[i] = new RayCastInput { Origin = new V3(x, 20f, z), Direction = new V3(0f, -1f, 0f), MaxDistance = 40f, Filter = new Filter(1u, Wheel ? 1u : 5u), IgnoreBody = -1 };
+            }
+        }
+
+        public void Cleanup()
+        {
+            w.Dispose();
+            NativeMemory.AlignedFree(inputs);
+            NativeMemory.AlignedFree(hits);
+        }
+
+        public void CastRays()
+        {
+            for (int start = 0; start < Rays; start += Batch) w.CastRays(inputs, hits, start, Batch);
+        }
+
+        public void RefreshLayers() => w.RefreshLayers();
+    }
+

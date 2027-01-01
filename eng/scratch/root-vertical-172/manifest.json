@@ -1,0 +1,717 @@
+{
+  "schema": 1,
+  "scope": "Exact one-shot Linux x64 uninstrumented private 83a versus root-only 3a597817; six frozen public API cohorts, one independent raw root law bucket and one new public live mixed adverse bucket. Not timing, full solution, Unity, or merge qualification.",
+  "refs": {
+    "base": {
+      "commit": "ab9439b7286f8604e67bf06943e2c5c9c079abf1",
+      "tree": "9a77093d50f6cf8a82857226f64bbec9c68b84dd"
+    },
+    "main": {
+      "commit": "e5268b3b5f3ec9ec8e93e2e3e1ae9ad4541bd0f0",
+      "tree": "59ce98cfe74ad1cb44efdc6c689e2b4bc050a104"
+    },
+    "head": {
+      "commit": "09acc15d3753ddcc126f8d79276ef04fcf316422",
+      "tree": "f857cf0b9738da07d3c20783b4afaaec83852baa"
+    }
+  },
+  "core": {
+    "Directory.Build.props": [
+      658,
+      "6447001ca6b574bfabf2f31e540c7eec88ea2eb7",
+      "2e0df3afdf84bceea1c8521e2e7fd4bbf1dbcd50ebb763d9a533a7e527e466dc"
+    ],
+    "Directory.Build.targets": [
+      275,
+      "4851296e2cccd264a85a2085979d074319a44620",
+      "f8a8bf03390a8d98ba8d6b46c972892b5551ae34cc7ad046ddd4c959f3bf690b"
+    ],
+    "src/Py/Broadphase/Broadphase.cs": [
+      1705,
+      "173a48bee7ea82830e5a8ed682f5e06135998e55",
+      "4cbabf5191c67618c0efe331741d9528bd7aa018c1c6b82175126755ac985601"
+    ],
+    "src/Py/Broadphase/Bvh.cs": [
+      23468,
+      "c9eb9b89ee6228068c94826d87aae6cc80b0a6c9",
+      "ff92980affdbdc6ad05fd326dfb6e39d28ce08c68d6a7d87ddaf4fd5b89f7131"
+    ],
+    "src/Py/Broadphase/BvhBuild.cs": [
+      8670,
+      "e73b69d3cb3de318fd4c0ff3942d5e3ff7783638",
+      "bcb4ecb6f736145c31bba24f86e1aa3001b2f16698cb6461ee480dbcafcb020d"
+    ],
+    "src/Py/Broadphase/BvhIndex.cs": [
+      19397,
+      "f7d950ded6c194278c4cb617c6a8494cb2fd735b",
+      "71d12d63bfa60327b649e000c05f215ba7d057a1777fa0737293c3453793ec2e"
+    ],
+    "src/Py/Broadphase/BvhLayers.cs": [
+      5965,
+      "de9a27fd67ec187461e22bb6c05f4d05d71ba553",
+      "804fbeedcb412a020a7eff5956737d5cd92ab62412cf639782ce631c318b20cd"
+    ],
+    "src/Py/Broadphase/BvhRefit.cs": [
+      3988,
+      "928fa5808f34c97d8932eeffb0f93ba2e31e1553",
+      "464462cd5533159b4cc35a64196456487ab72ccb5db2340df9400ef4b7346928"
+    ],
+    "src/Py/Broadphase/TreePairs.cs": [
+      20921,
+      "e3b51b080be331f92c1097d824019a76731ec32b",
+      "941d9452b99286f3db30e11581892e7f4acb2796c0a54b282329a2b1002e3d6a"
+    ],
+    "src/Py/Broadphase/Wide.cs": [
+      13049,
+      "905878b2c1a2ba48b69612880c6007fa6e9a4de2",
+      "035b5c9e44119600f7145867c99e28dc83f991af173d179cea89d68aee89fe73"
+    ],
+    "src/Py/Collision/Filter.cs": [
+      3827,
+      "d45b82f0eff8942ffa17b78775250c72ba710406",
+      "4cb6c19ed76c8483acc14e2154a3172ecad79fcc2f44bf9b77a3ad2141fe43ef"
+    ],
+    "src/Py/Dynamics/Attach.cs": [
+      2258,
+      "0650eec6c2103f9379c2651a9b69911c6b9898ae",
+      "bc5c4f6c58797d69d30f93f23da1ddcb600df9c1c28d2bd779771bad6f5530a7"
+    ],
+    "src/Py/Dynamics/BoxBox.cs": [
+      5413,
+      "3e000b017aa1bbd90a769b2769a2c829ad3a381e",
+      "ee3c5ca316dc3bbf033762f3a6932b09b802835cc4a4b0b8a52b0c2382aa6793"
+    ],
+    "src/Py/Dynamics/Bullets.cs": [
+      18612,
+      "55488d896d804b24926dbd84ef9eb08de85e332d",
+      "f5822ae92912b5cda4a3ea439c1d3f9a1d40783b574f5a18752abea9417c613a"
+    ],
+    "src/Py/Dynamics/Contacts.cs": [
+      11433,
+      "1528bcff8b136abbdabc30679a39edabe246770e",
+      "0977e7680d775f94a7c3f3ee8ec19ad4f6fc118041b5ff40e2baa7130c25eec1"
+    ],
+    "src/Py/Dynamics/ContactSolver.cs": [
+      45167,
+      "d8b16a0ca82d81455047ca2f08072552b159486e",
+      "494fc4949f30f9dd75d425643d8009cb4a4e3d1d31780dadd0609878e9f0d3fb"
+    ],
+    "src/Py/Dynamics/DynamicsScratch.cs": [
+      4658,
+      "363499395352e22d95b0e964588f387aadd54c00",
+      "1acea364e5d235bd3684cbb0c25b11dfa17cae26876db1b5b3277621798f2e5d"
+    ],
+    "src/Py/Dynamics/Joint.cs": [
+      9845,
+      "5e34ec47a473845a149f770b9208cedddee4f047",
+      "c53c5e0e78e82b0ebf6e73d4caf184d71ad7936bb0618134d7c1af086fff7b03"
+    ],
+    "src/Py/Dynamics/JointLanes.cs": [
+      17183,
+      "ec980345efc30031eba13638cfe526b2ed1186d0",
+      "a7dbafbc1f6a31bf96f4b6093fe1dbdbe53931dd94a1063a82468c81fb96ce2e"
+    ],
+    "src/Py/Dynamics/Manifold.cs": [
+      23190,
+      "87ddc5d232e6ea209da79898955a0d61e1811d76",
+      "9ba84bcd75284c706d6e2069cfcb4ab7381113f68c215f9ed68a13d88aa028b4"
+    ],
+    "src/Py/Dynamics/MeshPairs.cs": [
+      21094,
+      "b24f6b3fbb8ade7ce77873db593bc16ad3428431",
+      "0b14407a4e2893d3e5ae02e8b0e89c52cae81aa33ccd5424476e78e85ccdca95"
+    ],
+    "src/Py/Dynamics/Persistent.cs": [
+      6810,
+      "4eccd465697f99294fb5739c4cb61f1059acf647",
+      "b4e23f0a0b008a65e391e1f91b35995efba01c7e2c3ec22323f86f1c018b4099"
+    ],
+    "src/Py/Dynamics/Ragdoll.cs": [
+      14761,
+      "1a555486a23dc5fc65f03f0320060daae04a7ed5",
+      "df8ccbcae0067ed071c645e72df55de5af9b177a0e89814969d612c052a6db9d"
+    ],
+    "src/Py/Dynamics/SolverTypes.cs": [
+      4477,
+      "1fa70bf568dc04c6a52ef34dd1dd085fb1b3060e",
+      "1b0986146f85b4660917b1982cc1e227f33bd1f71f9985bf1c76976d8330086c"
+    ],
+    "src/Py/Dynamics/StepKernels.cs": [
+      47401,
+      "eaf548b85d57e01b0a1eb36be348ef03bf1fd83e",
+      "e1f592b2bf9ca55fd2103d055ce7119fcc1ab726d208699af8b25239e22b70ab"
+    ],
+    "src/Py/Dynamics/World.Bullets.cs": [
+      2407,
+      "1313991837016f401ccab8efa376a62f0e15eaf8",
+      "f11a9fd68fc76069f269584f7fc6e677af2e58a627565ba8c058be441b790757"
+    ],
+    "src/Py/Dynamics/World.ConeTwist.cs": [
+      4293,
+      "f72a29ad5e62692e423a62f78e7ff59823829c1d",
+      "dd4244f56cd9bf2341f00d9b95521add8e0faf9c45271ca7d994f46b912b6cd3"
+    ],
+    "src/Py/Dynamics/World.Contacts.cs": [
+      13899,
+      "3823051b35abe96e2becc773b182b280619b2997",
+      "88d2529316ae2a2b1d1282f3a0370b0adf47a279cae80d6ae72b4982a663c6d2"
+    ],
+    "src/Py/Dynamics/World.Events.cs": [
+      3820,
+      "fea6d6c7aee4c5a7b8bf42549a91419c2473f904",
+      "446196baf6ae678a7ecf2c5c54266e76315877cd0a8f49f549c39df1edc3821c"
+    ],
+    "src/Py/Dynamics/World.Grab.cs": [
+      2885,
+      "2716af1afdb39c9c7a9b025f935ea3a1973ca024",
+      "23919905d7a568b06e88d9565e6b4bf10948839e61d76202f33dd0b4af7a15df"
+    ],
+    "src/Py/Dynamics/World.Joints.cs": [
+      55961,
+      "c058afedf8cef24b6b6342b49701fd6a9fedf158",
+      "bd8b9ad0dae80ab21247a9ee43dc99fa58b7d9b630d42091939c69e66c409840"
+    ],
+    "src/Py/Dynamics/World.Pairs.cs": [
+      12863,
+      "e7bcec390fa8a424988cfe7988f5340d7809fe03",
+      "cb6f3fcb7d4a1071feabb8be87c96338ea84d6c3a81ef3681f9fe7b752068467"
+    ],
+    "src/Py/Dynamics/World.Sleep.cs": [
+      7149,
+      "895006c7a6b7ab12af83b80ae56d18ae889b4e4b",
+      "073eec9b0d959c0054202feb1dbf17da50b82d54fbb7916736448d4c0efe401b"
+    ],
+    "src/Py/Dynamics/World.Step.cs": [
+      13609,
+      "0ef4f2ffc5aa0a705068d88dd1e5639f1dd33aae",
+      "e5a29c46cfaa14eac0d44d4da93d53f45f978fbbc15f3b17c6e01edaf98c6ef4"
+    ],
+    "src/Py/Geometry/Fracture.cs": [
+      13128,
+      "096667bd437207dde953ace7149ab6509e72131d",
+      "68a0a4171ff82931f4f3ecdf8403216efd863593b244c68f8b01ca088aab4c85"
+    ],
+    "src/Py/Geometry/Shape.cs": [
+      2334,
+      "3f9554a38ec5ff3eb49e4eb133c0e381f0ed66e2",
+      "11ed9aee46ec128e5c1b19d8ba9533f93aac4b1865b3aa11c8a5ea21383f569b"
+    ],
+    "src/Py/Geometry/ShapeStore.Builders.cs": [
+      7362,
+      "c15d930499869990c235e2a4b05b2d15030774ed",
+      "005eea9728038fa4c2a5fe810e75c3754e2e056e7e7430a0b80bc60597430b76"
+    ],
+    "src/Py/Geometry/ShapeStore.cs": [
+      8389,
+      "483be8466a4b8a680199c8138b5a99ff230e9db0",
+      "07b43042fd27ef07b5d1906ee7397c88ad6d5bd629efe9e8d0256da9ea40935b"
+    ],
+    "src/Py/Geometry/ShapeStore.Hull.cs": [
+      24813,
+      "1b24821c963905294b7473d73eb2332230b8e523",
+      "3eabc45782897c51ab070fc0c3e2f5ebd66b7f8e524cfe66ff08147b8838b31a"
+    ],
+    "src/Py/Geometry/ShapeStore.MeshMass.cs": [
+      2415,
+      "b3db3dedcaf48e8211f516c72757d4c250052f7f",
+      "5230fb87a82b4f477d786dd4df96fc6bb4bab04a821d2c82316266d961ac4c2e"
+    ],
+    "src/Py/Host/PyMemory.cs": [
+      2487,
+      "3b61773da41f2edf29df55bc4d1a35dfd22bfbad",
+      "b60bb792594985457a1043ccd58a45836cd145cd2e068d14c2766e061456b248"
+    ],
+    "src/Py/Host/StepPool.cs": [
+      4180,
+      "7d098fdb3d2ae1191fabb0ae47e29b5fc1f0ebc5",
+      "64763fe200cd466b148dd362d2c1c384aeb74978f1648fc05fc6c9980390169e"
+    ],
+    "src/Py/Mathematics/Aabb.cs": [
+      3993,
+      "5f17632bc34847a8c8543cfe2276f392894e306c",
+      "1dec86aa5c616d1f5458b80516adbbdc7d5cadd2959ece01e9757d3b5dd5e1d4"
+    ],
+    "src/Py/Mathematics/M.cs": [
+      13234,
+      "f1bc46def1fca4d9f95a42590f05c28a3056921c",
+      "8db808ba1e9887821e78b2a69847ab799443799b596c9c3bf91bf057c84db370"
+    ],
+    "src/Py/Mathematics/PoseInterp.cs": [
+      12582,
+      "12657eb1288c68779d6fddba42ae792261e5810d",
+      "415f8714bc96bf0c0f61d365e4fc4846ce568fa36b7490876dcccef6105e7123"
+    ],
+    "src/Py/Mathematics/Q.cs": [
+      4744,
+      "0bd3057f9e16b065577d51c3e4d2ce32ceada2c9",
+      "55d876ce3ca5b8c1a328dba71ae4fe6dcba09c585064ef055f9f8c8800cd36d7"
+    ],
+    "src/Py/Mathematics/V3.cs": [
+      3010,
+      "3425e023df2ff1f3241f691afa4b625a3a67fc5f",
+      "3a107fc6967b124ceb71f007625cbc6dcbdb5fae2baddc1799855572f79f34a2"
+    ],
+    "src/Py/Memory/AlignedBuf.cs": [
+      2199,
+      "59d681dee2c9ca9044db0c72a4515b29fefc4493",
+      "6150c74cb4b3825acdb8602b1d48d6dc5903ea8509b1e20ef2405ab82b6edf8b"
+    ],
+    "src/Py/Memory/Buf.cs": [
+      2919,
+      "88792573d698e42fe663fe19db804a763ed43d19",
+      "95cdf4c2b4b2e571c789185574458145805cdfd391af0cc6f23dd5d20f708724"
+    ],
+    "src/Py/Memory/SkipLocalsInit.cs": [
+      382,
+      "41022bfcbe9673d86f5c8de62ca0c8576252f2bc",
+      "bb8d2e01c3a622e564b8d9ee237217ac1e3f8c98cc320e12188050e526ac271a"
+    ],
+    "src/Py/Net/BitPack.cs": [
+      13475,
+      "caf564a2af2ab6a92f063f1de8a150e9f661004b",
+      "9df2e736851acecb3a27eede34f0d00b1cba590ac77c1f710e8dabfa56179f20"
+    ],
+    "src/Py/Net/BitStream.cs": [
+      7721,
+      "abe3f8faec6c93d34fac7ece27dba4f18b433279",
+      "30ec8f5af2c0bb4887b1266fe0e9f3a7b72b021090844279b9a9f0881884e1db"
+    ],
+    "src/Py/Net/BodyState.cs": [
+      13344,
+      "e7f49b1ba2377457bbb2764212cc5b34a4d686c3",
+      "a2c74b7be25de44e45ea1d3bb3dc69dbc342aee6d34c70101c587144c35dbaf4"
+    ],
+    "src/Py/Net/EntityChannel.cs": [
+      8452,
+      "b2504a015d2404fe02b59a8b508ca67f9ee7b9b1",
+      "51d736a52feec8b96ab1836558c26928c1b4050ec126a2f8968426f6f076bb38"
+    ],
+    "src/Py/Net/InputEvent.cs": [
+      624,
+      "77727b583116e12494422931f9fe5272580a8898",
+      "ca7f44025c039afb475d4ca20933d7811fd74b5f5e8f3f9006211059c6be4685"
+    ],
+    "src/Py/Net/NetClock.cs": [
+      7920,
+      "1580851d1626baae60ead2c6305fbf504fc7000c",
+      "f62396307b76fe5f3a575c8229bd1a955b32c79396421c3faf9306ecfda9bbd4"
+    ],
+    "src/Py/Net/NetLink.cs": [
+      7300,
+      "d01e8a4f63ffdb0425b20482844738394fa89bac",
+      "7ea5773cf436c190770863563c993a4ac911383f4cb83f4d1a4fa1411fe430d3"
+    ],
+    "src/Py/Net/StateChannel.cs": [
+      6151,
+      "a95bb791e8933975d662a5e743868bd222b68256",
+      "7504d418a5a221cef55f5d75db92130fd3271a049947083e78bcb7d5b5572c0b"
+    ],
+    "src/Py/Net/StatePacket.cs": [
+      25102,
+      "f651d8eecb92abff22026c6df1a0f76e0a791c2a",
+      "b56156f5365cd322e808bfad00d9103bd2ea509c2fe5c32a3235cde0605268ec"
+    ],
+    "src/Py/Net/StatePacket.Entities.cs": [
+      17153,
+      "118084e169bcb16105423ce03d423842e0ae1182",
+      "b842f509dc74c567bbdf46254759bdd6d79debbe9304be4be6ec1518b84f1b9f"
+    ],
+    "src/Py/Net/TickRing.cs": [
+      4725,
+      "1a8578d2b5e3ddd5f332a4483847e4384ea8847f",
+      "35a332e52ecd48233d25005c52cf795619f28261016ea5b9e999e25991e84855"
+    ],
+    "src/Py/Py.csproj": [
+      637,
+      "b46be670f2c99bf7d92a86b76d22f86c49b57b98",
+      "246b93549cf1285a70f06e969be757949c256bffded61791b751094bc85852a7"
+    ],
+    "src/Py/Queries/Convex.cs": [
+      5739,
+      "f68cfb66ca72dc6b9fffd09ee28e1c4b45dff742",
+      "24483abaaafe1be788ec311e4e88b047e925a94193759072117a9309b4040c17"
+    ],
+    "src/Py/Queries/Gjk.ClosedForm.cs": [
+      25269,
+      "4b22a75bc87832c6dee4910e025193eebe0241e8",
+      "e863849b6ace7c5096ad2f433ec31e0d9fb872ad2247e0c22cecc1450afcf345"
+    ],
+    "src/Py/Queries/Gjk.cs": [
+      19974,
+      "892d01bd6fc4abd8c10a52a1fda64a42d66c21e3",
+      "6beaf39251b541df1f9c9355308cbf6247a92d287941041a5b53336912765520"
+    ],
+    "src/Py/Queries/IQueries.cs": [
+      534,
+      "c1a76775bb6cc0e26bb1089689d84cd81f2eb9fa",
+      "716b3adba2938b6d254cbeffff9d045bf991a2d2ecbe97207811b03c27cfeade"
+    ],
+    "src/Py/Queries/Narrow.cs": [
+      33886,
+      "c48c5a05d5f50fa3a4bdf1037eb0f4617f66df45",
+      "bc1f5e66159af41912819a808ea50b604e9e84aab813ed46ea6729876cac48f0"
+    ],
+    "src/Py/Queries/PoseHistory.cs": [
+      25651,
+      "720dbfd278db83afa86ec039bd50ff7e049ae3b1",
+      "78e8e1b5f5b12eb502fb971c5a83f095b99306a16ae2e0b8fbbadbc4ba4a5c14"
+    ],
+    "src/Py/Queries/Queries.cs": [
+      6003,
+      "d1ddf9a2c8e4aa241fa7d0be50e940b545ab26d1",
+      "273468976efed118d605043abd0fe78cc8ebca01080e2762a0de825980ef2f3f"
+    ],
+    "src/Py/Queries/ShapeTraverse.cs": [
+      18295,
+      "1cf2953ecc164a625e5d93c85a4d714f52439a78",
+      "2a4fdf647b1f7deaf4a75b26dcb4144de8618041cc018c91c705509574cda063"
+    ],
+    "src/Py/Threading/StepShared.cs": [
+      16178,
+      "133ea6dc2469b20dcdd2dcb85a064cc0817c73f3",
+      "8b1d5938ca951c0bfdaed82f577b1722baac2b5d8cddc095b0f58f8e4d8de5b4"
+    ],
+    "src/Py/Threading/StepTeam.cs": [
+      4340,
+      "c03fb5fe8f2686966e4485322c1775aebfd54187",
+      "2028f9d3a2f7960add7966321b89d4f09a82808955aa700116747dd75e2e969d"
+    ],
+    "src/Py/World/Body.cs": [
+      2711,
+      "2f43680dd67f735ceac691984b6c85af20cc0b03",
+      "4c4a2d88420e9b287ab3bcb03fdc48e51a2da2b8f3758efa461739e5b34fe934"
+    ],
+    "src/Py/World/Cloth.Coupling.cs": [
+      14458,
+      "3e8b176722fff7d8026bd71ecc7342a3ab652d8b",
+      "07e1e07535bef569e8aa103a773940fa438900d004a898f5b77d286718cf83a1"
+    ],
+    "src/Py/World/Cloth.cs": [
+      50465,
+      "476871080a6ff2e2d8ce4b5c05d4ac118c3fca77",
+      "a2a9b37c638b622bbe4fbe4a1971b086fcfca0350334de6db776f13198d40507"
+    ],
+    "src/Py/World/Destructibles.cs": [
+      20987,
+      "f3b7e56fa3ed81be1020949bd68cc96b31cee8a8",
+      "8c8b2b0cc767fca5f4310e88af0e88731e4b95ce9fe9da328c2e9ddc2be5d344"
+    ],
+    "src/Py/World/Projectiles.cs": [
+      40138,
+      "c9ab4242a059db543bdb267e08ac8b4641694e20",
+      "15e4d06c8c004ec7be9cc1ed70edbcf00344d20467625f35e25d55cfb4627205"
+    ],
+    "src/Py/World/PyHash.cs": [
+      11062,
+      "5e3183ed06d68054f0f5bb5fbedc87bf86377b13",
+      "27ef7f0af060378bbe28047cea5b3993b1bfb5116ddf652a9e405efd9e97d21b"
+    ],
+    "src/Py/World/Scopes.cs": [
+      21576,
+      "d37b198de1a0d2b4bc4048eaf0600fa20ef97511",
+      "088d8878688761338eba8dd678dc1ad4f71a94c4a017a79b0ac94506191d0275"
+    ],
+    "src/Py/World/SnapshotDelta.cs": [
+      20370,
+      "5d42c7eb0c80df360225b5069e89e19d45dec48b",
+      "83df9f22908b292a715151640f4e1cb8702a754a9ed2817272c1c5807b508a77"
+    ],
+    "src/Py/World/Volumes.cs": [
+      64051,
+      "ef86b628cc2a59e6fd0bae15e53ce9eb5959b948",
+      "5b5c6aa2d2c1b08dfca2687d3c16880c688122235440c3b6e7988de4ffae428b"
+    ],
+    "src/Py/World/World.Casts.cs": [
+      166,
+      "dd25b68f7819a30fe72c09fbee43e3d8daa0e53c",
+      "41373305cd3b21c51e01a49fa847335044de0f4ea3c5231750c9901acb9a08aa"
+    ],
+    "src/Py/World/World.Collider.cs": [
+      4463,
+      "c4f9a3d1940c1dc89d551be9b72022a66f089c9d",
+      "551bfcefee1e57c855ddce10d7399fcb0445ac71f9ec4bec554dce41297894e1"
+    ],
+    "src/Py/World/World.cs": [
+      18190,
+      "116752d58f1b38850decbf9b0d258caa91298c17",
+      "d31ed35b51374417c7b7c8950ef536881ce23d15a7ccc01b62f3e55579976f25"
+    ],
+    "src/Py/World/World.Delta.cs": [
+      1187,
+      "932d81df86a2bf5c2256e17d3910f3950d21d4d4",
+      "bca3ae3e6f8e6ec740701a16d886e268c970a9bbac85548acfdca52b9f342b9d"
+    ],
+    "src/Py/World/World.FieldRays.cs": [
+      13351,
+      "92d761e252c6ec4e23381bd94d4cff920cb1670f",
+      "661d71ec49fc89d825e737ff9a2bab868b8e7713babde73e046d7193ff2382dd"
+    ],
+    "src/Py/World/World.Hooks.cs": [
+      1411,
+      "cac0b6a00e4835306ec9c3762a6c2f21b4d066e9",
+      "bbafde66a80565ec4c2921686a20650491615b3d454b55c6b0bb5b49063bb4c0"
+    ],
+    "src/Py/World/World.MaterialPairs.cs": [
+      2978,
+      "9f947b621a6185e1ee59cb6ffb5d09d1024b749f",
+      "6630b60233d6461c41a1014d663c6852ee953d5e1a2ea567642ebbb6ae3878fc"
+    ],
+    "src/Py/World/World.Queries.cs": [
+      11917,
+      "e8bf6c1a87718ad7923fd92ea6ba3d1dba4850e6",
+      "8ac930eba58a2490c86fa052c49655c5f46c8e48b16a79d4c0e76a5d0fbffcfe"
+    ],
+    "src/Py/World/World.Rays.cs": [
+      19835,
+      "63b796edd8c2c8a3449055aab7ec36811fd883fe",
+      "3cb92bd17936c840396c3c676978d6c7c26a90db5b0b4064731b2fb0b489ebcb"
+    ],
+    "src/Py/World/World.Revive.cs": [
+      1954,
+      "9975eeed94c609e21c2bbae6088c7a06626ef9db",
+      "4f36892c910c76b8f9ee61681b8b1fc8519127cb027a49e24b178d77e79c4102"
+    ],
+    "src/Py/World/World.Scopes.cs": [
+      6711,
+      "5c9bfa40c8f7dc1a99616e5a4817c320409b2b2e",
+      "e908ffb3dc5f3e6a376134c090c5cf6cb61a2ebd19cd34b77f9c26079ead36d6"
+    ],
+    "src/Py/World/World.Snapshot.cs": [
+      18334,
+      "f180f94da03531b385d65945c1172e56aafcb1a2",
+      "51d7dec237f891645d3d43463546f591f3ec251335dca127d1d3557f0d95c71c"
+    ],
+    "src/Py/World/World.Volumes.cs": [
+      771,
+      "a8f795667c8b3b62131586b9d48a1453881b194a",
+      "18ce955d58553840f35f36ab9f464b9c889bfd12fb77eb3285876be6d5eb4f00"
+    ],
+    "src/Py/World/WorldKernels.cs": [
+      19577,
+      "909d4a7bc9d80a2edba975e4727301b17e85413b",
+      "8b1ed58fa89571f9eb1cd137a765b137ff873b4645ace36effd45e801c6e95d6"
+    ]
+  },
+  "arms": {
+    "reference": {
+      "tree": "99b381813571f3beb6a9c7f3d857e7a431959283",
+      "count": 99,
+      "bytes": 1217306
+    },
+    "candidate": {
+      "tree": "bcfaf34e09d2006ee55db6bd94127c81a2a3e386",
+      "count": 99,
+      "bytes": 1218851
+    }
+  },
+  "payloads": {
+    "World.Rays-reference.cs.txt": [
+      24588,
+      "83a089019e111a246e5cbb01a1ad0d1e0f00e705",
+      "9c801755dae4364300adf6d44bd5d3fd6918cb011cad73630db70c59fff71b12"
+    ],
+    "World.Rays-candidate.cs.txt": [
+      26133,
+      "3a59781798953a6b67867fd828a90926584a820e",
+      "2a4441ffee79da4a45e97843aa267502c6f5789a8721248ade4348442f17573d"
+    ],
+    "Census.cs.txt": [
+      3708,
+      "550231f33540c01617e32a93cfdbaf9925d1324f",
+      "fc3dfcf2c7d83e710fef97ad8da56504b872c53c6fd7df83d5641d8f175386d2"
+    ],
+    "RootAdverse.cs.txt": [
+      10984,
+      "82788506f058a03d79e7d959349bad010f156db7",
+      "906ba42ab460e380c3b8d7b60453156d97ac14cd1a747adab33aaba31cb1e18b"
+    ],
+    "Scene.cs.txt": [
+      3194,
+      "787b93289af42be997e6b18b9d6a86a291041f6c",
+      "b72f04adeb6f7f848e424e56392b17fd0c558b747b31ecc46b922dfcb02af67a"
+    ],
+    "Py.Micro.csproj.txt": [
+      249,
+      "a84f8e71c4ba04a458e4d07a0ab685fecd7895a7",
+      "33824bb18f69843753da4d5771ab1f637c64d53236fb8ea0517d1f11ba89607c"
+    ]
+  },
+  "privateRay": [
+    24588,
+    "83a089019e111a246e5cbb01a1ad0d1e0f00e705",
+    "9c801755dae4364300adf6d44bd5d3fd6918cb011cad73630db70c59fff71b12"
+  ],
+  "publicCore": {
+    "tree": "b7528c723985f102d85453c5e4ef760d52d747bb",
+    "count": 95,
+    "bytes": 1194418
+  },
+  "sdk": {
+    "version": "10.0.403",
+    "runtime": "10.0.14",
+    "archiveURL": "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.403/dotnet-sdk-10.0.403-linux-x64.tar.gz",
+    "sha512": "b7b3d8461cf98b07d2552ce9199702fa3ad010ac2671a5f8cd5136f7534e50f6855ba7bbb02b11494563f1d04156276a31cda1103b900e5eecd0d9473dc7b9c5"
+  },
+  "refPack": {
+    "name": "netstandard.library.ref.2.1.0.nupkg",
+    "bytes": 2955681,
+    "url": "https://api.nuget.org/v3-flatcontainer/netstandard.library.ref/2.1.0/netstandard.library.ref.2.1.0.nupkg",
+    "sha256": "46ea2fcbd10a817685b85af7ce0c397d12944bdc81209e272de1e05efd33c78a",
+    "rawSHA512Base64": "Jr0OqnqkaJJGEVq3w9oNQrIEteD/4QBNg3YOh1cvRjydzwop07+5aWjO/SfEYu6CwBn+dSBKXj8niEvTNy2brA==",
+    "normalizedContentHash": "gdz6SDD7KcMzc6nRpACzdHrE/lcXm7mrdEV/sCCvsY7acQ80cBq4rVJzti4UObS85WMgC7koXIZVeUSm3z+gmA==",
+    "extractedFiles": 131
+  },
+  "graph": {
+    "core": "d6168f3dcc715667804362156df4d04d8044fd5b6e3d0ca0903ca8add9c60bf4",
+    "micro": "1b55fd4ad1064d5518bd45333a6dd66254d12ed67b669f32611ebafc66ce24d7",
+    "deps": "293bb9047b2706596db9c7e03175bd50ca3eda2e490f81b8d64bf324679a02a9",
+    "runtimeconfig": "62959604370f183b015432ca0ad7252f37c5f6d0ee7367a3cf196643d7a6d98d"
+  },
+  "frozen": {
+    "wheel": "9D4384035E28ECCADB1E5719E87787B35A71D4B580FA1A4F50B919653A7B229F",
+    "mixed": "C59744E57B52F8158B9FE222E3D77A8FDC5DDE283EEA7DDD174C3C0FAEBEF40D"
+  },
+  "expectedOrder": [
+    [
+      32,
+      false,
+      false
+    ],
+    [
+      1024,
+      false,
+      false
+    ],
+    [
+      1,
+      false,
+      true
+    ],
+    [
+      4,
+      false,
+      true
+    ],
+    [
+      1,
+      true,
+      true
+    ],
+    [
+      4,
+      true,
+      true
+    ]
+  ],
+  "law": [
+    [
+      "z-first",
+      0,
+      true,
+      null
+    ],
+    [
+      "mixed-axes",
+      0,
+      true,
+      null
+    ],
+    [
+      "x-negative-inverse",
+      0,
+      true,
+      null
+    ],
+    [
+      "unordered-y-x-needed",
+      1,
+      false,
+      4286578688
+    ],
+    [
+      "unordered-y-z-excluded",
+      0,
+      true,
+      null
+    ],
+    [
+      "unordered-y-all-z",
+      0,
+      true,
+      null
+    ],
+    [
+      "overlap",
+      2,
+      false,
+      3212836864
+    ],
+    [
+      "infinite-cap",
+      15,
+      null,
+      2139095040
+    ],
+    [
+      "nonvertical",
+      0,
+      null,
+      null
+    ],
+    [
+      "tiny-y-restores-x",
+      15,
+      false,
+      4286578688
+    ],
+    [
+      "near-normal-horizontal",
+      0,
+      true,
+      null,
+      15,
+      false,
+      3212836864
+    ],
+    [
+      "invalid-lane-conservative",
+      0,
+      false,
+      null
+    ],
+    [
+      "inverted",
+      15,
+      false,
+      3212836864
+    ],
+    [
+      "unordered-horizontal",
+      15,
+      false,
+      3212836864
+    ],
+    [
+      "unordered-difference",
+      15,
+      false,
+      3212836864
+    ],
+    [
+      "negative-zero-cap",
+      15,
+      false,
+      3212836864
+    ]
+  ],
+  "frozenDriver": [
+    3681,
+    "f73fcd8f5cdfc8aefc97c2ac3a465267f5721629",
+    "8e89eb99094ce4c6a9f8eb6e6ef48acdbc3e4c07177cef1a2b4d18e2682aea32"
+  ],
+  "candidateRay": [
+    26133,
+    "3a59781798953a6b67867fd828a90926584a820e",
+    "2a4441ffee79da4a45e97843aa267502c6f5789a8721248ade4348442f17573d"
+  ]
+}
